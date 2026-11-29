@@ -14,25 +14,25 @@ export interface Charm extends CharmInfo {
   href: Href;
 }
 
-const treat = (id: string): Href => ({ pathname: '/(tabs)/playroom', params: { treat: id } });
-const panel = (id: string): Href => ({ pathname: '/(tabs)/playroom', params: { panel: id } });
-
+// Every toy opens its own screen now (no more expanding in place on the
+// Playroom tab). Trading card is the one exception: it IS the Pupfile's
+// share sheet, so it opens that instead of a near-duplicate screen.
 const HREFS: Record<string, Href> = {
   barkle: '/fun/barkle',
   snoot: '/fun/snoot',
   'sticker-studio': '/fun/sticker-studio',
-  roast: treat('roast'),
+  roast: '/fun/roast',
   wanted: '/fun/wanted',
-  texts: treat('texts'),
-  card: panel('card'),
-  apology: treat('apology'),
+  texts: '/fun/texts',
+  card: '/(tabs)/profile?share=1',
+  apology: '/fun/apology',
   adventures: '/fun/adventures',
-  review: treat('review'),
+  review: '/fun/review',
   excuse: '/fun/excuse',
-  quiz: treat('quiz'),
-  plaque: treat('plaque'),
-  letter: panel('letter'),
-  lifestage: treat('lifestage'),
+  quiz: '/fun/quiz',
+  plaque: '/fun/plaque',
+  letter: '/fun/letter',
+  lifestage: '/fun/lifestage',
 };
 
 export const CHARMS: Charm[] = CHARM_LIST.map((c) => ({ ...c, href: HREFS[c.id] }));

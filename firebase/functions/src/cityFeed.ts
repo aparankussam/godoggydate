@@ -65,7 +65,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in to post.');
     const fields = validatePostFields(data ?? {});
     if (!fields.ok) throw new HttpsError('invalid-argument', fields.message);
-    const { template, text, place } = fields.value;
+    const { template, text, place, category } = fields.value;
     for (const value of [text, place]) {
       if (CONTACT_PATTERN.test(value)) {
         throw new HttpsError('invalid-argument', 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.');
@@ -103,6 +103,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       template,
       text,
       place,
+      ...(category ? { category } : {}),
       claimed: false,
       createdAtMs: now,
       expiresAtMs: postExpiresAtMs(template, now),

@@ -6,6 +6,13 @@
 
 export type PostTemplate = 'ask' | 'recommend' | 'free_lend' | 'walk_buddy' | 'found_dog' | 'heads_up' | 'sitter_swap';
 
+/** Same five values as PlaceCategory in shared/places.ts — duplicated, not
+ *  imported, because this file stays import-free so cityFeedRules.ts can
+ *  mirror it byte-for-byte. Lets a "Recommend" post tag which Sniff Spots
+ *  category it's about, so the two features point at each other. */
+export type RecommendCategory = 'vet' | 'groomer' | 'daycare' | 'trainer' | 'park';
+export const RECOMMEND_CATEGORY_KEYS: RecommendCategory[] = ['vet', 'groomer', 'daycare', 'trainer', 'park'];
+
 export const POST_TEMPLATES: Record<
   PostTemplate,
   { label: string; emoji: string; prompt: string; placeRequired: boolean; expiryHours: number }
@@ -66,10 +73,11 @@ export interface PostInput {
   template: PostTemplate;
   text: string;
   place: string;
+  category?: RecommendCategory;
 }
 
 /** Shape check only (the content filter and contact-detail check run next to it). */
-export function validatePostFields(input: { template?: unknown; text?: unknown; place?: unknown }):
+export function validatePostFields(input: { template?: unknown; text?: unknown; place?: unknown; category?: unknown }):
   | { ok: true; value: PostInput }
   | { ok: false; message: string } {
   const template = input.template;
@@ -88,7 +96,13 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
   if (POST_TEMPLATES[template as PostTemplate].placeRequired && !place) {
     return { ok: false, message: 'Add where, so neighbors know if it’s near them.' };
   }
-  return { ok: true, value: { template: template as PostTemplate, text, place } };
+  // Only "Recommend" posts can carry a Sniff Spots category — on every other
+  // template it's dropped rather than rejected, since a stray field there is
+  // harmless.
+  const category = template === 'recommend' && RECOMMEND_CATEGORY_KEYS.includes(input.category as RecommendCategory)
+    ? (input.category as RecommendCategory)
+    : undefined;
+  return { ok: true, value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}) } };
 }
 
 // ── Feed assembly ──────────────────────────────────────────────────────────────
@@ -96,7 +110,7 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
 export type FeedItem =
   | { kind: 'lost'; id: string; authorUid: string; sortMs: number; data: Record<string, unknown> }
   | { kind: 'packday'; id: string; authorUid: string; sortMs: number }
-  | { kind: 'post'; id: string; authorUid: string; sortMs: number; template: PostTemplate; text: string; place: string; claimed: boolean };
+  | { kind: 'post'; id: string; authorUid: string; sortMs: number; template: PostTemplate; text: string; place: string; claimed: boolean; category?: RecommendCategory };
 
 /** Lost-dog alerts first (urgent), then Pack Days and posts woven together: one
  *  Pack Day after every `every` posts, so the feed is never just chatter and

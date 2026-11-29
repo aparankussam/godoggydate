@@ -9,7 +9,7 @@ import { collection, getDocs, limit, query, where } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import { mergeFeed, validatePostFields } from '../../shared/cityFeed';
-import type { FeedItem, PostTemplate } from '../../shared/cityFeed';
+import type { FeedItem, PostTemplate, RecommendCategory } from '../../shared/cityFeed';
 import type { PackDay } from '../../shared/packDay';
 import { getFirebase } from '../shared/utils/firebase';
 import { listUpcomingPackDays, packDayErrorMessage } from './packDay';
@@ -46,6 +46,7 @@ export async function loadCityFeed(
     items.push({
       kind: 'post', id: d.id, authorUid: String(p.authorUid ?? ''), sortMs: Number(p.createdAtMs ?? 0),
       template: p.template as PostTemplate, text: String(p.text ?? ''), place: String(p.place ?? ''), claimed: p.claimed === true,
+      ...(typeof p.category === 'string' ? { category: p.category as RecommendCategory } : {}),
     });
   });
   lost?.docs.forEach((d) => {
@@ -67,7 +68,7 @@ export async function loadCityFeed(
 }
 
 /** Returns an error message to show, or null when the post was created. */
-export async function createCityPost(input: { template: PostTemplate; text: string; place: string }): Promise<string | null> {
+export async function createCityPost(input: { template: PostTemplate; text: string; place: string; category?: RecommendCategory }): Promise<string | null> {
   const fields = validatePostFields(input);
   if ('message' in fields) return fields.message; // web tsconfig isn't strict, so !fields.ok wouldn't narrow
   if (!checkContent(fields.value.text).ok || !checkContent(fields.value.place).ok) return CONTENT_FILTER_MESSAGE;

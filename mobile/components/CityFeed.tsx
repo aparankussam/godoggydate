@@ -15,8 +15,9 @@ import { createCityPost, loadCityFeed, updateCityPost } from '../lib/cityFeed';
 import { openReportSheet } from '../lib/reports';
 import SirenIcon from './SirenIcon';
 import { CITY_FEED_LIMITS, POST_TEMPLATES, POST_TEMPLATE_KEYS } from '../../shared/cityFeed';
-import type { FeedItem, PostTemplate } from '../../shared/cityFeed';
+import type { FeedItem, PostTemplate, RecommendCategory } from '../../shared/cityFeed';
 import type { PackDay } from '../../shared/packDay';
+import { PLACE_CATEGORIES, PLACE_CATEGORY_KEYS } from '../../shared/places';
 
 interface Props {
   uid: string;
@@ -40,6 +41,7 @@ export default function CityFeed({ uid, city, canPost, blocked, reloadToken }: P
   const [template, setTemplate] = useState<PostTemplate | null>(null);
   const [text, setText] = useState('');
   const [place, setPlace] = useState('');
+  const [category, setCategory] = useState<RecommendCategory | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
@@ -59,10 +61,10 @@ export default function CityFeed({ uid, city, canPost, blocked, reloadToken }: P
     if (!template) return;
     setPosting(true);
     setPostError(null);
-    const err = await createCityPost({ template, text, place });
+    const err = await createCityPost({ template, text, place, category: category ?? undefined });
     setPosting(false);
     if (err) { setPostError(err); return; }
-    setTemplate(null); setText(''); setPlace('');
+    setTemplate(null); setText(''); setPlace(''); setCategory(null);
     setVersion((v) => v + 1);
   }
 
@@ -95,6 +97,19 @@ export default function CityFeed({ uid, city, canPost, blocked, reloadToken }: P
                 </Text>
               ))}
             </Slip>
+          )}
+          {template === 'recommend' && (
+            <View style={styles.categoryRow}>
+              {PLACE_CATEGORY_KEYS.map((k) => (
+                <PaperButton
+                  key={k}
+                  small
+                  label={`${PLACE_CATEGORIES[k].emoji} ${PLACE_CATEGORIES[k].label}`}
+                  onPress={() => setCategory(category === k ? null : k)}
+                  style={category === k ? styles.categoryBtnActive : undefined}
+                />
+              ))}
+            </View>
           )}
           <TextInput
             style={[styles.input, styles.multiline]} value={text} onChangeText={setText} multiline
@@ -140,7 +155,10 @@ export default function CityFeed({ uid, city, canPost, blocked, reloadToken }: P
         return (
           <Paper key={`p${item.id}`} style={styles.card}>
             <View style={styles.row}>
-              <Tag label={`${t.emoji} ${t.label}`} />
+              <View style={styles.categoryRow}>
+                <Tag label={`${t.emoji} ${t.label}`} />
+                {item.category && <Tag label={`${PLACE_CATEGORIES[item.category].emoji} ${PLACE_CATEGORIES[item.category].label}`} />}
+              </View>
               <Text style={type.small}>{ago(item.sortMs)}</Text>
             </View>
             <Text style={type.body}>{item.text}</Text>
@@ -170,6 +188,8 @@ export default function CityFeed({ uid, city, canPost, blocked, reloadToken }: P
 
 const styles = StyleSheet.create({
   composer: { gap: 10, marginBottom: 18 },
+  categoryRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  categoryBtnActive: { borderColor: colors.rose, borderWidth: 4 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 8, marginBottom: 18 },
   chipCell: { width: '48.5%' },
   chipBtn: { paddingHorizontal: 4 }, // "Walkies Wanted" stays on one line

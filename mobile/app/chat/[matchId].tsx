@@ -1185,6 +1185,11 @@ export default function ChatScreen() {
               renderItem={renderMessage}
               extraData={[now, responses, confirmDeclineId, pinkProposalId, pinkPlaydateKey, otherOwnerFirstName, sending]}
               onScroll={handleListScroll}
+              // The first scrollToEnd runs before every row and the footer have laid
+              // out, stopping short with the newest message under the composer.
+              onContentSizeChange={() => {
+                if (nearBottomRef.current) listRef.current?.scrollToEnd({ animated: false });
+              }}
               scrollEventThrottle={100}
               keyboardShouldPersistTaps="handled"
               // Loading earlier messages adds rows ABOVE what's on screen; this

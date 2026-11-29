@@ -369,6 +369,8 @@ service cloud.firestore {
           && request.resource.data.keys().size() <= 15
           && okStr(request.resource.data.get('label', null), 200)
           && okStr(request.resource.data.get('type', null), 40)
+          && okStr(request.resource.data.get('time', null), 10)
+          && okStr(request.resource.data.get('location', null), 120)
           && okNum(request.resource.data.get('recurrenceDays', null))
           && okNum(request.resource.data.get('currentStreak', null));
       }

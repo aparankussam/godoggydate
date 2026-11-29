@@ -8,8 +8,9 @@
 import { useEffect, useState } from 'react';
 import { createCityPost, loadCityFeed, updateCityPost } from '../lib/cityFeed';
 import { CITY_FEED_LIMITS, POST_TEMPLATES, POST_TEMPLATE_KEYS } from '../../shared/cityFeed';
-import type { FeedItem, PostTemplate } from '../../shared/cityFeed';
+import type { FeedItem, PostTemplate, RecommendCategory } from '../../shared/cityFeed';
 import type { PackDay } from '../../shared/packDay';
+import { PLACE_CATEGORIES, PLACE_CATEGORY_KEYS } from '../../shared/places';
 import PackDayCard from './PackDayCard';
 import LostAlertCard from './LostAlertCard';
 import ReportProfileMenu from './ReportProfileMenu';
@@ -36,6 +37,7 @@ export default function CityFeed({ uid, city, canPost, blocked }: Props) {
   const [template, setTemplate] = useState<PostTemplate | null>(null);
   const [text, setText] = useState('');
   const [place, setPlace] = useState('');
+  const [category, setCategory] = useState<RecommendCategory | null>(null);
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
 
@@ -53,10 +55,10 @@ export default function CityFeed({ uid, city, canPost, blocked }: Props) {
     if (!template || posting) return;
     setPosting(true);
     setPostError(null);
-    const err = await createCityPost({ template, text, place });
+    const err = await createCityPost({ template, text, place, category: category ?? undefined });
     setPosting(false);
     if (err) { setPostError(err); return; }
-    setTemplate(null); setText(''); setPlace('');
+    setTemplate(null); setText(''); setPlace(''); setCategory(null);
     setVersion((v) => v + 1);
   }
 
@@ -87,6 +89,22 @@ export default function CityFeed({ uid, city, canPost, blocked }: Props) {
                 <a key={i.id} href={`/lost/${i.id}`} className="mt-1 block text-[15px] font-black text-brown underline">
                   <SirenIcon size={16} /> {String(i.data.dogName ?? 'A dog')}{i.data.lastSeen ? `, last seen ${String(i.data.lastSeen)}` : ''}
                 </a>
+              ))}
+            </div>
+          )}
+          {template === 'recommend' && (
+            <div className="flex flex-wrap gap-1.5">
+              {PLACE_CATEGORY_KEYS.map((k) => (
+                <button
+                  key={k}
+                  type="button"
+                  onClick={() => setCategory(category === k ? null : k)}
+                  className={`min-h-[36px] rounded-full border-2 border-brown px-3 text-xs font-bold ${
+                    category === k ? 'bg-brown text-cream' : 'bg-cream text-brown'
+                  }`}
+                >
+                  {PLACE_CATEGORIES[k].emoji} {PLACE_CATEGORIES[k].label}
+                </button>
               ))}
             </div>
           )}
@@ -137,7 +155,10 @@ export default function CityFeed({ uid, city, canPost, blocked }: Props) {
         return (
           <div key={`p${item.id}`} className="card space-y-2 p-4">
             <div className="flex items-center justify-between gap-2">
-              <span className="chip text-xs">{t.emoji} {t.label}</span>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <span className="chip text-xs">{t.emoji} {t.label}</span>
+                {item.category && <span className="chip text-xs">{PLACE_CATEGORIES[item.category].emoji} {PLACE_CATEGORIES[item.category].label}</span>}
+              </div>
               <span className="text-[13px] font-extrabold text-brown-mid">{ago(item.sortMs)}</span>
             </div>
             <p className="break-words text-[15px] font-bold text-brown">{item.text}</p>

@@ -6,13 +6,16 @@
 // pass, so due dates are set via relative intervals (works for every preset
 // except a truly arbitrary date, which falls back to typed month/day/year).
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Animated, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Animated, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, radius, secondaryButton } from '../constants/theme';
 import { Glyph } from './pack/kit';
 import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder } from '../lib/reminders';
 import type { Reminder, ReminderType } from '../../shared/types';
+import { APPOINTMENT_REMINDER_TYPES } from '../../shared/types';
 import { formatDoseTime, isSameLocalDay, nextDoseAt, reminderDueLabel } from '../../shared/dates';
+import { formatPlaydateClock, parsePlaydateTime } from '../../shared/playdates';
 import { askForMedAlarms, syncMedAlarms } from '../lib/medAlarms';
+import { trackEvent } from '../lib/analytics';
 
 interface Props {
   dogId: string;
@@ -59,6 +62,10 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   const [useCustomDate, setUseCustomDate] = useState(false);
   const [repeats, setRepeats] = useState(true);
   const [doseHour, setDoseHour] = useState(8);
+  const [timeHour, setTimeHour] = useState('');
+  const [timeMinute, setTimeMinute] = useState('');
+  const [timeMeridiem, setTimeMeridiem] = useState<'AM' | 'PM'>('AM');
+  const [location, setLocation] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -92,8 +99,30 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   useEffect(() => { void syncMedAlarms(dogId, memorial ? [] : reminders); }, [dogId, memorial, reminders]);
 
   const isMed = presetType === 'medication';
+  const isAppointment = APPOINTMENT_REMINDER_TYPES.includes(presetType);
   const preset = useMemo(() => REMINDER_PRESETS.find((p) => p.type === presetType) ?? REMINDER_PRESETS[0], [presetType]);
   const sorted = useMemo(() => [...reminders].sort((a, b) => a.dueDate - b.dueDate), [reminders]);
+
+  /** Typed hour/minute/AM-PM → stored 'HH:MM' 24-hour, or undefined if incomplete/invalid. */
+  function appointmentTime(): string | undefined {
+    const h = parseInt(timeHour, 10);
+    const m = parseInt(timeMinute, 10);
+    if (!h || h < 1 || h > 12 || Number.isNaN(m) || m < 0 || m > 59 || timeMinute === '') return undefined;
+    const h24 = timeMeridiem === 'PM' ? (h % 12) + 12 : h % 12;
+    return `${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  }
+
+  async function handleAddToCalendar(r: Reminder) {
+    trackEvent('reminder_calendar', { type: r.type, method: 'share' });
+    const minutes = parsePlaydateTime(r.time);
+    const when = minutes !== null ? `${dueLabel(r.dueDate).text} at ${formatPlaydateClock(minutes)}` : dueLabel(r.dueDate).text;
+    const lines = [r.label, when, r.location].filter(Boolean);
+    try {
+      await Share.share({ message: lines.join('\n') });
+    } catch {
+      // A dismissed share sheet isn't an error worth showing.
+    }
+  }
 
   async function handleAdd() {
     const label = presetType === 'custom' || isMed ? customLabel.trim() : preset.defaultLabel;
@@ -135,11 +164,16 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
         label,
         type: presetType,
         dueDate,
+        time: isAppointment ? appointmentTime() : undefined,
+        location: isAppointment ? location : undefined,
         recurrenceDays: repeats || isMed ? preset.recurrenceDays : undefined,
       });
       setShowAdd(false);
       setCustomLabel('');
       setUseCustomDate(false);
+      setTimeHour('');
+      setTimeMinute('');
+      setLocation('');
     } catch {
       setError('Could not save — try again');
     } finally {
@@ -283,6 +317,49 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
             </>
           )}
 
+          {isAppointment && (
+            <>
+              <View style={styles.dateRow}>
+                <TextInput
+                  value={timeHour}
+                  onChangeText={setTimeHour}
+                  placeholder="HH"
+                  placeholderTextColor={colors.brownLight}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  style={[styles.input, styles.dateInput]}
+                />
+                <TextInput
+                  value={timeMinute}
+                  onChangeText={setTimeMinute}
+                  placeholder="MM"
+                  placeholderTextColor={colors.brownLight}
+                  keyboardType="number-pad"
+                  maxLength={2}
+                  style={[styles.input, styles.dateInput]}
+                />
+                {(['AM', 'PM'] as const).map((m) => (
+                  <Pressable
+                    key={m}
+                    onPress={() => setTimeMeridiem(m)}
+                    style={[styles.presetChip, timeMeridiem === m && styles.presetChipActive]}
+                  >
+                    <Text style={[styles.presetChipText, timeMeridiem === m && styles.presetChipTextActive]}>{m}</Text>
+                  </Pressable>
+                ))}
+              </View>
+              <TextInput
+                value={location}
+                onChangeText={setLocation}
+                placeholder="Where (optional) — e.g. Main St Vet"
+                placeholderTextColor={colors.brownLight}
+                maxLength={120}
+                returnKeyType="done"
+                style={styles.input}
+              />
+            </>
+          )}
+
           {preset.recurrenceDays && !isMed && (
             <Pressable style={styles.repeatsRow} onPress={() => setRepeats((v) => !v)}>
               <View style={[styles.checkbox, repeats && styles.checkboxChecked]}>
@@ -335,10 +412,16 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
                   ? givenToday
                     ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
                     : `${due.text} · ${formatDoseTime(r.dueDate)}`
-                  : `${due.text}${r.recurrenceDays ? ' · repeats' : ''}`}
+                  : `${due.text}${r.time ? ` · ${formatPlaydateClock(parsePlaydateTime(r.time) ?? 0)}` : ''}${r.recurrenceDays ? ' · repeats' : ''}`}
                 {hasStreak && <Text style={styles.streakText}>  · {r.currentStreak}{med ? ' days' : ''} in a row</Text>}
               </Text>
+              {r.location && <Text style={styles.rowLocation}>{r.location}</Text>}
             </View>
+            {APPOINTMENT_REMINDER_TYPES.includes(r.type) && (
+              <Pressable onPress={() => handleAddToCalendar(r)} hitSlop={8} accessibilityLabel={`Add ${r.label} to calendar`}>
+                <Glyph name="calendar" size={18} />
+              </Pressable>
+            )}
             <Pressable
               onPress={() => handleComplete(r)}
               disabled={busy || givenToday}
@@ -460,6 +543,7 @@ const styles = StyleSheet.create({
   rowLabel: { fontFamily: fonts.bold, fontSize: 13, color: colors.brown },
   rowDue: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownMid, marginTop: 2 },
   rowDueUrgent: { color: colors.danger, fontFamily: fonts.black },
+  rowLocation: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownLight, marginTop: 1 },
   streakText: { fontFamily: fonts.black, color: colors.ink },
   celebrateOverlay: {
     ...StyleSheet.absoluteFillObject,

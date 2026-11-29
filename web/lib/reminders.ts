@@ -56,6 +56,8 @@ function toReminder(id: string, data: Record<string, unknown>): Reminder {
     label: (data.label as string) ?? '',
     type: (data.type as ReminderType) ?? 'custom',
     dueDate: toMillis(data.dueDate) ?? Date.now(),
+    time: typeof data.time === 'string' ? data.time : undefined,
+    location: typeof data.location === 'string' ? data.location : undefined,
     recurrenceDays: typeof data.recurrenceDays === 'number' ? data.recurrenceDays : undefined,
     lastCompletedAt: toMillis(data.lastCompletedAt),
     notifiedAt: toMillis(data.notifiedAt),
@@ -78,6 +80,8 @@ export interface CreateReminderInput {
   label: string;
   type: ReminderType;
   dueDate: number; // unix ms
+  time?: string; // 'HH:MM' 24-hour, appointment reminders only
+  location?: string;
   recurrenceDays?: number;
 }
 
@@ -89,6 +93,8 @@ export async function createReminder(dogId: string, input: CreateReminderInput):
     label: Array.from(input.label.trim()).slice(0, 80).join(''),
     type: input.type,
     dueDate: Timestamp.fromMillis(input.dueDate),
+    ...(input.time ? { time: input.time } : {}),
+    ...(input.location?.trim() ? { location: input.location.trim().slice(0, 120) } : {}),
     ...(input.recurrenceDays ? { recurrenceDays: input.recurrenceDays } : {}),
     createdAt: serverTimestamp(),
   });

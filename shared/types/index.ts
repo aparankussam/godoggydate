@@ -189,11 +189,18 @@ export type ReminderType =
   | 'heartworm' | 'flea_tick' | 'booster' | 'rabies' | 'license'
   | 'grooming' | 'vet_visit' | 'insurance_claim' | 'medication' | 'microchip_check' | 'custom';
 
+/** Reminder types that are a real appointment somewhere, so a time and place
+ *  are worth asking for. The rest (meds, prevention, filing deadlines) happen
+ *  at home — a location field there would just be blank noise. */
+export const APPOINTMENT_REMINDER_TYPES: ReminderType[] = ['vet_visit', 'grooming', 'rabies', 'booster', 'license', 'microchip_check'];
+
 export interface Reminder {
   id: string;
   label: string;
   type: ReminderType;
   dueDate: number; // unix ms
+  time?: string; // 'HH:MM' 24-hour, appointment reminders only
+  location?: string;
   recurrenceDays?: number; // undefined = one-time (e.g. an insurance claim window)
   lastCompletedAt?: number;
   notifiedAt?: number; // last due date (unix ms) a push already fired for — prevents duplicate sends
