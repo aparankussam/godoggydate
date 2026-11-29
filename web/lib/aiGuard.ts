@@ -1,11 +1,11 @@
 // web/lib/aiGuard.ts
 // Spend protection shared by every /api/ai route. Per-user limits don't bound
 // total cost on their own, since accounts are cheap to create, so this adds a
-// project-wide daily ceiling and turns away anonymous sessions. Fails closed: if
+// project-wide daily ceiling and admits only Google or Apple sign-ins. Fails closed: if
 // the counter can't be read, no paid model call is made.
 //
 // Two steps, in this order inside a route:
-//   1. guardAiRequest(provider): cheap, no database. Turns away anonymous sessions.
+//   1. guardAiRequest(provider): cheap, no database. Turns away other sign-ins.
 //      Call it right after the ID token is verified.
 //   2. claimAiBudget(): bumps the project-wide daily counter. Call it LAST, after
 //      the API-key check, body validation, dog lookup and the per-user lock/cap,
@@ -23,11 +23,12 @@
 import { NextResponse } from 'next/server';
 import { FieldValue, type DocumentReference } from 'firebase-admin/firestore';
 import { getAdminDb } from './firebaseAdmin';
+import { isRealSignInProvider } from './requestGuards';
 
 const DEFAULT_GLOBAL_DAILY_LIMIT = 2000;
 
 export async function guardAiRequest(signInProvider: string | undefined): Promise<NextResponse | null> {
-  if (signInProvider === 'anonymous') {
+  if (!isRealSignInProvider(signInProvider)) {
     return NextResponse.json({ error: 'Sign in to use this feature.' }, { status: 403 });
   }
   return null;

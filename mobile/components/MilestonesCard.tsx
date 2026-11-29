@@ -73,7 +73,7 @@ export default function MilestonesCard({ savedProfile, userId, onAddDate }: Prop
       celebrating.title,
       {
         caption: `${celebrating.title} — ${celebrating.subtitle} 🎉`,
-        url: userId ? dogPageUrl(savedProfile.name ?? '', userId) : undefined,
+        url: userId ? dogPageUrl(savedProfile.name ?? '', userId, savedProfile.publicPage) : undefined,
       },
     );
     if (result === 'shared') trackEvent('milestone_shared', { kind: celebrating.kind, method: 'native_share' });

@@ -263,14 +263,16 @@ async function isBlockedEitherWay(uidA: string, uidB: string): Promise<boolean> 
   return aBlockedB.exists || bBlockedA.exists;
 }
 
-async function markStripeEventStarted(event: Stripe.Event): Promise<boolean> {
+/** 'busy': another run started it and hasn't finished (or died less than
+ *  STALE_STRIPE_EVENT_MS ago), so Stripe must retry rather than be told it's done. */
+async function markStripeEventStarted(event: Stripe.Event): Promise<'run' | 'duplicate' | 'busy'> {
   try {
     await db.collection('stripeEvents').doc(event.id).create({
       type: event.type,
       createdAt: FieldValue.serverTimestamp(),
       livemode: event.livemode,
     });
-    return true;
+    return 'run';
   } catch (error: unknown) {
     const code = typeof error === 'object' && error !== null && 'code' in error
       ? String((error as { code?: unknown }).code ?? '')
@@ -280,11 +282,12 @@ async function markStripeEventStarted(event: Stripe.Event): Promise<boolean> {
       const markerRef = db.collection('stripeEvents').doc(event.id);
       const marker = (await markerRef.get()).data();
       const startedAtMs = marker?.createdAt?.toMillis?.() ?? 0;
-      if (!marker?.processedAt && Date.now() - startedAtMs > STALE_STRIPE_EVENT_MS) {
+      if (marker?.processedAt) return 'duplicate';
+      if (Date.now() - startedAtMs > STALE_STRIPE_EVENT_MS) {
         await markerRef.update({ createdAt: FieldValue.serverTimestamp() });
-        return true;
+        return 'run';
       }
-      return false;
+      return 'busy';
     }
 
     throw error;
@@ -387,7 +390,15 @@ async function writeProEntitlementFromSubscription(uid: string, sub: Stripe.Subs
         : null;
   const currentPeriodEndMs = periodEndSec !== null ? periodEndSec * 1000 : null;
 
-  await db.doc(`users/${uid}/private/entitlements`).set({
+  const entitlementRef = db.doc(`users/${uid}/private/entitlements`);
+  // deleteAccount cancels the subscription, so its webhook lands after the data
+  // is gone: never recreate the doc for an ended subscription or a deleted user.
+  if (
+    !(await entitlementRef.get()).exists &&
+    (!PRO_ACTIVE_STATUSES.has(sub.status) || !(await authUserIsActive(uid)))
+  ) return;
+
+  await entitlementRef.set({
     pro: {
       active: PRO_ACTIVE_STATUSES.has(sub.status),
       status: sub.status,
@@ -578,9 +589,14 @@ export const stripeWebhook = functions
       return;
     }
 
-    const shouldProcess = await markStripeEventStarted(event);
-    if (!shouldProcess) {
+    const started = await markStripeEventStarted(event);
+    if (started === 'duplicate') {
       res.json({ received: true, duplicate: true });
+      return;
+    }
+    if (started === 'busy') {
+      // Any non-2xx makes Stripe deliver it again later.
+      res.status(409).json({ error: 'Event is still being processed' });
       return;
     }
 

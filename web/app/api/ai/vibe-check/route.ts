@@ -432,8 +432,9 @@ export async function POST(request: Request) {
     photoCount = photos.length;
   }
 
-  const promptText = body.name
-    ? `This dog's name is ${body.name}. Generate the vibe check.`
+  const dogName = typeof body.name === 'string' ? body.name.trim().slice(0, 60) : '';
+  const promptText = dogName
+    ? `This dog's name is ${dogName}. Generate the vibe check.`
     : 'Generate the vibe check.';
 
   // Last gate before the paid model call: the project-wide daily budget. Only a

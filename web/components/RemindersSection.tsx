@@ -1,5 +1,5 @@
 'use client';
-import { reminderDueDateProblem, reminderDueLabel } from '../../shared/dates';
+import { formatDoseTime, isSameLocalDay, nextDoseAt, reminderDueDateProblem, reminderDueLabel } from '../../shared/dates';
 // web/components/RemindersSection.tsx
 // Cadence — a calendar for the dog-care dates nobody holds in their head.
 // The one feature this week's strategy research identified as genuinely
@@ -41,11 +41,13 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   const [customLabel, setCustomLabel] = useState('');
   const [dueDateInput, setDueDateInput] = useState(toDateInputValue(Date.now() + 30 * DAY_MS));
   const [repeats, setRepeats] = useState(true);
+  const [doseTime, setDoseTime] = useState('08:00');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [celebrateId, setCelebrateId] = useState<string | null>(null);
 
+  const isMed = presetType === 'medication';
   const preset = useMemo(() => REMINDER_PRESETS.find((p) => p.type === presetType) ?? REMINDER_PRESETS[0], [presetType]);
 
   const sorted = useMemo(() => [...reminders].sort((a, b) => a.dueDate - b.dueDate), [reminders]);
@@ -64,12 +66,17 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
-    const label = presetType === 'custom' ? customLabel.trim() : preset.defaultLabel;
+    const label = presetType === 'custom' || isMed ? customLabel.trim() : preset.defaultLabel;
     if (!label) {
-      setError('Give it a name');
+      setError(isMed ? 'Name the medicine' : 'Give it a name');
       return;
     }
-    const dueDate = new Date(`${dueDateInput}T12:00:00`).getTime();
+    const [hour, minute] = doseTime.split(':').map(Number);
+    if (isMed && !doseTime) {
+      setError('Pick a time');
+      return;
+    }
+    const dueDate = isMed ? nextDoseAt(hour, minute) : new Date(`${dueDateInput}T12:00:00`).getTime();
     const dateProblem = reminderDueDateProblem(dueDate);
     if (dateProblem) {
       setError(dateProblem);
@@ -82,7 +89,7 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
         label,
         type: presetType,
         dueDate,
-        recurrenceDays: repeats ? preset.recurrenceDays : undefined,
+        recurrenceDays: repeats || isMed ? preset.recurrenceDays : undefined,
       });
       setShowAdd(false);
       setCustomLabel('');
@@ -156,30 +163,43 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
               </button>
             ))}
           </div>
-          {presetType === 'custom' && (
+          {(presetType === 'custom' || isMed) && (
             <input
               type="text"
               value={customLabel}
               onChange={(e) => setCustomLabel(e.target.value)}
-              placeholder="e.g. Refill anxiety meds"
-              maxLength={80}
+              placeholder={isMed ? 'e.g. Apoquel, 1 tablet' : 'e.g. Refill anxiety meds'}
+              aria-label={isMed ? 'Medicine name' : 'Reminder name'}
+              maxLength={isMed ? 60 : 80}
               className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown"
             />
           )}
-          <div className="flex items-center gap-2">
-            <input
-              type="date"
-              value={dueDateInput}
-              onChange={(e) => setDueDateInput(e.target.value)}
-              className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown flex-1"
-            />
-            {preset.recurrenceDays && (
-              <label className="flex items-center gap-1.5 text-xs text-brown-mid whitespace-nowrap">
-                <input type="checkbox" checked={repeats} onChange={(e) => setRepeats(e.target.checked)} />
-                Repeats
-              </label>
-            )}
-          </div>
+          {isMed ? (
+            <label className="flex items-center gap-2 text-xs font-bold text-brown-mid">
+              Time
+              <input
+                type="time"
+                value={doseTime}
+                onChange={(e) => setDoseTime(e.target.value)}
+                className="flex-1 rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown"
+              />
+            </label>
+          ) : (
+            <div className="flex items-center gap-2">
+              <input
+                type="date"
+                value={dueDateInput}
+                onChange={(e) => setDueDateInput(e.target.value)}
+                className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown flex-1"
+              />
+              {preset.recurrenceDays && (
+                <label className="flex items-center gap-1.5 text-xs text-brown-mid whitespace-nowrap">
+                  <input type="checkbox" checked={repeats} onChange={(e) => setRepeats(e.target.checked)} />
+                  Repeats
+                </label>
+              )}
+            </div>
+          )}
           <p className="text-xs text-brown-mid">{preset.helpText}</p>
           {error && <p className="text-xs text-red-500">{error}</p>}
           <button
@@ -205,6 +225,9 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
             const busy = busyId === r.id;
             const hasStreak = !!r.recurrenceDays && (r.currentStreak ?? 0) >= 2;
             const celebrating = celebrateId === r.id;
+            const med = r.type === 'medication';
+            // A daily dose ticked off today stays ticked until tomorrow.
+            const givenToday = med && isSameLocalDay(r.lastCompletedAt);
             return (
               <div key={r.id} className="relative px-4 py-3 flex items-center justify-between gap-3 overflow-hidden">
                 {/* Streak celebration — a real, honest count (consecutive
@@ -227,10 +250,14 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-brown truncate">{r.label}</p>
                   <p className={`text-xs ${due.urgent ? 'text-brown font-semibold' : 'text-brown-mid'}`}>
-                    {due.text}{r.recurrenceDays ? ' · repeats' : ''}
+                    {med
+                      ? givenToday
+                        ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
+                        : `${due.text} · ${formatDoseTime(r.dueDate)}`
+                      : `${due.text}${r.recurrenceDays ? ' · repeats' : ''}`}
                     {hasStreak && (
                       <span className="ml-1.5 font-bold text-amber-600">
-                        🔥 {r.currentStreak} in a row
+                        🔥 {r.currentStreak}{med ? ' days' : ''} in a row
                       </span>
                     )}
                   </p>
@@ -239,10 +266,11 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
                   <button
                     type="button"
                     onClick={() => handleComplete(r)}
-                    disabled={busy}
+                    disabled={busy || givenToday}
+                    aria-label={med ? `Mark ${r.label} as given` : `Mark ${r.label} as done`}
                     className="min-h-[40px] rounded-full bg-cream border-2 border-brown px-3 py-1.5 text-xs font-bold text-brown disabled:opacity-50"
                   >
-                    Done
+                    {med ? 'Given' : 'Done'}
                   </button>
                   <button
                     type="button"

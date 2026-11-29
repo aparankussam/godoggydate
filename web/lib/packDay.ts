@@ -79,6 +79,7 @@ export function toPackDay(id: string, data: DocumentData): PackDay {
     official: data.official === true,
     foundingHost: data.foundingHost === true,
     ...(typeof data.groupId === 'string' ? { groupId: data.groupId } : {}),
+    ...(data.smallDogsOnly === true ? { smallDogsOnly: true } : {}),
   };
 }
 

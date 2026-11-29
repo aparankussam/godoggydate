@@ -9,8 +9,9 @@ import ReportProfileMenu from './ReportProfileMenu';
 import { breedConfidencePhrase } from '../lib/vibeCheck';
 import { getRenderablePhotos } from '../lib/photos';
 import { trackEvent, trackFirstTime } from '../lib/analytics';
-import { recordSwipe } from '../lib/matching';
-import { ageLabel, recordDemoSwipeLocally, rememberSwipe, sexLabel, sizeLabel } from '../lib/discover';
+import { deletePass, recordSwipe } from '../lib/matching';
+import { ageLabel, forgetPass, recordDemoSwipeLocally, rememberSwipe, sexLabel, sizeLabel } from '../lib/discover';
+import { showUndoToast } from '../lib/undoToast';
 import { formatDistanceMiles } from '../../shared/utils/matchingEngine';
 import { LimitsBlock } from './OwnerLimits';
 import { plain, FitSticker, PawIcon, PlaceTicket, Tape, fitTone, vaccinationLine } from './DiscoverBits';
@@ -19,6 +20,7 @@ import { uniqueTemperament } from '../../shared/temperament';
 import { dogAboutText } from '../../shared/dogLabels';
 
 interface FeedDog {
+  bio?: string;
   id: string;
   name: string;
   createdAt?: number;
@@ -43,12 +45,21 @@ interface FeedDog {
   isDemo?: boolean;
 }
 
+// Module level: the offer outlives the stack (passing the last card unmounts it).
+let dismissOffer: (() => void) | null = null;
+export function dismissPassUndo(): void {
+  dismissOffer?.();
+  dismissOffer = null;
+}
+
 interface Props {
   dogs: FeedDog[];
   currentUserId: string;
   currentDogId: string;
   onMatch: (dog: FeedDog, matchId: string) => void;
   onEmpty: () => void;
+  /** A pass was undone: put this dog back on top. */
+  onRestore?: (dog: FeedDog) => void;
   isGuest?: boolean;
   onRequireAuthForLike?: () => void;
 }
@@ -59,6 +70,7 @@ export default function SwipeStack({
   currentDogId,
   onMatch,
   onEmpty,
+  onRestore,
   isGuest = false,
   onRequireAuthForLike,
 }: Props) {
@@ -137,6 +149,7 @@ export default function SwipeStack({
         return false;
       }
 
+      dismissPassUndo(); // Undo is for passes only: none left on screen after a WOOF.
       advance();
       trackEvent('swipe_action', {
         action: 'like',
@@ -184,7 +197,7 @@ export default function SwipeStack({
   );
 
   const handlePass = useCallback(
-    async (dog: FeedDog) => {
+    async (dog: FeedDog, blocked = false) => {
       if (isGuest) {
         advance();
         trackEvent('swipe_action', {
@@ -202,28 +215,46 @@ export default function SwipeStack({
         compatibility_score: dog.compat.score,
       });
       trackFirstTime(currentUserId, 'first_swipe', 'first_swipe', { action: 'pass' });
-      if (!dog.isDemo) rememberSwipe(currentUserId, dog.ownerId ?? dog.id);
-
       if (dog.isDemo) {
         recordDemoSwipeLocally(dog.firestoreId ?? dog.id);
         return true;
       }
 
-      try {
-        await recordSwipe({
-          currentUserId,
-          currentDogId,
-          targetUserId: dog.ownerId ?? dog.id,
-          targetDogId: dog.firestoreId ?? dog.id,
-          action: 'pass',
+      const targetUserId = dog.ownerId ?? dog.id;
+      rememberSwipe(currentUserId, targetUserId, !blocked);
+      // Settles to whether the pass was saved; a failed write is non-blocking.
+      const saved = recordSwipe({
+        currentUserId,
+        currentDogId,
+        targetUserId,
+        targetDogId: dog.firestoreId ?? dog.id,
+        action: 'pass',
+      }).then(() => true, () => false);
+
+      // A block has its own Undo (unblock), and a blocked dog must not come back.
+      if (blocked) {
+        dismissPassUndo();
+      } else if (onRestore) {
+        dismissOffer = showUndoToast({
+          message: `Passed ${dog.name}`,
+          doneMessage: `${dog.name} is back.`,
+          failedMessage: `Couldn’t undo. ${dog.name} is still passed.`,
+          durationMs: 6000,
+          placement: 'top',
+          onAction: async () => {
+            // Wait out an in-flight write. If it failed there is nothing to delete.
+            if (await saved) await deletePass(currentUserId, targetUserId);
+            forgetPass(currentUserId, targetUserId);
+            onRestore(dog);
+          },
         });
-      } catch {
-        // non-blocking
       }
+
+      await saved;
 
       return true;
     },
-    [advance, currentUserId, currentDogId, isGuest]
+    [advance, currentUserId, currentDogId, isGuest, onRestore]
   );
 
   const activeDog = dogs[index];
@@ -255,7 +286,7 @@ export default function SwipeStack({
     const dog = selectedDog;
     setSelectedDog(null);
     if (!dog || (dog.firestoreId ?? dog.id) !== (activeDog.firestoreId ?? activeDog.id)) return;
-    topCardRef.current?.triggerSwipe('left');
+    topCardRef.current?.triggerSwipe('left', { blocked: true });
   };
 
   const dogPhotos = selectedDog ? getRenderablePhotos(selectedDog.photos) : [];
@@ -387,6 +418,9 @@ export default function SwipeStack({
                     {/* Vibe Check bio + breed read: the dog's own voice, written at onboarding. */}
                     {(dogAboutText(selectedDog) || selectedDog.ai?.vibeCheck?.breedGuess) && (
                       <div className="rounded-xl border-2 border-brown/30 bg-cream px-3 py-2">
+                        {dogAboutText(selectedDog) && !selectedDog.bio?.trim() && (
+                          <p className="text-xs font-bold text-brown-mid">✨ Written by AI from their photos</p>
+                        )}
                         {dogAboutText(selectedDog) && (
                           <p className="text-sm font-extrabold leading-snug text-brown-mid [overflow-wrap:anywhere]">
                             {dogAboutText(selectedDog)}
@@ -570,7 +604,7 @@ export default function SwipeStack({
             stackIndex={0}
             isTop
             onLike={() => handleLike(activeDog)}
-            onPass={() => handlePass(activeDog)}
+            onPass={(blocked) => handlePass(activeDog, blocked)}
             onOpenDetails={() => setSelectedDog(activeDog)}
           />
         </div>

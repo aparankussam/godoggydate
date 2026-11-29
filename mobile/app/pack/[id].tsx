@@ -61,6 +61,8 @@ import {
 } from '../../../shared/packDay';
 import type { PackDay } from '../../../shared/packDay';
 import { dogMixSummary } from '../../../shared/packGroup';
+import { packDayHeadsUps } from '../../../shared/packDayHeadsUp';
+import { toFullProfile } from '../../../shared/profile';
 import type { DogProfile } from '../../../shared/types';
 
 function firstParam(value: string | string[] | undefined): string {
@@ -326,6 +328,10 @@ export default function PackDayScreen() {
   const live = !cancelled && !over;
   const visibleAttendees = attendees.filter((a) => !blocked.has(a.uid));
   const dogName = profile?.name?.trim() || 'my dog';
+  // Declared limits that clash among the dogs going, same note as web.
+  const headsUps = live
+    ? packDayHeadsUps(visibleAttendees.map((a) => ({ uid: a.uid, profile: toFullProfile(a.profile, a.uid) })), { viewerUid: uid })
+    : [];
   const canJoin = live && !going;
   const checkedIn = checkins.some((c) => c.uid === uid);
   const checkinOpen = going && isCheckinOpen(event, Date.now());
@@ -411,6 +417,16 @@ export default function PackDayScreen() {
               ))}
             </View>
           </View>
+        )}
+
+        {headsUps.length > 0 && (
+          <Paper style={styles.joinBox}>
+            <Text style={type.strong} accessibilityRole="header">Heads-up</Text>
+            {headsUps.map((note) => <Text key={note.id} style={type.body}>• {note.text}</Text>)}
+            <Text style={styles.smallPrint}>
+              From what owners shared. It doesn’t stop anyone from joining; you know your dog best.
+            </Text>
+          </Paper>
         )}
 
         {/* ── Actions ──────────────────────────────────────────────────── */}

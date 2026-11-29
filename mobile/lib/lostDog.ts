@@ -183,6 +183,9 @@ export interface SightingReport {
   photoUri?: string;
   lat?: number;
   lng?: number;
+  /** Optional, so the family can reach the finder; owner-only. */
+  finderName?: string;
+  contact?: string;
 }
 
 /**
@@ -198,6 +201,8 @@ export async function reportSighting(alertId: string, report: SightingReport): P
     const form = new FormData();
     form.append('alertId', alertId);
     form.append('message', report.message);
+    if (report.finderName?.trim()) form.append('finderName', report.finderName.trim());
+    if (report.contact?.trim()) form.append('contact', report.contact.trim());
     if (typeof report.lat === 'number' && typeof report.lng === 'number') {
       form.append('lat', String(report.lat));
       form.append('lng', String(report.lng));

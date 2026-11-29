@@ -30,7 +30,8 @@ import { captureAndShare } from '../lib/shareCard';
 import { webBaseUrl } from '../lib/webLinks';
 import { trackEvent } from '../lib/analytics';
 import DiptychCard from './DiptychCard';
-import { formatUsMonthYear, maskUsDateInput, parseUsDateInput } from '../../shared/dates';
+import { formatUsMonthYear, expandShortYear, maskUsDateInput, parseUsDateInput } from '../../shared/dates';
+import DatePickButton from './DatePickButton';
 import { DATE_KEYBOARD } from '../lib/keyboards';
 
 /** A "then vs now" needs two different photos. */
@@ -173,18 +174,22 @@ export default function DiptychSection({ savedProfile }: Props) {
 
       {/* Date confirmation — the honest input the whole count rests on. */}
       <Text style={styles.pickerLabel}>When was that earliest photo taken?</Text>
-      <TextInput
-        style={styles.input}
-        placeholder="MM/DD/YYYY"
-        placeholderTextColor={colors.brownLight}
-        value={dateValue}
-        onChangeText={(t) => setDateValue(maskUsDateInput(t))}
-        keyboardType={DATE_KEYBOARD}
-        autoCapitalize="none"
-        autoCorrect={false}
-        maxLength={10}
-        accessibilityLabel="Earliest photo date, formatted month slash day slash year"
-      />
+      <View style={{ flexDirection: 'row', gap: 8 }}>
+        <TextInput
+          style={[styles.input, { flex: 1 }]}
+          placeholder="MM/DD/YYYY"
+          placeholderTextColor={colors.brownLight}
+          value={dateValue}
+          onChangeText={(t) => setDateValue(maskUsDateInput(t))}
+          onBlur={() => setDateValue((v) => expandShortYear(v))}
+          keyboardType={DATE_KEYBOARD}
+          autoCapitalize="none"
+          autoCorrect={false}
+          maxLength={10}
+          accessibilityLabel="Earliest photo date, formatted month slash day slash year"
+        />
+        <DatePickButton label="Earliest photo date" value={dateValue} onPick={setDateValue} />
+      </View>
       {futureDate ? (
         <Text style={styles.warn}>That date is in the future — pick the day your earliest photo was actually taken.</Text>
       ) : null}

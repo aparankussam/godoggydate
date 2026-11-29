@@ -10,7 +10,7 @@
 //   - maybeAskForPushPermission(), for a natural moment such as a first match.
 // On sign-in we only register silently when permission is already granted.
 
-import { arrayUnion, doc, setDoc, serverTimestamp } from 'firebase/firestore';
+import { arrayRemove, arrayUnion, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
@@ -64,6 +64,32 @@ export async function getPushPermissionState(): Promise<PushPermissionState> {
   }
 }
 
+// This device's token, remembered so sign-out can remove it without a network round trip.
+const PUSH_TOKEN_KEY = 'godoggydate.expoPushToken';
+const REMOVE_TOKEN_TIMEOUT_MS = 3000;
+
+/**
+ * Takes this device off the account's push list. Call while still signed in.
+ * Never throws, and never holds sign-out for more than a few seconds.
+ * shortcut: a removal made offline is lost; the server only prunes dead tokens.
+ */
+export async function removePushToken(userId: string): Promise<void> {
+  try {
+    const token = await AsyncStorage.getItem(PUSH_TOKEN_KEY);
+    if (!token) return;
+    const { db } = getFirebase();
+    await Promise.race([
+      setDoc(doc(db, 'users', userId, 'private', 'push'), {
+        expoPushTokens: arrayRemove(token),
+        updatedAt: serverTimestamp(),
+      }, { merge: true }),
+      new Promise<void>((resolve) => setTimeout(resolve, REMOVE_TOKEN_TIMEOUT_MS)),
+    ]);
+  } catch (error) {
+    console.warn('Push token removal failed', error);
+  }
+}
+
 /** Saves this device's Expo push token. Assumes permission is already granted. */
 async function saveExpoPushToken(userId: string): Promise<void> {
   if (!Device.isDevice) return; // simulators can't receive push
@@ -86,6 +112,7 @@ async function saveExpoPushToken(userId: string): Promise<void> {
 
   const token = (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   if (!token) return;
+  await AsyncStorage.setItem(PUSH_TOKEN_KEY, token).catch(() => {});
 
   const { db } = getFirebase();
   // The zone lets the playdate reminders (firebase/functions/src/playdates.ts)
@@ -224,6 +251,9 @@ function stringField(data: Record<string, unknown> | null | undefined, key: stri
  *   packday                 { eventId } -> the Pack Day event
  *   reminder, celebration   { dogId }   -> the Profile tab
  *   lost                    { alertId } -> the lost dog alert (firebase/functions/src/lostDog.ts)
+ *   cityPost                -> Pack Days tab, Neighbarkhood view (cityFeed.ts)
+ *   cityfeed                -> Pack Days tab (the daily digest, cityFeed.ts)
+ *   waitlist_neighbor       -> Discover (waitlist.ts)
  * Payloads from before `type` existed carried only matchId.
  */
 export function routeForNotification(data: Record<string, unknown> | null | undefined): string | null {
@@ -243,6 +273,12 @@ export function routeForNotification(data: Record<string, unknown> | null | unde
     case 'reminder':
     case 'celebration':
       return '/(tabs)/profile';
+    case 'cityPost':
+      return '/(tabs)/pack?view=feed';
+    case 'cityfeed':
+      return '/(tabs)/pack';
+    case 'waitlist_neighbor':
+      return '/(tabs)/discover';
     default:
       return matchId ? `/chat/${encodeURIComponent(matchId)}` : null;
   }

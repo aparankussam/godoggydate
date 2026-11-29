@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createHash, randomUUID } from 'crypto';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { getAdminAuth, getAdminBucket, getAdminDb } from '../../../../lib/firebaseAdmin';
-import { clientIp, createRateLimiter, requestOriginAllowed } from '../../../../lib/requestGuards';
+import { clientIp, createRateLimiter, isRealSignInProvider, requestOriginAllowed } from '../../../../lib/requestGuards';
 import { checkContent } from '../../../../../shared/contentFilter';
 import {
   LOST_LIMITS,
@@ -14,8 +14,9 @@ import {
 
 // "I found / saw this dog": the one public write in the lost-dog feature. People
 // without the app use it, so there is no account to hang limits on. Guards:
-//   - own-origin only for the website form (the app sends a Firebase ID token
-//     instead, which also records WHO helped so they can be thanked later)
+//   - own-origin only for signed-out web visitors. A Firebase ID token (the app,
+//     or a signed-in web visitor) also records WHO helped so they can be thanked.
+//     Only a Google or Apple token gets its own quota; guests are limited by IP
 //   - a hidden honeypot field and a minimum fill time reject simple bots
 //   - an in-memory per-IP burst limit, then DURABLE limits in Firestore
 //     (lostRate/*, Admin only): per IP per hour, per alert per hour, per alert total
@@ -38,7 +39,7 @@ function field(form: FormData, name: string): string {
   return typeof v === 'string' ? v : '';
 }
 
-/** Counts this report against the IP (or signed-in user), the alert's hour and the alert's total, all or nothing. */
+/** Counts this report against the IP (or Google/Apple user), the alert's hour and the alert's total, all or nothing. */
 async function claimQuota(alertId: string, actor: string): Promise<'ok' | 'actor' | 'hour' | 'total'> {
   const db = getAdminDb();
   const hour = Math.floor(Date.now() / HOUR_MS);
@@ -62,12 +63,15 @@ async function claimQuota(alertId: string, actor: string): Promise<'ok' | 'actor
 }
 
 export async function POST(request: Request) {
-  // Who is calling: a signed-in app user (Bearer token) or an anonymous web visitor.
+  // Who is calling: a signed-in user (Bearer token) or an anonymous web visitor.
   let reporterUid: string | null = null;
+  let hasAccount = false;
   const bearer = request.headers.get('authorization')?.match(/^Bearer (.+)$/i)?.[1];
   if (bearer) {
     try {
-      reporterUid = (await getAdminAuth().verifyIdToken(bearer)).uid;
+      const decoded = await getAdminAuth().verifyIdToken(bearer);
+      reporterUid = decoded.uid;
+      hasAccount = isRealSignInProvider(decoded.firebase?.sign_in_provider);
     } catch {
       return fail('Please sign in again.', 401);
     }
@@ -76,7 +80,10 @@ export async function POST(request: Request) {
   }
 
   const ip = clientIp(request);
-  if (burst.hit(reporterUid ?? ip)) return fail('Too many reports. Please wait a minute.', 429);
+  // Guest tokens are free to mint, so a new one must not buy a new allowance.
+  // The app's guests send no web origin or fill time, so those checks stay token-exempt.
+  const actor = hasAccount && reporterUid ? reporterUid : ip;
+  if (burst.hit(actor)) return fail('Too many reports. Please wait a minute.', 429);
 
   const declared = Number(request.headers.get('content-length'));
   if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) return fail('That is too large. Try a smaller photo.', 413);
@@ -121,7 +128,7 @@ export async function POST(request: Request) {
   if (alertSnap.data()?.status !== 'active') return fail('Good news: this dog has already been found.', 410);
   if (reporterUid && reporterUid === alertSnap.data()?.ownerId) return fail('This is your own alert.', 400);
 
-  const quota = await claimQuota(alertId, reporterUid ?? ip);
+  const quota = await claimQuota(alertId, actor);
   if (quota !== 'ok') {
     return fail(
       quota === 'actor' ? 'You have sent several reports already. Please try again in an hour.' : 'This alert is getting a lot of reports. Please try again later.',
@@ -157,7 +164,7 @@ export async function POST(request: Request) {
     area: coarsenPin(value.lat, value.lng),
     photoUrl,
     reporterUid,
-    source: reporterUid ? 'app' : 'web',
+    source: field(form, 't') ? 'web' : 'app', // only the web form sends a fill time
     createdAt: FieldValue.serverTimestamp(),
   });
 

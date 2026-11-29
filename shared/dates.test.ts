@@ -20,6 +20,7 @@ import {
   adoptionDateProblem,
   rabiesExpiryProblem,
   maskedCaretPosition,
+  expandShortYear,
   reminderDueDateProblem,
 } from './dates.ts';
 
@@ -32,6 +33,18 @@ test('parseUsDateInput accepts the three US shapes, padded or not', () => {
   assert.deepEqual(parseUsDateInput('6/2021'), { ok: true, value: { year: 2021, month: 6, day: null } });
   assert.deepEqual(parseUsDateInput('2021'), { ok: true, value: { year: 2021, month: null, day: null } });
   assert.deepEqual(parseUsDateInput('  06/14/2021  '), { ok: true, value: { year: 2021, month: 6, day: 14 } });
+});
+
+test('a two-digit year after month and day is read as the nearest sensible century', () => {
+  const now = new Date(2026, 10, 29);
+  assert.equal(expandShortYear('06/14/21', now), '06/14/2021');
+  assert.equal(expandShortYear('6/4/29', now), '6/4/2029'); // rabies expiry ahead
+  assert.equal(expandShortYear('06/14/99', now), '06/14/1999');
+  assert.equal(expandShortYear('06/14/21 ', now), '06/14/2021');
+  for (const untouched of ['06/14', '06/2021', '2021', '06/14/202', '06/14/2021', '']) {
+    assert.equal(expandShortYear(untouched, now), untouched);
+  }
+  assert.deepEqual(parseUsDateInput('06/14/21', now), { ok: true, value: { year: 2021, month: 6, day: 14 } });
 });
 
 test('parseUsDateInput DEGRADES an impossible day but keeps year+month', () => {
@@ -52,7 +65,9 @@ test('parseUsDateInput reports empty vs unrecognized vs impossible', () => {
   assert.deepEqual(parseUsDateInput(undefined), { ok: false, reason: 'empty' });
   assert.deepEqual(parseUsDateInput('hello'), { ok: false, reason: 'unrecognized' });
   assert.deepEqual(parseUsDateInput('2021-08-14'), { ok: false, reason: 'unrecognized' });
-  assert.deepEqual(parseUsDateInput('06/14/21'), { ok: false, reason: 'unrecognized' });
+  // A bare 'MM/YY' stays refused: '06/14' is as likely June 14 with no year.
+  assert.deepEqual(parseUsDateInput('06/14'), { ok: false, reason: 'unrecognized' });
+  assert.deepEqual(parseUsDateInput('06/14/202'), { ok: false, reason: 'unrecognized' });
   assert.deepEqual(parseUsDateInput('1/2/3/4'), { ok: false, reason: 'unrecognized' });
   assert.deepEqual(parseUsDateInput('13/2021'), { ok: false, reason: 'impossible' });
   assert.deepEqual(parseUsDateInput('00/2021'), { ok: false, reason: 'impossible' });

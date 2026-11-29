@@ -20,6 +20,8 @@ interface Props {
   /** Owner only: offered after a reminder is removed, in case that is why. */
   dogName?: string;
   onPassedAway?: () => void;
+  /** Memorial mode: the list stays, the phone stops pinging. */
+  memorial?: boolean;
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -45,7 +47,7 @@ const dueLabel = reminderDueLabel;
 // The usual ones, offered as one-tap starters (never pre-made: a fake due date could be trusted).
 const QUICK_ADD_TYPES: ReminderType[] = ['heartworm', 'flea_tick', 'rabies', 'vet_visit', 'microchip_check', 'grooming'];
 
-export default function RemindersSection({ dogId, reminders, dogName, onPassedAway }: Props) {
+export default function RemindersSection({ dogId, reminders, dogName, onPassedAway, memorial }: Props) {
   const [removedOne, setRemovedOne] = useState(false);
   const [showAdd, setShowAdd] = useState(false);
   const [presetType, setPresetType] = useState<ReminderType>('heartworm');
@@ -87,7 +89,7 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   }, [celebrateId, celebrateOpacity]);
 
   // Keep this phone's daily medicine pings in step with the list.
-  useEffect(() => { void syncMedAlarms(dogId, reminders); }, [dogId, reminders]);
+  useEffect(() => { void syncMedAlarms(dogId, memorial ? [] : reminders); }, [dogId, memorial, reminders]);
 
   const isMed = presetType === 'medication';
   const preset = useMemo(() => REMINDER_PRESETS.find((p) => p.type === presetType) ?? REMINDER_PRESETS[0], [presetType]);

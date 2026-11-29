@@ -44,10 +44,15 @@ module.exports = {
         usesNonExemptEncryption: false,
       },
       infoPlist: {
-        NSLocationWhenInUseUsageDescription: 'We use your location to show nearby dogs.',
-        NSCameraUsageDescription: 'Upload a photo of your dog.',
-        NSPhotoLibraryUsageDescription: 'Choose a photo from your library.',
-        NSMicrophoneUsageDescription: "Record your dog's bark for Snoot Boop.",
+        // Keep in step with ios/GoDoggyDate/Info.plist, which is what builds use.
+        NSLocationWhenInUseUsageDescription:
+          'GoDoggyDate uses your location to show dogs near you, mark lost dog sightings and check in to Pack Days.',
+        NSCameraUsageDescription:
+          'GoDoggyDate uses the camera so you can take photos of your dog for the profile, adventures and lost dog alerts.',
+        NSPhotoLibraryUsageDescription:
+          'GoDoggyDate opens your photo library so you can choose photos of your dog to upload.',
+        NSMicrophoneUsageDescription:
+          "GoDoggyDate uses the microphone to record your dog's bark for Snoot Boop.",
         // App-icon shortcut, handled in ios/GoDoggyDate/AppDelegate.swift (opens /lost/now).
         UIApplicationShortcutItems: [
           {
@@ -78,7 +83,8 @@ module.exports = {
       [
         'expo-location',
         {
-          locationWhenInUsePermission: 'Show dogs near you.',
+          locationWhenInUsePermission:
+            'GoDoggyDate uses your location to show dogs near you, mark lost dog sightings and check in to Pack Days.',
         },
       ],
       [

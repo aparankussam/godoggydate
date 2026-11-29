@@ -167,7 +167,7 @@ function packDayCleanup(db, FieldValue) {
           removedReason: 'The host left GoDoggyDate.',
         });
       }
-      await doc.ref.delete();
+      await db.recursiveDelete(doc.ref);
     }
     const joined = await db.collection('packDays').where('attendeeUids', 'array-contains', uid).get();
     for (const doc of joined.docs) {

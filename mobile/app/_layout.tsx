@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { ActivityIndicator, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -16,7 +16,10 @@ import {
 } from '@expo-google-fonts/nunito';
 import { SessionProvider, useSession } from '../lib/session';
 import { addNotificationTapListener, registerForPushNotifications } from '../lib/push';
-import { colors } from '../constants/theme';
+import { getReminders } from '../lib/reminders';
+import { syncMedAlarms } from '../lib/medAlarms';
+import { PrimaryButton, SecondaryButton } from '../components/sticker';
+import { colors, fonts } from '../constants/theme';
 
 /**
  * Saves this device's push token on sign-in when permission is already
@@ -72,6 +75,62 @@ function PushBootstrap() {
   return null;
 }
 
+/**
+ * Brings this phone's medicine pings back in step at app start and whenever a
+ * dog enters or leaves memorial mode, without anyone opening the reminders list.
+ */
+function MedAlarmBootstrap() {
+  const { user, loading, profile, householdDogs } = useSession();
+  const uid = loading ? null : user?.uid ?? null;
+  // "dogId" or "dogId!" (memorial), as one string so the effect only reruns on a real change.
+  const dogs = uid
+    ? [
+        ...(profile ? [{ dogId: uid, profile }] : []),
+        ...householdDogs,
+      ].map((d) => (d.profile.memorialSince ? `${d.dogId}!` : d.dogId)).join(',')
+    : '';
+
+  useEffect(() => {
+    if (!dogs) return;
+    for (const entry of dogs.split(',')) {
+      const memorial = entry.endsWith('!');
+      const dogId = memorial ? entry.slice(0, -1) : entry;
+      (memorial ? Promise.resolve([]) : getReminders(dogId))
+        .then((list) => syncMedAlarms(dogId, list))
+        .catch(() => { /* offline: keep what's scheduled */ });
+    }
+  }, [dogs]);
+
+  return null;
+}
+
+/** Shown over every screen while the signed-in account can't be loaded. */
+function AccountLoadGate() {
+  const { loadError, refreshSession, signOutUser } = useSession();
+  const [retrying, setRetrying] = useState(false);
+  if (!loadError) return null;
+
+  async function retry() {
+    setRetrying(true);
+    try {
+      await refreshSession();
+    } catch (error) {
+      console.warn('[Session] retry failed', error);
+    } finally {
+      setRetrying(false);
+    }
+  }
+
+  return (
+    <View style={styles.gate} accessibilityViewIsModal>
+      <Text style={styles.gateTitle} accessibilityRole="header">We couldn’t load your account</Text>
+      <Text style={styles.gateBody}>Check your connection and try again. Nothing has been changed.</Text>
+      <PrimaryButton label={retrying ? 'Trying…' : 'Retry'} onPress={retry} disabled={retrying} />
+      <SecondaryButton label="Sign out" onPress={() => { void signOutUser().then(() => router.replace('/welcome')); }} />
+    </View>
+  );
+}
+
 export default function RootLayout() {
   const stripePublishableKey = process.env.EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY;
 
@@ -104,6 +163,7 @@ export default function RootLayout() {
       <StripeProvider publishableKey={stripePublishableKey}>
         <SessionProvider>
           <PushBootstrap />
+          <MedAlarmBootstrap />
           <StatusBar style="dark" />
           <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.sky } }}>
             <Stack.Screen name="index" />
@@ -127,8 +187,15 @@ export default function RootLayout() {
             <Stack.Screen name="fun/barkle" options={{ animation: 'slide_from_right' }} />
             <Stack.Screen name="fun/playroom" options={{ animation: 'slide_from_right' }} />
           </Stack>
+          <AccountLoadGate />
         </SessionProvider>
       </StripeProvider>
     </GestureHandlerRootView>
   );
 }
+
+const styles = StyleSheet.create({
+  gate: { ...StyleSheet.absoluteFillObject, backgroundColor: colors.sky, justifyContent: 'center', padding: 32, gap: 14 },
+  gateTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 34, color: colors.ink, textAlign: 'center' },
+  gateBody: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 20, color: colors.ink, textAlign: 'center' },
+});

@@ -3,8 +3,8 @@
 // once-a-day reminder job happens to run. So each "medication" reminder gets a
 // repeating local notification on this phone at its time of day. Kept in step
 // with Firestore every time the reminders list changes: new ones scheduled,
-// deleted ones cancelled. A household member's phone does the same when they
-// open the household screen.
+// deleted ones cancelled. Also re-synced at app start (app/_layout.tsx), for
+// household dogs too. Sign-out and memorial mode cancel them.
 
 import * as Notifications from 'expo-notifications';
 import type { Reminder } from '../../shared/types';
@@ -18,6 +18,17 @@ export async function askForMedAlarms(): Promise<void> {
     if (!current.granted && current.canAskAgain) await Notifications.requestPermissionsAsync();
   } catch {
     /* the reminder still works in the app without the ping */
+  }
+}
+
+/** Cancels every medicine ping on this phone (signed out). Never throws. */
+export async function cancelAllMedAlarms(): Promise<void> {
+  try {
+    for (const n of await Notifications.getAllScheduledNotificationsAsync()) {
+      if (n.identifier.startsWith('med:')) await Notifications.cancelScheduledNotificationAsync(n.identifier);
+    }
+  } catch {
+    /* nothing scheduled, or notifications unavailable */
   }
 }
 

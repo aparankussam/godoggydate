@@ -57,8 +57,21 @@ export function isRealCalendarDate(year: number, month: number, day: number): bo
 const two = (n: number) => String(n).padStart(2, '0');
 
 /**
+ * 'MM/DD/YY' -> 'MM/DD/YYYY'; anything else comes back unchanged. The year is
+ * 20YY unless that is past the furthest date any box accepts, then 19YY. Only
+ * the three-part form: in '06/14' the 14 is as likely a day as a year.
+ * Boxes call this on blur, so the owner sees which year was understood.
+ */
+export function expandShortYear(raw: string, now: Date = new Date()): string {
+  return raw.replace(/^(\s*\d{1,2}\/\d{1,2}\/)(\d{2})\/*\s*$/, (_, head: string, yy: string) => {
+    const year = 2000 + Number(yy);
+    return head + (year > now.getFullYear() + MAX_RABIES_YEARS_AHEAD ? year - 100 : year);
+  });
+}
+
+/**
  * Parse what the owner typed into a US date box. Accepts, with or without
- * zero-padding: 'MM/DD/YYYY', 'MM/YYYY', 'YYYY'.
+ * zero-padding: 'MM/DD/YYYY' (or 'MM/DD/YY'), 'MM/YYYY', 'YYYY'.
  *
  * DEGRADES rather than rejects — this preserves today's behaviour exactly:
  * '02/31/2021' keeps year+month and drops only the impossible day, because the
@@ -66,12 +79,12 @@ const two = (n: number) => String(n).padStart(2, '0');
  * typo'd day. A wholly unrecognisable string is a hard failure so the caller can
  * show an error instead of silently writing null over a good stored date.
  */
-export function parseUsDateInput(raw: string | null | undefined): ParseResult {
+export function parseUsDateInput(raw: string | null | undefined, now: Date = new Date()): ParseResult {
   // A trailing slash is just a separator the owner hasn't followed yet — and a
   // trailing space (which the mask turns into one) is easy to leave behind on a
   // phone keyboard. "2021 " / "06/2021/" are the date they obviously meant, not
   // an error.
-  const text = (raw ?? '').trim().replace(/\/+$/, '');
+  const text = expandShortYear(raw ?? '', now).trim().replace(/\/+$/, '');
   if (!text) return { ok: false, reason: 'empty' };
 
   const parts = text.split('/').map((p) => p.trim());

@@ -5,8 +5,21 @@
 // for, or shows, the owner's phone or address. Posts to /api/lost/sighting.
 
 import { useRef, useState } from 'react';
+import { getFirebase } from '../shared/utils/firebase';
 
 type Pin = { lat: number; lng: number } | null;
+
+/** A signed-in neighbor's token lets them be thanked. Signed out (or auth unavailable): no header. */
+async function signedInHeaders(): Promise<HeadersInit> {
+  try {
+    const { auth } = getFirebase();
+    await auth.authStateReady();
+    const token = await auth.currentUser?.getIdToken();
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    return {};
+  }
+}
 
 export default function LostSightingForm({ alertId, dogName }: { alertId: string; dogName: string }) {
   const startedAt = useRef(Date.now());
@@ -36,7 +49,7 @@ export default function LostSightingForm({ alertId, dogName }: { alertId: string
     form.set('t', String(startedAt.current));
     if (pin) { form.set('lat', String(pin.lat)); form.set('lng', String(pin.lng)); }
     try {
-      const res = await fetch('/api/lost/sighting', { method: 'POST', body: form });
+      const res = await fetch('/api/lost/sighting', { method: 'POST', headers: await signedInHeaders(), body: form });
       const body = await res.json().catch(() => ({}));
       if (res.ok) setDone(true);
       else setError(typeof body.error === 'string' ? body.error : 'Something went wrong. Please try again.');
