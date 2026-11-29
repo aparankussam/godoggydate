@@ -239,7 +239,7 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
                 type="text"
                 value={locationInput}
                 onChange={(e) => setLocationInput(e.target.value)}
-                placeholder="Where (optional) — e.g. Main St Vet"
+                placeholder="Where (optional)"
                 aria-label="Appointment place (optional)"
                 maxLength={120}
                 className="min-w-0 rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown flex-1"

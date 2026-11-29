@@ -43,16 +43,18 @@ export async function unblockUser(currentUserId: string, targetUserId: string): 
 /** Returns everyone hidden from the current user: blocked by them, or blocking them. */
 export async function getBlockedUserIds(currentUserId: string): Promise<Set<string>> {
   const { db } = getFirebase();
-  try {
-    const [blocked, blockedBy] = await Promise.all([
-      getDocs(collection(db, 'blocks', currentUserId, 'blocked')),
-      getDocs(collection(db, 'blocks', currentUserId, 'blockedBy')),
-    ]);
-    return new Set([...blocked.docs, ...blockedBy.docs].map((d) => d.id));
-  } catch {
-    // Offline or transient failure — fail open so the feed still renders.
-    return new Set();
+  // Settled independently: if one read fails (offline, or blockedBy rules not
+  // deployed yet), the other still hides who it can. Fails open overall so the
+  // feed still renders.
+  const results = await Promise.allSettled([
+    getDocs(collection(db, 'blocks', currentUserId, 'blocked')),
+    getDocs(collection(db, 'blocks', currentUserId, 'blockedBy')),
+  ]);
+  const ids = new Set<string>();
+  for (const result of results) {
+    if (result.status === 'fulfilled') result.value.docs.forEach((d) => ids.add(d.id));
   }
+  return ids;
 }
 
 export interface BlockedMember {
