@@ -227,6 +227,61 @@ export function buildPlaydateIcs(
   ].map(foldIcsLine).join('\r\n') + '\r\n';
 }
 
+/**
+ * A single-event .ics for a reminder (vet visit, grooming, etc.) — same shape
+ * as buildPlaydateIcs above, just keyed off a unix-ms dueDate instead of an
+ * ISO date string. Floating local time, so it lands at the wall-clock time
+ * the owner set. No time becomes an all-day event.
+ */
+export function buildReminderIcs(
+  reminder: { id: string; label: string; dueDate: number; time?: string | null; location?: string | null },
+  opts: { dogName: string; now?: Date },
+): string {
+  const day = new Date(reminder.dueDate);
+  const ymd = (d: Date) => `${d.getFullYear()}${two(d.getMonth() + 1)}${two(d.getDate())}`;
+  const minutes = parsePlaydateTime(reminder.time);
+
+  const dtLines: string[] = [];
+  if (minutes === null) {
+    const next = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    dtLines.push(`DTSTART;VALUE=DATE:${ymd(day)}`, `DTEND;VALUE=DATE:${ymd(next)}`);
+  } else {
+    const start = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes);
+    const end = new Date(day.getFullYear(), day.getMonth(), day.getDate(), 0, minutes + PLAYDATE_ICS_MINUTES);
+    const local = (d: Date) => `${ymd(d)}T${two(d.getHours())}${two(d.getMinutes())}00`;
+    dtLines.push(`DTSTART:${local(start)}`, `DTEND:${local(end)}`);
+  }
+
+  const location = (reminder.location ?? '').trim();
+  const dogName = opts.dogName.trim() || 'your dog';
+  return [
+    'BEGIN:VCALENDAR',
+    'VERSION:2.0',
+    'PRODID:-//GoDoggyDate//Reminder//EN',
+    'CALSCALE:GREGORIAN',
+    'BEGIN:VEVENT',
+    `UID:reminder-${reminder.id}@godoggydate.com`,
+    `DTSTAMP:${icsStamp(opts.now ?? new Date())}`,
+    ...dtLines,
+    `SUMMARY:${icsEscape(`${reminder.label} — ${dogName}`)}`,
+    ...(location ? [`LOCATION:${icsEscape(location)}`] : []),
+    'END:VEVENT',
+    'END:VCALENDAR',
+  ].map(foldIcsLine).join('\r\n') + '\r\n';
+}
+
+/** A safe file name for the download, e.g. 'reminder-rabies-booster.ics'. */
+export function reminderIcsFileName(label: string): string {
+  const slug = label
+    .normalize('NFKD')
+    .replace(/[̀-ͯ]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 40);
+  return `reminder-${slug || 'godoggydate'}.ics`;
+}
+
 /** A safe file name for the download, e.g. 'playdate-moose-2026-11-22.ics'. */
 export function playdateIcsFileName(dogName: string, date: string): string {
   const slug = dogName

@@ -83,12 +83,13 @@ export default function ProfileTab() {
   // Deep link into the editor: router.push('/(tabs)/profile?edit=1'), with
   // '&section=safety' (or 'birthday') to open it scrolled to that section.
   // The Today panel's nudges use it.
-  const params = useLocalSearchParams<{ edit?: string | string[]; section?: string | string[]; tab?: string | string[] }>();
+  const params = useLocalSearchParams<{ edit?: string | string[]; section?: string | string[]; tab?: string | string[]; share?: string | string[] }>();
   const tabParam = firstParam(params.tab);
   const initialSection: ProfileSection =
     tabParam === 'dates' || tabParam === 'dogtype' || tabParam === 'care' ? tabParam : 'about';
   const editParam = firstParam(params.edit);
   const sectionParam = firstParam(params.section);
+  const shareParam = firstParam(params.share);
   const [editing, setEditing] = useState(false);
   const [editSection, setEditSection] = useState<ProfileEditorSection | undefined>(undefined);
   const [saving, setSaving] = useState(false);
@@ -170,6 +171,18 @@ export default function ProfileTab() {
       // Navigation not ready yet; the editor is open either way.
     }
   }, [editParam, sectionParam]);
+
+  // The Playroom's "Trading card" tile opens the share sheet this way, so it
+  // doesn't need a near-duplicate screen of its own.
+  useEffect(() => {
+    if (shareParam !== '1') return;
+    setSheet('share');
+    try {
+      router.setParams({ share: undefined });
+    } catch {
+      // Navigation not ready yet; the sheet is open either way.
+    }
+  }, [shareParam]);
 
   // Cadence — the reminder calendar.
   useEffect(() => {

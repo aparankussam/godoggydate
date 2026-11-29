@@ -10,6 +10,8 @@ import { reminderDueDateProblem, reminderDueLabel } from '../../shared/dates';
 import { useMemo, useState } from 'react';
 import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder } from '../lib/reminders';
 import type { Reminder, ReminderType } from '../../shared/types';
+import { APPOINTMENT_REMINDER_TYPES } from '../../shared/types';
+import { buildReminderIcs, formatPlaydateClock, parsePlaydateTime, reminderIcsFileName } from '../../shared/playdates';
 
 interface Props {
   dogId: string;
@@ -31,6 +33,17 @@ function toDateInputValue(ms: number): string {
   return new Date(ms - tzOffsetMs).toISOString().slice(0, 10);
 }
 
+function downloadTextFile(fileName: string, mime: string, text: string) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 // The usual ones, offered as one-tap starters (never pre-made: a fake due date could be trusted).
 const QUICK_ADD_TYPES: ReminderType[] = ['heartworm', 'flea_tick', 'rabies', 'vet_visit', 'microchip_check', 'grooming'];
 
@@ -40,6 +53,8 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   const [presetType, setPresetType] = useState<ReminderType>('heartworm');
   const [customLabel, setCustomLabel] = useState('');
   const [dueDateInput, setDueDateInput] = useState(toDateInputValue(Date.now() + 30 * DAY_MS));
+  const [timeInput, setTimeInput] = useState('');
+  const [locationInput, setLocationInput] = useState('');
   const [repeats, setRepeats] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,6 +62,7 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   const [celebrateId, setCelebrateId] = useState<string | null>(null);
 
   const preset = useMemo(() => REMINDER_PRESETS.find((p) => p.type === presetType) ?? REMINDER_PRESETS[0], [presetType]);
+  const isAppointment = APPOINTMENT_REMINDER_TYPES.includes(presetType);
 
   const sorted = useMemo(() => [...reminders].sort((a, b) => a.dueDate - b.dueDate), [reminders]);
   // One-tap starters for the usual ones, so people see what a reminder can be. Hidden once the dog has one.
@@ -82,10 +98,14 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
         label,
         type: presetType,
         dueDate,
+        time: isAppointment ? timeInput : undefined,
+        location: isAppointment ? locationInput : undefined,
         recurrenceDays: repeats ? preset.recurrenceDays : undefined,
       });
       setShowAdd(false);
       setCustomLabel('');
+      setTimeInput('');
+      setLocationInput('');
     } catch {
       setError('Could not save — try again');
     } finally {
@@ -109,6 +129,11 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
     } finally {
       setBusyId(null);
     }
+  }
+
+  function handleAddToCalendar(reminder: Reminder) {
+    const ics = buildReminderIcs(reminder, { dogName: dogName ?? '' });
+    downloadTextFile(reminderIcsFileName(reminder.label), 'text/calendar;charset=utf-8', ics);
   }
 
   async function handleDelete(reminder: Reminder) {
@@ -180,6 +205,24 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
               </label>
             )}
           </div>
+          {isAppointment && (
+            <div className="flex items-center gap-2">
+              <input
+                type="time"
+                value={timeInput}
+                onChange={(e) => setTimeInput(e.target.value)}
+                className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown"
+              />
+              <input
+                type="text"
+                value={locationInput}
+                onChange={(e) => setLocationInput(e.target.value)}
+                placeholder="Where (optional) — e.g. Main St Vet"
+                maxLength={120}
+                className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-sm text-brown flex-1"
+              />
+            </div>
+          )}
           <p className="text-xs text-brown-mid">{preset.helpText}</p>
           {error && <p className="text-xs text-red-500">{error}</p>}
           <button
@@ -227,15 +270,28 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-brown truncate">{r.label}</p>
                   <p className={`text-xs ${due.urgent ? 'text-brown font-semibold' : 'text-brown-mid'}`}>
-                    {due.text}{r.recurrenceDays ? ' · repeats' : ''}
+                    {due.text}
+                    {r.time && ` · ${formatPlaydateClock(parsePlaydateTime(r.time) ?? 0)}`}
+                    {r.recurrenceDays ? ' · repeats' : ''}
                     {hasStreak && (
                       <span className="ml-1.5 font-bold text-amber-600">
                         🔥 {r.currentStreak} in a row
                       </span>
                     )}
                   </p>
+                  {r.location && <p className="text-xs text-brown-mid truncate">{r.location}</p>}
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
+                  {APPOINTMENT_REMINDER_TYPES.includes(r.type) && (
+                    <button
+                      type="button"
+                      onClick={() => handleAddToCalendar(r)}
+                      aria-label={`Add ${r.label} to calendar`}
+                      className="flex h-10 w-10 items-center justify-center text-brown-mid hover:text-brown transition-colors"
+                    >
+                      📅
+                    </button>
+                  )}
                   <button
                     type="button"
                     onClick={() => handleComplete(r)}

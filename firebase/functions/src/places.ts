@@ -19,6 +19,7 @@ import {
   placeCityKey, placeIdFor,
 } from './placeKeys';
 import type { PlaceCategory } from './placeKeys';
+import { postExpiresAtMs } from './cityFeedRules';
 
 const HttpsError = functions.https.HttpsError;
 const ASK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
@@ -51,7 +52,8 @@ async function callerPlace(db: PlaceDeps['db'], uid: string) {
   const city = typeof dog.city === 'string' ? dog.city.trim() : '';
   const state = typeof dog.state === 'string' ? dog.state.trim() : '';
   if (!city || !state) throw new HttpsError('failed-precondition', 'Add your city to your dog’s profile first.');
-  return { city, state, cityKey: placeCityKey(city, state) };
+  const name = typeof dog.name === 'string' ? dog.name.trim() : '';
+  return { city, state, name, cityKey: placeCityKey(city, state) };
 }
 
 function requireUid(context: functions.https.CallableContext): string {
@@ -106,17 +108,21 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
     });
   });
 
-  // Push to owners in the caller's city who tagged this category. The asker
-  // learns only whether it went out, never how many or who, so a quiet
-  // category can't be used to unmask the one dog that tagged it.
+  // Push to owners in the caller's city who tagged this category, AND post the
+  // ask publicly to the city feed (Neighbarkhood) so neighbors who haven't
+  // tagged that category yet — the ones most likely to have a recommendation
+  // worth typing out — see it too. The asker learns only whether the private
+  // push went out, never how many or who, so a quiet category can't be used
+  // to unmask the one dog that tagged it; the public post carries no such risk.
   const askPlaceRec = functions.https.onCall(async (data, context) => {
     const uid = requireUid(context);
     const category = data?.category as PlaceCategory;
     if (!isPlaceCategory(category)) throw new HttpsError('invalid-argument', 'Pick a category.');
     const place = await callerPlace(db, uid);
     const askRef = db.doc(`placeAsks/${uid}__${category}`);
+    const now = Date.now();
     const last = (await askRef.get()).data()?.createdAtMs;
-    if (typeof last === 'number' && Date.now() - last < ASK_COOLDOWN_MS) {
+    if (typeof last === 'number' && now - last < ASK_COOLDOWN_MS) {
       throw new HttpsError('resource-exhausted', 'You already asked about this today. Neighbors need a little time to answer.');
     }
     const owners = await db.collection('placeTags')
@@ -131,7 +137,20 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
         data: { type: 'place_ask', category },
       }).catch(() => undefined);
     }));
-    await askRef.set({ askerUid: uid, category, city: place.city, state: place.state, cityKey: place.cityKey, createdAtMs: Date.now() });
+    await db.collection('cityPosts').doc().set({
+      authorUid: uid,
+      authorDogName: place.name || 'A dog',
+      city: place.city,
+      state: place.state,
+      template: 'recommend',
+      text: `Looking for a good ${noun} in ${place.city} — anyone have a rec?`,
+      place: '',
+      category,
+      claimed: false,
+      createdAtMs: now,
+      expiresAtMs: postExpiresAtMs('recommend', now),
+    });
+    await askRef.set({ askerUid: uid, category, city: place.city, state: place.state, cityKey: place.cityKey, createdAtMs: now });
     return { asked: true };
   });
 
