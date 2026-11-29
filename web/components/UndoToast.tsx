@@ -16,13 +16,15 @@ export interface UndoToastProps {
   doneMessage: string;
   failedMessage: string;
   durationMs: number;
+  /** 'top' where the bottom of the screen holds the controls (the swipe tray). */
+  placement?: 'top' | 'bottom';
   onClose: () => void;
 }
 
 type Phase = 'idle' | 'working' | 'done' | 'failed';
 
 export default function UndoToast({
-  message, actionLabel, onAction, doneMessage, failedMessage, durationMs, onClose,
+  message, actionLabel, onAction, doneMessage, failedMessage, durationMs, placement, onClose,
 }: UndoToastProps) {
   const [phase, setPhase] = useState<Phase>('idle');
   const closeRef = useRef(onClose);
@@ -53,7 +55,11 @@ export default function UndoToast({
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-[70] flex justify-center px-4 lg:bottom-6 pointer-events-none"
+      className={`fixed inset-x-0 z-[70] flex justify-center px-4 pointer-events-none ${
+        placement === 'top'
+          ? 'top-[calc(0.75rem+env(safe-area-inset-top))]'
+          : 'bottom-[calc(5.5rem+env(safe-area-inset-bottom))] lg:bottom-6'
+      }`}
     >
       <div
         className={`pointer-events-auto flex max-w-md items-center gap-3 rounded-2xl px-4 py-2 pl-5 text-sm font-semibold text-white shadow-xl ${

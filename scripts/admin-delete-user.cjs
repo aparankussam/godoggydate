@@ -6,8 +6,9 @@
 // participant slot including legacy ones, with their messages; swipe decisions
 // either way; ratings and reports they filed; blocks; users/ and dogs/ with all
 // subcollections; their place in other dogs' households; invites they made;
-// Pack Days they host or joined; and their photos in Storage (without that the
-// photo links stay public). Callable directly with the service account, so it
+// Pack Days they host or joined, with their chat messages there; lost dog alerts
+// and city feed posts; and their photos in Storage (without that the photo links
+// stay public). Callable directly with the service account, so it
 // works for accounts you can't sign in as, e.g. test accounts.
 //
 // Before running it for real, build the functions once (the cleanup module is
@@ -72,6 +73,8 @@ async function main() {
   console.log(`  - users/${uid} (private docs, entitlements) and dogs/${uid} (reminders and the rest)`);
   console.log(`  - their place in ${preview.householdsLeft} other dog's household(s), and ${preview.invites} invite(s) they made`);
   console.log('  - Pack Days they host (cancelled, attendees told) and their sign-ups for others');
+  console.log(`  - ${preview.lostAlerts} lost dog alert(s) with sightings and finder photos, and their city feed posts`);
+  console.log(`  - ${preview.packDayMessages} Pack Day chat message(s) and their Pack Day photos (the whole album of events they host)`);
   console.log(`  - photos under dogs/${uid}/ and avatars/${uid}/ in ${buckets.map((b) => b.name).join(', ')}`);
   console.log(keepDisabled
     ? '  - the Firebase Auth user is KEPT, disabled (so they cannot sign in or register again)'

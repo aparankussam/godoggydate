@@ -28,6 +28,11 @@ export function requestOriginAllowed(request: Request): boolean {
   return isOwnOrigin(referer);
 }
 
+/** A Google or Apple account, as firestore.rules' isRealAccount(). Anything else is cheap to mint. */
+export function isRealSignInProvider(provider: string | undefined): boolean {
+  return provider === 'google.com' || provider === 'apple.com';
+}
+
 export function clientIp(request: Request): string {
   const forwarded = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
   return forwarded || request.headers.get('x-real-ip')?.trim() || 'unknown';

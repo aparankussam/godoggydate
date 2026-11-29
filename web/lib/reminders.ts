@@ -17,6 +17,7 @@ import {
   Timestamp,
   updateDoc,
 } from 'firebase/firestore';
+import { isSameLocalDay } from '../../shared/dates';
 import { getFirebase } from '../shared/utils/firebase';
 import type { Reminder, ReminderType } from '../../shared/types';
 
@@ -39,6 +40,7 @@ export const REMINDER_PRESETS: ReminderPreset[] = [
   { type: 'microchip_check', label: 'Microchip check', defaultLabel: 'Check microchip contact info', recurrenceDays: 365, helpText: 'Yearly. A chip only helps if the phone number on it is current. Find the registry at petmicrochiplookup.org.' },
   { type: 'grooming',    label: 'Grooming',              defaultLabel: 'Grooming appointment',    recurrenceDays: 42,  helpText: 'Every 6 weeks' },
   { type: 'vet_visit',   label: 'Annual vet visit',      defaultLabel: 'Annual checkup',          recurrenceDays: 365, helpText: 'Annual' },
+  { type: 'medication',  label: 'Daily medicine',       defaultLabel: '',                        recurrenceDays: 1,   helpText: 'Every day at the time you pick. Phone alerts at that time come from the iPhone app.' },
   { type: 'insurance_claim', label: 'Insurance claim window', defaultLabel: 'File insurance claim', helpText: 'One-time — set to your filing deadline' },
   { type: 'custom',      label: 'Something else',       defaultLabel: '',                        helpText: 'One-time or repeating' },
 ];
@@ -151,6 +153,9 @@ export async function completeReminder(dogId: string, reminder: Reminder): Promi
   const { db } = getFirebase();
   const ref = doc(db, 'dogs', dogId, 'reminders', reminder.id);
   const now = Date.now();
+
+  // A daily dose is given once a day: a second tap must not skip tomorrow's.
+  if (reminder.type === 'medication' && isSameLocalDay(reminder.lastCompletedAt, now)) return null;
 
   if (!reminder.recurrenceDays) {
     await deleteDoc(ref);

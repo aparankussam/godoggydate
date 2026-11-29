@@ -31,6 +31,8 @@ import RemindersSection from '../../components/RemindersSection';
 import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
 import PushPermissionCard from '../../components/PushPermissionCard';
+import PrivacySwitches from '../../components/PrivacySwitches';
+import SeePassedDogsButton from '../../components/SeePassedDogsButton';
 import DogtypeGlimpseCard from '../../components/dogtype/DogtypeGlimpseCard';
 import DogtypeCollection from '../../components/DogtypeCollection';
 import { CHARMS, useCharms } from '../../lib/charms';
@@ -108,7 +110,14 @@ export default function ProfileTab() {
   const [revealed, setRevealed] = useState(false);
   const menuY = useRef(0);
   useEffect(() => {
-    if (tabParam === 'about' || tabParam === 'dates' || tabParam === 'dogtype' || tabParam === 'care') setSection(tabParam);
+    if (tabParam !== 'about' && tabParam !== 'dates' && tabParam !== 'dogtype' && tabParam !== 'care') return;
+    setSection(tabParam);
+    // Cleared so the same link pushed again later switches the section again.
+    try {
+      router.setParams({ tab: undefined });
+    } catch {
+      // Navigation not ready yet; the section is set either way.
+    }
   }, [tabParam]);
   // Optimistic cover (index + focal point) so the "★ Cover" indicator and the
   // crop move the instant they're set, without waiting on the Firestore
@@ -717,6 +726,7 @@ export default function ProfileTab() {
               dogId={user.uid}
               reminders={reminders}
               dogName={profile.name}
+              memorial={Boolean(profile.memorialSince)}
               onPassedAway={profile.memorialSince ? undefined : () => confirmMemorial(true)}
             />
             {!profile.memorialSince && <MilestonesCard savedProfile={profile} userId={user.uid} onAddDate={() => openEditor('birthday')} />}
@@ -790,6 +800,15 @@ export default function ProfileTab() {
             <ProUpsellCard isPro={pro.isPro} isFounding={pro.isFounding} source={pro.source} />
           </View>
         )}
+
+        <PrivacySwitches
+          uid={user.uid}
+          dogName={profile.name?.trim() || 'your dog'}
+          publicPage={profile.publicPage !== false}
+          onChanged={refreshProfile}
+        />
+
+        <SeePassedDogsButton uid={user.uid} />
 
         {/* Which account this is — guests have no email, so no row. */}
         {user.email ? (

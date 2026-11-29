@@ -19,10 +19,12 @@ export interface UndoToastOptions {
   doneMessage: string;
   failedMessage?: string;
   durationMs?: number;
+  placement?: 'top' | 'bottom';
 }
 
-export function showUndoToast(opts: UndoToastOptions): void {
-  if (typeof document === 'undefined') return;
+/** Returns a dismiss for this toast; it does nothing once a newer one has replaced it. */
+export function showUndoToast(opts: UndoToastOptions): () => void {
+  if (typeof document === 'undefined') return () => {};
   if (!host) {
     host = document.createElement('div');
     host.setAttribute('data-undo-toast-host', '');
@@ -30,6 +32,7 @@ export function showUndoToast(opts: UndoToastOptions): void {
     root = createRoot(host);
   }
   const mine = ++serial;
+  const dismiss = () => { if (mine === serial) root?.render(null); };
   root!.render(
     createElement(UndoToast, {
       key: mine,
@@ -39,8 +42,10 @@ export function showUndoToast(opts: UndoToastOptions): void {
       doneMessage: opts.doneMessage,
       failedMessage: opts.failedMessage ?? 'Couldn’t undo that. Please try again.',
       durationMs: opts.durationMs ?? 10000,
+      placement: opts.placement,
       // A newer toast has replaced this one: its close must not clear the new one.
-      onClose: () => { if (mine === serial) root?.render(null); },
+      onClose: dismiss,
     }),
   );
+  return dismiss;
 }

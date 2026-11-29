@@ -422,7 +422,9 @@ service cloud.firestore {
                             && okStr(request.resource.data.get('targetDogId', null), 128)
                             && request.resource.data.action in ['like', 'pass'];
 
-      allow delete: if false;
+      // Only your own PASS can be taken back (Undo, "See passed dogs again").
+      // A like stays: the other side may already have matched on it.
+      allow delete: if isOwner(userId) && resource.data.action == 'pass';
     }
 
     match /blocks/{userId}/blocked/{targetId} {
@@ -677,11 +679,17 @@ service cloud.firestore {
                     && (request.resource.data.kind != 'headsup'
                         || request.auth.uid == get(/databases/$(database)/documents/packDays/$(eventId)).data.hostUid)
                     && (request.resource.data.kind != 'text' || request.resource.data.text.size() > 0)
-                    // Photos: a real https URL, and only once the event has started.
+                    // Photos: the download URL of a file in this project's bucket, in the
+                    // sender's own folder for this event (packDays/{eventId}/photos/{uid}/,
+                    // as both apps upload), and only once the event has started.
                     && (request.resource.data.kind == 'photo'
                         ? (request.resource.data.get('photoUrl', null) is string
                            && request.resource.data.photoUrl.size() <= 1000
-                           && request.resource.data.photoUrl.matches('https://.*')
+                           && request.resource.data.photoUrl.matches(
+                                'https://firebasestorage[.]googleapis[.]com/v0/b/'
+                                + '(godoggydate|godoggydate-dev|demo-godoggydate)[.](appspot[.]com|firebasestorage[.]app)'
+                                + '/o/packDays%2F' + eventId + '%2Fphotos%2F' + request.auth.uid
+                                + '%2F[A-Za-z0-9._-]+([?].*)?')
                            && request.time.toMillis() >= get(/databases/$(database)/documents/packDays/$(eventId)).data.startsAtMs)
                         : !('photoUrl' in request.resource.data));
 

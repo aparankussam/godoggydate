@@ -36,7 +36,7 @@ import {
   birthDateProblem,
   birthFieldsFromPartial,
   formatUsPartial,
-  maskUsDateInput,
+  expandShortYear, maskUsDateInput, MAX_RABIES_YEARS_AHEAD,
   parseUsDateInput,
   partialFromAdoptionDate,
   partialFromBirthFields,
@@ -45,6 +45,7 @@ import {
   toAdoptionDateIso,
   toIsoDate,
 } from '../../shared/dates';
+import DatePickButton from './DatePickButton';
 import { temperamentLabel, sentenceCase } from '../../shared/temperament';
 
 // Placeholder text: clearly lighter than typed ink so empty fields read empty.
@@ -1219,32 +1220,40 @@ export default function ProfileEditor({
         </Text>
 
         <Text style={styles.subLabel}>Birthday</Text>
-        <TextInput
-          style={[styles.input, errors.birthDate && styles.inputError]}
-          placeholder="MM/DD/YYYY"
-          placeholderTextColor={PLACEHOLDER}
-          value={birthDate}
-          // DATE_KEYBOARD: digits-and-punctuation on iOS, a plain digit pad on
-          // Android (numbers-and-punctuation is iOS-only and would fall back to
-          // the full letter keyboard there). The mask adds the slashes itself.
-          onChangeText={(t) => setBirthDate(maskUsDateInput(t))}
-          keyboardType={DATE_KEYBOARD}
-          autoCapitalize="none"
-          maxLength={10}
-        />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            style={[styles.input, errors.birthDate && styles.inputError, { flex: 1 }]}
+            placeholder="MM/DD/YYYY"
+            placeholderTextColor={PLACEHOLDER}
+            value={birthDate}
+            // DATE_KEYBOARD: digits-and-punctuation on iOS, a plain digit pad on
+            // Android (numbers-and-punctuation is iOS-only and would fall back to
+            // the full letter keyboard there). The mask adds the slashes itself.
+            onChangeText={(t) => setBirthDate(maskUsDateInput(t))}
+            onBlur={() => setBirthDate((v) => expandShortYear(v))}
+            keyboardType={DATE_KEYBOARD}
+            autoCapitalize="none"
+            maxLength={10}
+          />
+          <DatePickButton label="Birthday" value={birthDate} onPick={setBirthDate} />
+        </View>
         {errors.birthDate ? <Text style={styles.error}>{errors.birthDate}</Text> : null}
 
         <Text style={styles.subLabel}>Gotcha Day — the day they came home</Text>
-        <TextInput
-          style={[styles.input, errors.adoptionDate && styles.inputError]}
-          placeholder="MM/DD/YYYY"
-          placeholderTextColor={PLACEHOLDER}
-          value={adoptionDate}
-          onChangeText={(t) => setAdoptionDate(maskUsDateInput(t))}
-          keyboardType={DATE_KEYBOARD}
-          autoCapitalize="none"
-          maxLength={10}
-        />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            style={[styles.input, errors.adoptionDate && styles.inputError, { flex: 1 }]}
+            placeholder="MM/DD/YYYY"
+            placeholderTextColor={PLACEHOLDER}
+            value={adoptionDate}
+            onChangeText={(t) => setAdoptionDate(maskUsDateInput(t))}
+            onBlur={() => setAdoptionDate((v) => expandShortYear(v))}
+            keyboardType={DATE_KEYBOARD}
+            autoCapitalize="none"
+            maxLength={10}
+          />
+          <DatePickButton label="Gotcha Day" value={adoptionDate} onPick={setAdoptionDate} />
+        </View>
         {errors.adoptionDate ? <Text style={styles.error}>{errors.adoptionDate}</Text> : null}
 
         <Text style={styles.helper}>
@@ -1266,16 +1275,20 @@ export default function ProfileEditor({
         </Text>
 
         <Text style={styles.subLabel}>Rabies expiry date (optional)</Text>
-        <TextInput
-          style={[styles.input, errors.rabiesExpiry && styles.inputError]}
-          placeholder="MM/DD/YYYY"
-          placeholderTextColor={PLACEHOLDER}
-          value={rabiesExpiry}
-          onChangeText={(t) => setRabiesExpiry(maskUsDateInput(t))}
-          keyboardType={DATE_KEYBOARD}
-          autoCapitalize="none"
-          maxLength={10}
-        />
+        <View style={{ flexDirection: 'row', gap: 8 }}>
+          <TextInput
+            style={[styles.input, errors.rabiesExpiry && styles.inputError, { flex: 1 }]}
+            placeholder="MM/DD/YYYY"
+            placeholderTextColor={PLACEHOLDER}
+            value={rabiesExpiry}
+            onChangeText={(t) => setRabiesExpiry(maskUsDateInput(t))}
+            onBlur={() => setRabiesExpiry((v) => expandShortYear(v))}
+            keyboardType={DATE_KEYBOARD}
+            autoCapitalize="none"
+            maxLength={10}
+          />
+          <DatePickButton label="Rabies expiry date" value={rabiesExpiry} max={new Date(new Date().getFullYear() + MAX_RABIES_YEARS_AHEAD, 11, 31)} onPick={setRabiesExpiry} />
+        </View>
         <Text style={styles.helper}>
           The date printed on the certificate. Keep it here and you’ll stop digging through email for
           it at every check-in.

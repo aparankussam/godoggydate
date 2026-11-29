@@ -16,7 +16,7 @@ import {
   validatePostFields,
 } from './cityFeedRules';
 import type { PushKind } from './notifyLimit';
-import { pushDayKey } from './notifyLimit';
+import { claimPushSlot, pushDayKey } from './notifyLimit';
 
 const HttpsError = functions.https.HttpsError;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -113,7 +113,13 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     if (template === 'found_dog' && city) {
       try {
         const open = await db.collection('lostAlerts').where('city', '==', city).where('status', '==', 'active').limit(20).get();
-        const owners = [...new Set(open.docs.map((d) => d.get('ownerId')).filter((o): o is string => typeof o === 'string' && o !== uid))];
+        const blocked = await blockedSet(uid);
+        const owners = [...new Set(open.docs.map((d) => d.get('ownerId'))
+          .filter((o): o is string => typeof o === 'string' && o !== uid && !blocked.has(o)))];
+        // These pushes skip the daily cap, so each author gets only DAILY_PUSH_CAP
+        // alerting posts a day, counted apart from the posts: deleting one gives
+        // nothing back.
+        if (owners.length === 0 || !(await claimPushSlot(db, `foundDog_${uid}`, 'social', now))) return { postId: ref.id };
         await Promise.all(owners.map((owner) => sendLimitedPush(owner, {
           title: `🔎 A neighbor found a dog near ${place || city}`,
           body: 'Could it be yours? Open Neighbarkhood to see the post.',

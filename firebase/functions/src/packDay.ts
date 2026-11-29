@@ -464,7 +464,8 @@ export function makePackDayFunctions({ db, sendPushToUser, isBlockedEitherWay }:
           body: `${event.title as string} was cancelled because the host left GoDoggyDate.`,
         });
       }
-      await doc.ref.delete();
+      // Not delete(): that would orphan the chat, check-ins and chatControl.
+      await db.recursiveDelete(doc.ref);
     }
     const joined = await db.collection('packDays').where('attendeeUids', 'array-contains', uid).get();
     for (const doc of joined.docs) {

@@ -120,15 +120,18 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
     if (!isPlaceCategory(category)) throw new HttpsError('invalid-argument', 'Pick a category.');
     const place = await callerPlace(db, uid);
     const askRef = db.doc(`placeAsks/${uid}__${category}`);
-    const now = Date.now();
-    const last = (await askRef.get()).data()?.createdAtMs;
-    if (typeof last === 'number' && now - last < ASK_COOLDOWN_MS) {
-      throw new HttpsError('resource-exhausted', 'You already asked about this today. Neighbors need a little time to answer.');
-    }
     const owners = await db.collection('placeTags')
       .where('cityKey', '==', place.cityKey).where('category', '==', category).limit(MAX_ASK_RECIPIENTS).get();
     const recipients = [...new Set(owners.docs.map((d) => d.data().ownerId as string))].filter((o) => o !== uid);
     const noun = PLACE_CATEGORIES[category].noun;
+    // Claimed before sending, in one transaction, so parallel calls can't all push.
+    await db.runTransaction(async (tx) => {
+      const last = (await tx.get(askRef)).data()?.createdAtMs;
+      if (typeof last === 'number' && Date.now() - last < ASK_COOLDOWN_MS) {
+        throw new HttpsError('resource-exhausted', 'You already asked about this today. Neighbors need a little time to answer.');
+      }
+      tx.set(askRef, { askerUid: uid, category, city: place.city, state: place.state, cityKey: place.cityKey, createdAtMs: Date.now() });
+    });
     await Promise.all(recipients.map(async (to) => {
       if (await isBlockedEitherWay(uid, to)) return;
       await sendPushToUser(to, {
@@ -137,6 +140,7 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
         data: { type: 'place_ask', category },
       }).catch(() => undefined);
     }));
+    const now = Date.now();
     await db.collection('cityPosts').doc().set({
       authorUid: uid,
       authorDogName: place.name || 'A dog',
@@ -150,7 +154,6 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
       createdAtMs: now,
       expiresAtMs: postExpiresAtMs('recommend', now),
     });
-    await askRef.set({ askerUid: uid, category, city: place.city, state: place.state, cityKey: place.cityKey, createdAtMs: now });
     return { asked: true };
   });
 

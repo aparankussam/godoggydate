@@ -1,4 +1,15 @@
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocsFromServer,
+  query,
+  serverTimestamp,
+  setDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
 import { makeMatchId } from './firestoreData';
 import { getFirebase } from './firebase';
 
@@ -78,4 +89,40 @@ export async function recordSwipe(params: SwipeParams): Promise<SwipeResult> {
   }
 
   return { isMatch: true, matchId };
+}
+
+/** Takes back one pass. The rules refuse this for a like. */
+export async function undoPass(uid: string, targetDogId: string): Promise<void> {
+  await deleteDoc(doc(getFirebase().db, 'swipes', uid, 'decisions', targetDogId));
+}
+
+const passResetListeners = new Set<() => void>();
+
+/** Discover listens so its deck reloads after a reset made on any screen. */
+export function onPassesReset(listener: () => void): () => void {
+  passResetListeners.add(listener);
+  return () => {
+    passResetListeners.delete(listener);
+  };
+}
+
+/** Deletes this user's passes (never likes) and returns how many there were. */
+export async function resetPasses(uid: string): Promise<number> {
+  const { db } = getFirebase();
+  // From the server: offline, a cached read could wrongly answer "none".
+  const passes = await getDocsFromServer(
+    query(collection(db, 'swipes', uid, 'decisions'), where('action', '==', 'pass')),
+  );
+  try {
+    // A Firestore batch holds at most 500 writes.
+    for (let start = 0; start < passes.docs.length; start += 450) {
+      const batch = writeBatch(db);
+      passes.docs.slice(start, start + 450).forEach((pass) => batch.delete(pass.ref));
+      await batch.commit();
+    }
+  } finally {
+    // Also after a failure part-way: earlier chunks are already gone.
+    if (passes.docs.length > 0) passResetListeners.forEach((listener) => listener());
+  }
+  return passes.docs.length;
 }

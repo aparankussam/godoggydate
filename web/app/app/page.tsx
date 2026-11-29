@@ -21,7 +21,7 @@ import { calculateCompatibility } from '../../../shared/utils/matchingEngine';
 import type { User, SavedDogProfile } from '../../lib/auth';
 import type { DogProfile } from '../../../shared/types';
 import DogProfileForm from '../../components/DogProfileForm';
-import SwipeStack from '../../components/SwipeStack';
+import SwipeStack, { dismissPassUndo } from '../../components/SwipeStack';
 import AuthModal from '../../components/AuthModal';
 import MatchModal, { type MatchReveal } from '../../components/MatchModal';
 import { discoveredCount } from '../../../shared/progress';
@@ -33,6 +33,9 @@ import {
   buildDemoGalleryDogs,
   discoverCacheAgeMs,
   resetDiscoverCache,
+  hasSwiped,
+  hasPassedDogs,
+  seePassedDogsAgain,
   DEFAULT_DISCOVER_RADIUS_MILES,
   DISCOVER_CACHE_TTL_MS,
   DISCOVER_RADIUS_OPTIONS,
@@ -47,6 +50,7 @@ import { enablePushNotifications, isPushConfigured } from '../../lib/push';
 import { joinLocalWaitlist, leaveLocalWaitlist, readWaitlistMemo } from '../../lib/waitlist';
 import DemoGalleryGrid from '../../components/DemoGalleryGrid';
 import { requestApproxLocation } from '../../lib/location';
+import ProfileLoadError from '../../components/ProfileLoadError';
 import { isPubliclyDiscoverable } from '../../../shared/profile';
 import DogTradingCard from '../../components/DogTradingCard';
 import { PawIcon, Tape } from '../../components/DiscoverBits';
@@ -95,6 +99,7 @@ export default function AppPage() {
   const [userDog,         setUserDog]         = useState<DogProfile | null>(null);
   const [savedProfile,    setSavedProfile]    = useState<SavedDogProfile | null>(null);
   const [showProfileForm, setShowProfileForm] = useState(false);
+  const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const [profileSaving,   setProfileSaving]   = useState(false);
   const [showAuthModal,   setShowAuthModal]   = useState(false);
   const [sharingRecruitCard, setSharingRecruitCard] = useState(false);
@@ -128,6 +133,10 @@ export default function AppPage() {
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
   const [showDemoGallery,  setShowDemoGallery]  = useState(false);
   const [showRadius,       setShowRadius]       = useState(false);
+  // Bumped to restart the stack at the first card after an undone pass.
+  const [deckEpoch,        setDeckEpoch]        = useState(0);
+  const [passedBusy,       setPassedBusy]       = useState(false);
+  const [passedNote,       setPassedNote]       = useState<string | null>(null);
 
   // ── Retention hook ────────────────────────────────────────────────────────
   const [showRetentionHook, setShowRetentionHook] = useState(false);
@@ -171,6 +180,7 @@ export default function AppPage() {
       }
 
       setAuthUser(user);
+      setProfileLoadFailed(false);
       getUserDogProfile(user.uid)
         .then((saved) => {
           if (saved) {
@@ -180,7 +190,8 @@ export default function AppPage() {
             setShowProfileForm(true);
           }
         })
-        .catch(() => { /* Firestore unavailable — proceed without profile */ })
+        // A failed read is not "no profile": offering to create one would overwrite theirs.
+        .catch(() => setProfileLoadFailed(true))
         .finally(() => setAuthLoading(false));
     });
     return unsub;
@@ -490,6 +501,34 @@ export default function AppPage() {
     setActiveMatchId(null);
   }
 
+  function restorePassedDog(dog: FeedDog) {
+    const uid = authUser?.uid;
+    if (!uid) return;
+    setActiveFeed((feed) => [
+      dog,
+      ...feed.filter((d) => d.id !== dog.id && !hasSwiped(uid, d.ownerId)),
+    ]);
+    setDeckEpoch((n) => n + 1);
+    setFeedDepleted(false);
+  }
+
+  async function handleSeePassedAgain() {
+    if (!authUser || !userDog || passedBusy) return;
+    dismissPassUndo();
+    setPassedBusy(true);
+    setPassedNote(null);
+    let note: string;
+    try {
+      note = await seePassedDogsAgain(authUser.uid);
+      await refreshDiscoverFeed(authUser, userDog);
+    } catch {
+      note = 'We couldn’t bring back your passed dogs. Check your connection and try again.';
+    }
+    setPassedNote(note);
+    setPassedBusy(false);
+    setTimeout(() => setPassedNote(null), 4000);
+  }
+
   async function handleSignOut() {
     try { await signOutUser(); } catch { /* ignore */ }
     // State reset + redirect happen via onAuthStateChanged → user=null branch above
@@ -778,6 +817,8 @@ export default function AppPage() {
       <PawIcon size={17} />
     </div>
   );
+
+  if (authUser && profileLoadFailed) return <ProfileLoadError />;
 
   // Memorial mode: the owner's dog has passed away, so there is no deck to show.
   if (authUser && savedProfile?.memorialSince) {
@@ -1233,6 +1274,16 @@ export default function AppPage() {
                 >
                   Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
                 </button>
+                {hasPassedDogs(authUser.uid) && (
+                  <button
+                    type="button"
+                    disabled={passedBusy}
+                    onClick={handleSeePassedAgain}
+                    className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
+                  >
+                    See passed dogs again
+                  </button>
+                )}
               </div>
               {inviteNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{inviteNote}</p>}
               {lastCheckedLabel && (
@@ -1265,6 +1316,15 @@ export default function AppPage() {
                 </div>
               )}
             </div>
+          )}
+
+          {passedNote && (
+            <p
+              role="status"
+              className="fixed left-1/2 top-4 z-[60] w-max max-w-[90vw] -translate-x-1/2 rounded-full border-2 border-brown bg-cream px-5 py-2.5 text-center text-sm font-black text-brown shadow-[0_4px_0_rgba(42,31,74,0.2)]"
+            >
+              {passedNote}
+            </p>
           )}
 
           {/* Swipe feed — authenticated */}
@@ -1307,11 +1367,13 @@ export default function AppPage() {
               )}
               <div className="min-h-0 flex-1">
                 <SwipeStack
+                  key={deckEpoch}
                   dogs={activeFeed}
                   currentUserId={authUser.uid}
                   currentDogId={userDog?.id ?? authUser.uid}
                   onMatch={(dog, matchId) => handleMatch(dog as FeedDog, matchId)}
                   onEmpty={() => setFeedDepleted(true)}
+                  onRestore={restorePassedDog}
                 />
               </div>
             </>

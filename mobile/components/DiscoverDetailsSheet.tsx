@@ -17,6 +17,7 @@ import { getRenderablePhotos } from '../lib/photos';
 import { breedConfidencePhrase } from '../lib/vibeCheck';
 import { CoverImage } from './CoverPhotoEditor';
 import { formatUsMonthYear } from '../../shared/dates';
+import { dogAboutText } from '../../shared/dogLabels';
 import { PawIcon, SkyBackground, StickerDog, Tape } from './sticker';
 import {
   Dot,
@@ -91,6 +92,10 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
   // The owner's focal point, while the gallery shows their cover.
   const activeFocus = focusForPhoto(dog, activeIndex, openingPhotoIndex(dog, photos.length));
   const vibeCheck = dog.ai?.vibeCheck;
+  // The owner's own About comes first; the AI line, labelled, only stands in for it.
+  const about = dogAboutText(dog);
+  const ownerAbout = dog.bio?.trim() ? about : '';
+  const aiAbout = ownerAbout ? '' : about;
   const memberSince = formatMemberSince(dog.createdAt);
   const hasScore = dog.compat.score > 0;
   const tone = fitTone(dog.compat);
@@ -189,16 +194,18 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
                 <Text style={styles.facts}>{factsLine(dog)}</Text>
               </View>
 
+              {ownerAbout ? <Text style={styles.about}>{ownerAbout}</Text> : null}
+
               {/* Vibe Check bio + breed read: the dog's own voice, written at onboarding. */}
-              {vibeCheck && (vibeCheck.bio || vibeCheck.breedGuess) ? (
+              {aiAbout || vibeCheck?.breedGuess ? (
                 <View style={styles.vibe}>
-                  {vibeCheck.bio ? (
+                  {aiAbout ? (
                     <>
                       <Text style={styles.vibeSmall}>Written by AI from their photos</Text>
-                      <Text style={styles.vibeBio}>“{vibeCheck.bio}”</Text>
+                      <Text style={styles.vibeBio}>“{aiAbout}”</Text>
                     </>
                   ) : null}
-                  {vibeCheck.breedGuess ? (
+                  {vibeCheck?.breedGuess ? (
                     <Text style={styles.vibeSmall}>
                       AI&apos;s read: {vibeCheck.breedGuess.name} ·{' '}
                       {breedConfidencePhrase(vibeCheck.breedGuess.confidence)}
@@ -439,6 +446,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 8,
   },
+  about: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 21, color: colors.ink },
   vibeBio: { fontFamily: fonts.bold, fontStyle: 'italic', fontSize: 14, lineHeight: 19, color: colors.brownMid },
   vibeSmall: { marginVertical: 2, fontFamily: fonts.bold, fontSize: 12, lineHeight: 16, color: colors.brownMid },
 

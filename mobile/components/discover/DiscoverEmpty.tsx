@@ -34,6 +34,8 @@ interface Props {
   checking: boolean;
   lastCheckedLabel: string | null;
   onCheckAgain: () => void;
+  /** The "See passed dogs again" button; null when nothing has been passed. */
+  passedDogs?: ReactNode;
   onInvite: () => void;
   onShareCard: () => void;
   sharingCard: boolean;
@@ -62,6 +64,7 @@ export default function DiscoverEmpty({
   checking,
   lastCheckedLabel,
   onCheckAgain,
+  passedDogs,
   onInvite,
   onShareCard,
   sharingCard,
@@ -254,6 +257,8 @@ export default function DiscoverEmpty({
           ) : null}
         </View>
       ) : null}
+
+      {passedDogs ? <View style={styles.block}>{passedDogs}</View> : null}
 
       {/* While you wait: real screens only */}
       <View style={styles.waitCard}>

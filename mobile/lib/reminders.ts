@@ -8,6 +8,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDocs,
   onSnapshot,
   orderBy,
   query,
@@ -69,6 +70,13 @@ export function onReminders(dogId: string, callback: (reminders: Reminder[]) => 
     (snap) => callback(snap.docs.map((d) => toReminder(d.id, d.data()))),
     () => callback([]),
   );
+}
+
+/** One read of the list. Throws if it can't be read, so a failure never looks like "no reminders". */
+export async function getReminders(dogId: string): Promise<Reminder[]> {
+  const { db } = getFirebase();
+  const snap = await getDocs(collection(db, 'dogs', dogId, 'reminders'));
+  return snap.docs.map((d) => toReminder(d.id, d.data()));
 }
 
 export interface CreateReminderInput {

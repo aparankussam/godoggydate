@@ -13,6 +13,8 @@ import {
   birthDateProblem,
   birthFieldsFromPartial,
   formatUsPartial,
+  expandShortYear,
+  MAX_RABIES_YEARS_AHEAD,
   maskUsDateInput,
   maskedCaretPosition,
   parseUsDateInput,
@@ -24,6 +26,8 @@ import {
   toIsoDate,
 } from '../../shared/dates';
 import { uploadDogPhoto } from '../lib/storage';
+import DatePickButton from './DatePickButton';
+import { toLocalIsoDate } from '../../shared/playdates';
 import { getFirebase } from '../shared/utils/firebase';
 import { BREEDS } from '../../shared/types/breeds';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
@@ -1469,20 +1473,24 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
               renders in the BROWSER's locale (so a non-US browser shows a
               non-US order) and mobile teaches MM/DD/YYYY for this same field.
               One format for one field, on both platforms. */}
-          <input
-            id="rabies-expiry"
-            ref={rabiesExpiryRef}
-            type="text"
-            inputMode="numeric"
-            placeholder="MM/DD/YYYY"
-            maxLength={10}
-            value={rabiesExpiry}
-            onChange={(e) => handleDateInput(e, setRabiesExpiry)}
-            aria-invalid={!!errors.rabiesExpiry}
-            className={`w-full rounded-xl border-2 bg-white px-4 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
-              errors.rabiesExpiry ? 'border-red-500' : 'border-ink'
-            }`}
-          />
+          <div className="flex gap-2">
+            <input
+              id="rabies-expiry"
+              ref={rabiesExpiryRef}
+              type="text"
+              inputMode="numeric"
+              placeholder="MM/DD/YYYY"
+              maxLength={10}
+              value={rabiesExpiry}
+              onBlur={() => setRabiesExpiry((v) => expandShortYear(v))}
+              onChange={(e) => handleDateInput(e, setRabiesExpiry)}
+              aria-invalid={!!errors.rabiesExpiry}
+              className={`w-full min-w-0 flex-1 rounded-xl border-2 bg-white px-4 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
+                errors.rabiesExpiry ? 'border-red-500' : 'border-ink'
+              }`}
+            />
+            <DatePickButton label="Rabies expiry date" value={rabiesExpiry} max={`${new Date().getFullYear() + MAX_RABIES_YEARS_AHEAD}-12-31`} onPick={setRabiesExpiry} />
+          </div>
           <p className="mt-1.5 text-[12px] leading-relaxed text-brown-light">
             The date printed on the certificate — the one boarding, daycare, groomers and landlords all
             ask for. Keep it here and you&apos;ll stop digging through email for it.
@@ -1538,39 +1546,47 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
           <label htmlFor="birth-date" className="mt-3 mb-1.5 block text-xs font-extrabold text-brown">
             🎂 Birthday
           </label>
-          <input
-            id="birth-date"
-            ref={birthDateRef}
-            type="text"
-            inputMode="numeric"
-            placeholder="MM/DD/YYYY"
-            maxLength={10}
-            value={birthDate}
-            onChange={(e) => handleDateInput(e, setBirthDate)}
-            aria-invalid={!!errors.birthDate}
-            className={`w-full rounded-xl border-2 bg-white px-3 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
-              errors.birthDate ? 'border-red-500' : 'border-ink'
-            }`}
-          />
+          <div className="flex gap-2">
+            <input
+              id="birth-date"
+              ref={birthDateRef}
+              type="text"
+              inputMode="numeric"
+              placeholder="MM/DD/YYYY"
+              maxLength={10}
+              value={birthDate}
+              onBlur={() => setBirthDate((v) => expandShortYear(v))}
+              onChange={(e) => handleDateInput(e, setBirthDate)}
+              aria-invalid={!!errors.birthDate}
+              className={`w-full min-w-0 flex-1 rounded-xl border-2 bg-white px-3 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
+                errors.birthDate ? 'border-red-500' : 'border-ink'
+              }`}
+            />
+            <DatePickButton label="Birthday" value={birthDate} max={toLocalIsoDate(new Date())} onPick={setBirthDate} />
+          </div>
           {errors.birthDate && <p className="mt-1 text-xs text-red-500">{errors.birthDate}</p>}
 
           <label htmlFor="gotcha-date" className="mt-4 mb-1.5 block text-xs font-extrabold text-brown">
             🏡 Gotcha Day <span className="font-normal text-brown-light">(the day they came home)</span>
           </label>
-          <input
-            id="gotcha-date"
-            ref={adoptionDateRef}
-            type="text"
-            inputMode="numeric"
-            placeholder="MM/DD/YYYY"
-            maxLength={10}
-            value={adoptionDateInput}
-            onChange={(e) => handleDateInput(e, setAdoptionDateInput)}
-            aria-invalid={!!errors.adoptionDate}
-            className={`w-full rounded-xl border-2 bg-white px-3 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
-              errors.adoptionDate ? 'border-red-500' : 'border-ink'
-            }`}
-          />
+          <div className="flex gap-2">
+            <input
+              id="gotcha-date"
+              ref={adoptionDateRef}
+              type="text"
+              inputMode="numeric"
+              placeholder="MM/DD/YYYY"
+              maxLength={10}
+              value={adoptionDateInput}
+              onBlur={() => setAdoptionDateInput((v) => expandShortYear(v))}
+              onChange={(e) => handleDateInput(e, setAdoptionDateInput)}
+              aria-invalid={!!errors.adoptionDate}
+              className={`w-full min-w-0 flex-1 rounded-xl border-2 bg-white px-3 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary ${
+                errors.adoptionDate ? 'border-red-500' : 'border-ink'
+              }`}
+            />
+            <DatePickButton label="Gotcha Day" value={adoptionDateInput} max={toLocalIsoDate(new Date())} onPick={setAdoptionDateInput} />
+          </div>
           {errors.adoptionDate && <p className="mt-1 text-xs text-red-500">{errors.adoptionDate}</p>}
 
           <p className="mt-1.5 text-[12px] leading-relaxed text-brown-light">
@@ -1599,8 +1615,9 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
         )}
 
         {submitError && (
-          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
-            {submitError} If it keeps failing, remove that photo and pick another.
+          <p role="alert" className="break-words rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-700">
+            {/* A Firebase error is a file path and a code: no use to an owner, and the path is not their photo's fault. */}
+            {submitError.startsWith('Firebase') ? 'We couldn’t upload your photos. Please try again in a moment.' : `${submitError} If it keeps failing, remove that photo and pick another.`}
           </p>
         )}
 

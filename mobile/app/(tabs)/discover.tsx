@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
   Alert,
   AppState,
@@ -25,6 +26,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import SwipeCard, { type SwipeCardRef } from '../../components/SwipeCard';
 import DiscoverEmpty from '../../components/discover/DiscoverEmpty';
+import SeePassedDogsButton from '../../components/SeePassedDogsButton';
 import BrandLogo from '../../components/BrandLogo';
 import RadiusChips from '../../components/discover/RadiusChips';
 import {
@@ -49,7 +51,8 @@ import {
   saveDiscoverRadius,
   type DiscoverDog,
 } from '../../lib/discover';
-import { recordSwipe } from '../../lib/matching';
+import { onPassesReset, recordSwipe, undoPass } from '../../lib/matching';
+import { restoreToTop } from '../../lib/discoverRank';
 import { openReportSheet } from '../../lib/reports';
 import { maybeAskForPushPermission } from '../../lib/push';
 import { trackEvent } from '../../lib/analytics';
@@ -69,6 +72,14 @@ import Chevron from '../../components/Chevron';
  * must not re-run it each time. "Check again" ignores the gap.
  */
 const AUTO_REFRESH_MIN_GAP_MS = 60_000;
+const UNDO_OFFER_MS = 6000;
+
+/** The last pass, while it can still be taken back. */
+interface UndoOffer {
+  dog: DiscoverDog;
+  /** Resolves false when the pass never saved, so there is nothing to delete. */
+  saved: Promise<boolean>;
+}
 
 /**
  * How a deck load was started:
@@ -119,6 +130,12 @@ export default function DiscoverTab() {
   const [, setLocationStatus] = useState<LocationStatus | 'unknown'>('unknown');
   const [swipeError, setSwipeError] = useState<string | null>(null);
   const [sharingRecruitCard, setSharingRecruitCard] = useState(false);
+  const [passedCount, setPassedCount] = useState(0);
+  const [undoOffer, setUndoOffer] = useState<UndoOffer | null>(null);
+  const [undoing, setUndoing] = useState<UndoOffer | null>(null);
+  const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // A dog undone while load number `seq` was running: that load may have read the old pass.
+  const restoredRef = useRef<{ seq: number; dog: DiscoverDog } | null>(null);
   const locationRequestedRef = useRef(false);
   const topCardRef = useRef<SwipeCardRef>(null);
   const recruitCardRef = useRef<View>(null);
@@ -145,6 +162,8 @@ export default function DiscoverTab() {
   const passScale = useSharedValue(1);
 
   const uid = user?.uid ?? null;
+  const uidRef = useRef(uid);
+  uidRef.current = uid;
 
   // Ask for approximate location once per session if the dog profile has none stored.
   // Persists rounded coords to the user's own dog doc; respects denial silently.
@@ -202,7 +221,9 @@ export default function DiscoverTab() {
       try {
         const result = await fetchDiscoverFeed(uid, { radiusMiles: radiusRef.current });
         if (seq !== fetchSeqRef.current) return;
-        setDeck(result.dogs);
+        const restored = restoredRef.current?.seq === seq ? restoredRef.current.dog : null;
+        setDeck(restored ? restoreToTop(result.dogs, 0, restored).deck : result.dogs);
+        setPassedCount(result.passedCount);
         setRadiusApplied(result.radiusApplied);
         setBeyondRadiusCount(result.beyondRadiusCount);
         setIndex(0);
@@ -288,12 +309,42 @@ export default function DiscoverTab() {
 
   useEffect(() => () => {
     if (swipeErrorTimerRef.current) clearTimeout(swipeErrorTimerRef.current);
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
   }, []);
+
+  const clearUndoOffer = useCallback(() => {
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoOffer(null);
+  }, []);
+
+  // An offer never outlives its account.
+  useEffect(() => clearUndoOffer, [uid, clearUndoOffer]);
+
+  // "See passed dogs again", from here or from Settings.
+  useEffect(
+    () =>
+      onPassesReset(() => {
+        clearUndoOffer();
+        setPassedCount(0);
+        void loadDeckRef.current('silent');
+      }),
+    [clearUndoOffer],
+  );
 
   const showSwipeError = useCallback((message: string) => {
     if (swipeErrorTimerRef.current) clearTimeout(swipeErrorTimerRef.current);
     setSwipeError(message);
     swipeErrorTimerRef.current = setTimeout(() => setSwipeError(null), 4500);
+  }, []);
+
+  // After a block, the dog leaves the deck at once (getBlockedUserIds keeps it
+  // out of every later load). No pass is recorded; the block is the decision.
+  const dropDog = useCallback((dogId: string) => {
+    const position = deckRef.current.findIndex((dog) => dog.id === dogId);
+    if (position === -1) return;
+    setDetailDog((current) => (current?.id === dogId ? null : current));
+    setDeck((prev) => prev.filter((dog) => dog.id !== dogId));
+    if (position < indexRef.current) setIndex((i) => Math.max(0, i - 1));
   }, []);
 
   // Advance first, then save — as web/components/SwipeStack.tsx does. The card
@@ -303,27 +354,42 @@ export default function DiscoverTab() {
     (dog: DiscoverDog, action: 'like' | 'pass') => {
       if (!uid) return;
 
-      // Only advance if this dog is still the top card (a block or a refresh
-      // may already have moved the deck on).
-      setIndex((prev) => (deckRef.current[prev]?.id === dog.id ? prev + 1 : prev));
+      // Only advance if this dog is still the top card (a block, a refresh or an
+      // Undo may already have moved the deck on). Otherwise take it out, so its
+      // flown-off card can't come up again.
+      if (deckRef.current[indexRef.current]?.id === dog.id) setIndex((prev) => prev + 1);
+      else dropDog(dog.id);
       trackEvent('swipe_action', {
         action,
         dog_id: dog.id,
         compatibility_score: dog.compat.score,
       });
 
+      const saving = recordSwipe({
+        currentUserId: uid,
+        currentDogId: uid,
+        targetUserId: dog.ownerId,
+        targetDogId: dog.id,
+        action,
+      });
+
+      // Only the latest swipe can be undone, and only if it was a pass.
+      clearUndoOffer();
+      if (action === 'pass') {
+        const offer: UndoOffer = { dog, saved: saving.then(() => true, () => false) };
+        setPassedCount((n) => n + 1);
+        setUndoOffer(offer);
+        undoTimerRef.current = setTimeout(() => setUndoOffer(null), UNDO_OFFER_MS);
+        AccessibilityInfo.announceForAccessibility(`Passed ${dog.name}. Undo available.`);
+      }
+
       void (async () => {
         let result: Awaited<ReturnType<typeof recordSwipe>>;
         try {
-          result = await recordSwipe({
-            currentUserId: uid,
-            currentDogId: uid,
-            targetUserId: dog.ownerId,
-            targetDogId: dog.id,
-            action,
-          });
+          result = await saving;
         } catch (error) {
           console.warn('Failed to record swipe', error);
+          if (action === 'pass') setPassedCount((n) => Math.max(0, n - 1));
           showSwipeError(swipeErrorMessage(action, dog.name));
           return;
         }
@@ -375,18 +441,41 @@ export default function DiscoverTab() {
         );
       })();
     },
-    [showSwipeError, uid],
+    [clearUndoOffer, dropDog, showSwipeError, uid],
   );
 
-  // After a block, the dog leaves the deck at once (getBlockedUserIds keeps it
-  // out of every later load). No pass is recorded; the block is the decision.
-  const dropDog = useCallback((dogId: string) => {
-    const position = deckRef.current.findIndex((dog) => dog.id === dogId);
-    if (position === -1) return;
-    setDetailDog((current) => (current?.id === dogId ? null : current));
-    setDeck((prev) => prev.filter((dog) => dog.id !== dogId));
-    if (position < indexRef.current) setIndex((i) => Math.max(0, i - 1));
-  }, []);
+  async function handleUndo() {
+    const offer = undoOffer;
+    if (!uid || !offer || undoing === offer) return;
+    // Hold the offer on screen until the delete answers; a newer swipe still replaces it.
+    if (undoTimerRef.current) clearTimeout(undoTimerRef.current);
+    setUndoing(offer);
+    const dismiss = () => setUndoOffer((current) => (current === offer ? null : current));
+
+    // The delete has to follow the write: the rules refuse to delete a pass that isn't there yet.
+    const saved = await offer.saved;
+    if (saved) {
+      try {
+        await undoPass(uid, offer.dog.id);
+      } catch (error) {
+        console.warn('Failed to undo a pass', error);
+        const message = `Couldn’t undo that pass — check your connection. ${offer.dog.name} is still passed.`;
+        dismiss();
+        showSwipeError(message);
+        AccessibilityInfo.announceForAccessibility(message);
+        return;
+      }
+    }
+    if (uidRef.current !== uid) return;
+
+    dismiss();
+    if (saved) setPassedCount((n) => Math.max(0, n - 1));
+    if (fetchInFlightRef.current) restoredRef.current = { seq: fetchSeqRef.current, dog: offer.dog };
+    const restored = restoreToTop(deckRef.current, indexRef.current, offer.dog);
+    setDeck(restored.deck);
+    setIndex(restored.index);
+    AccessibilityInfo.announceForAccessibility(`${offer.dog.name} is back.`);
+  }
 
   const handleReport = useCallback(
     (dog: DiscoverDog) => {
@@ -579,6 +668,21 @@ export default function DiscoverTab() {
         </View>
       )}
 
+      {undoOffer && (
+        <View style={[styles.undoBar, !isDeckEmpty && styles.undoBarAboveTray]}>
+          <Text style={styles.undoText} numberOfLines={2}>Passed {undoOffer.dog.name}</Text>
+          <Pressable
+            style={({ pressed }) => [styles.undoBtn, pressed && styles.pressed, undoing === undoOffer && styles.undoBusy]}
+            onPress={handleUndo}
+            disabled={undoing === undoOffer}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: undoing === undoOffer, busy: undoing === undoOffer }}
+          >
+            <Text style={styles.undoBtnText}>Undo</Text>
+          </Pressable>
+        </View>
+      )}
+
       {isDeckEmpty ? (
         <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.emptyScroll}>
           <VisibilityNotice show={!!profile && profileComplete && !isPubliclyDiscoverable(profile)} onPress={openProfileTab} />
@@ -593,6 +697,7 @@ export default function DiscoverTab() {
             checking={checking}
             lastCheckedLabel={lastCheckedAt !== null ? formatClockTime(lastCheckedAt) : null}
             onCheckAgain={handleCheckAgain}
+            passedDogs={passedCount > 0 ? <SeePassedDogsButton uid={user.uid} /> : null}
             onInvite={handleInviteFriends}
             onShareCard={handleShareRecruitCard}
             sharingCard={sharingRecruitCard}
@@ -860,6 +965,44 @@ const styles = StyleSheet.create({
     color: colors.ink,
     textAlign: 'center',
   },
+
+  undoBar: {
+    position: 'absolute',
+    bottom: 12,
+    left: 16,
+    right: 16,
+    zIndex: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.paper,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    borderRadius: 18,
+    paddingLeft: 14,
+    paddingRight: 8,
+    paddingVertical: 6,
+    shadowColor: colors.ink,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 0,
+    elevation: 6,
+  },
+  // Clear of the Pass / WOOF tray and its helper line.
+  undoBarAboveTray: { bottom: 92 },
+  undoText: { flex: 1, fontFamily: fonts.black, fontSize: 14, color: colors.ink },
+  undoBtn: {
+    minHeight: 44,
+    paddingHorizontal: 18,
+    borderRadius: 999,
+    borderWidth: 2,
+    borderBottomWidth: 4,
+    borderColor: colors.ink,
+    backgroundColor: colors.note,
+    justifyContent: 'center',
+  },
+  undoBusy: { opacity: 0.6 },
+  undoBtnText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
 
   notice: {
     marginHorizontal: 14,

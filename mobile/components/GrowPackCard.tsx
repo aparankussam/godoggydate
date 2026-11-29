@@ -96,7 +96,7 @@ export default function GrowPackCard({ uid, profile }: { uid: string; profile: S
   rows.push({
     key: 'dogtypes', icon: 'creation', title: 'Collect Dogtypes',
     body: 'Every match reveals their Dogtype. See how many you’ve found.',
-    onPress: go('dogtypes', '/(tabs)/profile'),
+    onPress: go('dogtypes', '/(tabs)/profile?tab=dogtype'),
   });
 
   return (
