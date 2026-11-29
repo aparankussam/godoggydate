@@ -1,5 +1,5 @@
 'use client';
-import { reminderDueLabel } from '../../shared/dates';
+import { isSameLocalDay, reminderDueLabel } from '../../shared/dates';
 // web/components/TodayPanel.tsx
 // "Today" — the Discover tab's front door when the deck has nothing to show.
 //
@@ -144,6 +144,8 @@ export default function TodayPanel({ dogId, savedProfile, variant, onEditProfile
   const loading = reminders === null;
   const now = Date.now();
   const dated = (reminders ?? [])
+    // A dose already given today has nothing left to tick until tomorrow.
+    .filter((r) => !(r.type === 'medication' && isSameLocalDay(r.lastCompletedAt, now)))
     .map((reminder) => ({ reminder, days: daysUntilDue(reminder.dueDate, now) }))
     .sort((a, b) => a.reminder.dueDate - b.reminder.dueDate);
 

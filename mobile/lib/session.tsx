@@ -17,6 +17,7 @@ import {
   signInWithCredential,
   signOut,
   type AuthCredential,
+  type AuthError,
   type User,
 } from '@firebase/auth';
 import { getFirebase } from './firebase';
@@ -29,6 +30,8 @@ import {
   rememberTermsAcceptedOnDevice,
 } from './account';
 import { startProgressSync, stopProgressSync } from './progressSync';
+import { removePushToken } from './push';
+import { cancelAllMedAlarms } from './medAlarms';
 
 /** What the router needs to know to decide where a signed-in person belongs. */
 export interface SessionSnapshot {
@@ -48,6 +51,8 @@ export interface SessionSnapshot {
 
 interface SessionContextValue extends SessionSnapshot {
   loading: boolean;
+  /** The signed-in account couldn't be read. `loading` stays true until refreshSession succeeds. */
+  loadError: boolean;
   signInGuest: () => Promise<void>;
   signInWithGoogleIdToken: (idToken: string) => Promise<void>;
   signInWithAppleCredential: (identityToken: string, rawNonce: string) => Promise<void>;
@@ -135,6 +140,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [householdDogs, setHouseholdDogs] = useState<HouseholdDog[]>([]);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   // Each auth event gets a number; only the latest one may write state, so a
   // slow load for a previous account can't land on top of the current one.
   const authSeq = useRef(0);
@@ -176,11 +182,14 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       }
       setUser(nextUser);
       setAnalyticsUser(nextUser?.uid ?? null);
+      setLoadError(false);
       // Boops, invite keys, passport stamps, Barkle and the Human Review wait
       // follow the account (guests included) between the app and the website.
       if (nextUser) startProgressSync(nextUser.uid);
       else stopProgressSync();
       if (!nextUser) {
+        // Covers sign-out and account deletion: no one's medicine pings stay on this phone.
+        void cancelAllMedAlarms();
         setProfile(null);
         setHouseholdDogs([]);
         setTermsAccepted(false);
@@ -203,15 +212,19 @@ export function SessionProvider({ children }: { children: ReactNode }) {
             termsAccepted: data.termsAccepted,
           });
         }
-        if (seq === authSeq.current) applyAccount(nextUser.uid, data);
+        if (seq === authSeq.current) {
+          applyAccount(nextUser.uid, data);
+          setLoading(false);
+        }
       } catch (error) {
         console.warn('[Session] could not load account', error);
+        // Unknown is not "no profile": routing on it would show blank onboarding,
+        // and saving that would overwrite the real profile. Stay loading; offer Retry.
         if (seq === authSeq.current) {
           setProfile(null);
           setHouseholdDogs([]);
+          setLoadError(true);
         }
-      } finally {
-        if (seq === authSeq.current) setLoading(false);
       }
     });
 
@@ -227,7 +240,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       // Linking a guest to Google/Apple keeps the same User object and fires
       // no auth event; setting it here is harmless and keeps state in step.
       setUser(current);
+      authSeq.current += 1; // an older load still in flight must not overwrite this one
       applyAccount(current.uid, merged);
+      setLoadError(false);
+      setLoading(false);
     }
     return toSnapshot(current, merged);
   }, [applyAccount, auth]);
@@ -269,6 +285,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (__DEV__) {
           console.info('[Session] falling back to signInWithCredential after link attempt', { code, providerLabel });
         }
+        // The link attempt spent Apple's single-use nonce; Firebase hands back a usable credential.
+        await signInWithCredential(auth, OAuthProvider.credentialFromError(error as AuthError) ?? credential);
+        return;
       }
     }
 
@@ -301,6 +320,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [applyCredential]);
 
   const signOutUser = useCallback(async () => {
+    // Needs the signed-in user, so it goes first. Never throws.
+    if (auth.currentUser) await removePushToken(auth.currentUser.uid);
     await signOut(auth);
   }, [auth]);
 
@@ -319,6 +340,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       user,
       profile,
       loading,
+      loadError,
       profileComplete,
       householdDogs,
       householdOnly: !profileComplete && householdDogs.length > 0,
@@ -334,6 +356,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     };
   }, [
     householdDogs,
+    loadError,
     loading,
     profile,
     recordTermsAcceptance,

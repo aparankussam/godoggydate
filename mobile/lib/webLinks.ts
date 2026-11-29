@@ -28,9 +28,12 @@ export function toDogSlug(name: string, uid: string): string {
   return `${kebabName(name)}-${uid}`;
 }
 
-/** The dog's public page, e.g. https://godoggydate.com/d/kaju-<uid>. */
-export function dogPageUrl(name: string, uid: string): string {
-  return webUrl(`/d/${toDogSlug(name, uid)}`);
+/**
+ * The dog's public page, e.g. https://godoggydate.com/d/kaju-<uid>, or
+ * undefined when the owner switched it off (dogs/{uid}.publicPage === false).
+ */
+export function dogPageUrl(name: string, uid: string, publicPage?: boolean): string | undefined {
+  return publicPage === false ? undefined : webUrl(`/d/${toDogSlug(name, uid)}`);
 }
 
 /** The public page for a Pack Day event. */

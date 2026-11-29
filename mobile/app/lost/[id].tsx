@@ -20,6 +20,8 @@ export default function LostAlertScreen() {
   const { user } = useSession();
   const [alert, setAlert] = useState<LostAlert | null | undefined>(undefined);
   const [message, setMessage] = useState('');
+  const [finderName, setFinderName] = useState('');
+  const [contact, setContact] = useState('');
   const [photoUri, setPhotoUri] = useState<string | undefined>();
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [sending, setSending] = useState(false);
@@ -57,7 +59,7 @@ export default function LostAlertScreen() {
     if (!alert || sending) return;
     setSending(true);
     setError('');
-    const problem = await reportSighting(alert.id, { message, photoUri, lat: pin?.lat, lng: pin?.lng });
+    const problem = await reportSighting(alert.id, { message, finderName, contact, photoUri, lat: pin?.lat, lng: pin?.lng });
     setSending(false);
     if (problem) setError(problem);
     else setDone(true);
@@ -83,7 +85,7 @@ export default function LostAlertScreen() {
     <SafeAreaView style={styles.container}>
       <Gingham />
       <BackHeader title={found ? `${alert.dogName} is home` : `${alert.dogName} is lost`} onBack={back} />
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         {found ? <Slip tone="ok">{alert.dogName} was found. Thank you to everyone who helped look.</Slip> : null}
         <Paper style={styles.card}>
           {alert.photoUrl ? <Image source={{ uri: alert.photoUrl }} style={styles.photo} accessibilityLabel={`${alert.dogName}, the missing dog`} /> : null}
@@ -110,6 +112,29 @@ export default function LostAlertScreen() {
               <PaperButton small icon="map-marker" label={pin ? 'Spot added' : 'Add my spot'} onPress={addPin} style={styles.flex} />
             </View>
             <Text style={styles.help}>Only the family sees the exact spot.</Text>
+            <Text style={styles.help}>Want them to reach you? (optional)</Text>
+            <TextInput
+              style={styles.input}
+              value={finderName}
+              onChangeText={setFinderName}
+              maxLength={LOST_LIMITS.finderName}
+              placeholder="Your first name"
+              placeholderTextColor={colors.brownLight}
+              textContentType="givenName"
+              autoComplete="given-name"
+              accessibilityLabel="Your first name, optional"
+            />
+            <TextInput
+              style={styles.input}
+              value={contact}
+              onChangeText={setContact}
+              maxLength={LOST_LIMITS.contact}
+              placeholder="Phone or email (sent to the family only)"
+              placeholderTextColor={colors.brownLight}
+              autoCapitalize="none"
+              autoCorrect={false}
+              accessibilityLabel="Phone or email, optional"
+            />
             {error ? <Slip tone="error">{error}</Slip> : null}
             <PinkButton label={sending ? 'Sending…' : "Tell the family"} busy={sending} disabled={message.trim().length < 3} onPress={send} />
           </Paper>

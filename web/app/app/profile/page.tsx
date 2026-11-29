@@ -19,6 +19,7 @@ import { collection, doc, getDoc, onSnapshot, updateDoc } from 'firebase/firesto
 import { getFirebase } from '../../../shared/utils/firebase';
 import type { User, SavedDogProfile } from '../../../lib/auth';
 import DogProfileForm from '../../../components/DogProfileForm';
+import ProfileLoadError from '../../../components/ProfileLoadError';
 import { trackEvent } from '../../../lib/analytics';
 import { getHeroFocus, getRenderablePhotos, resolveHeroIndex } from '../../../lib/photos';
 import { deleteAccount } from '../../../lib/account';
@@ -61,6 +62,7 @@ import { loadRevealed, onDiscoveriesChange } from '../../../lib/dogtypeDiscovery
 import { computeDogtype } from '../../../../shared/dogtype';
 import PublicPageSwitch from '../../../components/PublicPageSwitch';
 import BlockedList from '../../../components/BlockedList';
+import SeePassedDogs from '../../../components/SeePassedDogs';
 import FirstNameSwitch from '../../../components/FirstNameSwitch';
 import { uniqueTemperament, sentenceCase } from '../../../../shared/temperament';
 
@@ -102,6 +104,7 @@ export default function ProfilePage() {
   const [authUser,     setAuthUser]     = useState<User | null>(null);
   const [savedProfile, setSavedProfile] = useState<SavedDogProfile | null>(null);
   const [loading,      setLoading]      = useState(true);
+  const [loadFailed,   setLoadFailed]   = useState(false);
   const [showEdit,     setShowEdit]     = useState(false);
   const [saving,       setSaving]       = useState(false);
   const [signingOut,   setSigningOut]   = useState(false);
@@ -217,7 +220,8 @@ export default function ProfilePage() {
         const profile = await getUserDogProfile(user.uid);
         setSavedProfile(profile);
       } catch {
-        // Firestore unavailable — show what we have (null)
+        // A failed read is not "no profile": offering to create one would overwrite theirs.
+        setLoadFailed(true);
       } finally {
         setLoading(false);
       }
@@ -489,6 +493,8 @@ export default function ProfilePage() {
   }
 
   // ── Loading ───────────────────────────────────────────────────────────────
+  if (loadFailed) return <ProfileLoadError />;
+
   if (loading) {
     return (
       <div className="flex-1 flex items-center justify-center py-24">
@@ -597,6 +603,7 @@ export default function ProfilePage() {
         <div className="flex flex-col gap-3">
           <FirstNameSwitch userId={authUser.uid} />
           <BlockedList userId={authUser.uid} />
+          {!householdOnly && <SeePassedDogs userId={authUser.uid} />}
           <div className="card rounded-[1.8rem] divide-y divide-border">
             {/* Account info */}
             {authUser?.email && (
@@ -862,6 +869,9 @@ export default function ProfilePage() {
                 <p className="text-sm text-brown-mid">
                   {dogSummaryLine(savedProfile)}
                 </p>
+                {dogAboutText(savedProfile) && !savedProfile.bio?.trim() && (
+                  <p className="-mb-2 text-xs font-bold text-brown-mid">✨ Written by AI from their photos</p>
+                )}
                 {dogAboutText(savedProfile) ? (
                   <p className="text-[15px] font-semibold leading-snug text-brown whitespace-pre-line">{dogAboutText(savedProfile)}</p>
                 ) : (

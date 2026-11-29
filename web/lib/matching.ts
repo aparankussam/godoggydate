@@ -5,10 +5,16 @@
 // Match path:   matches/{matchId} where matchId = [userA, userB].sort().join('_')
 
 import {
+  collection,
+  deleteDoc,
   doc,
   getDoc,
+  getDocsFromServer,
+  query,
   setDoc,
   serverTimestamp,
+  where,
+  writeBatch,
 } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
 
@@ -50,6 +56,28 @@ export function makeMatchId(userA: string, userB: string): string {
 }
 
 // ── Core functions ────────────────────────────────────────────────────────────
+
+/** Take back one pass (Undo). The rules refuse this for a like. */
+export async function deletePass(currentUserId: string, targetUserId: string): Promise<void> {
+  const { db } = getFirebase();
+  await deleteDoc(doc(db, 'swipes', currentUserId, 'decisions', targetUserId));
+}
+
+/** Delete all of this person's passes; likes stay. Returns the passed owners' ids. */
+export async function deleteAllPasses(currentUserId: string): Promise<string[]> {
+  const { db } = getFirebase();
+  // From the server: offline, a cached (empty) answer would read as "you passed nobody".
+  const snap = await getDocsFromServer(
+    query(collection(db, 'swipes', currentUserId, 'decisions'), where('action', '==', 'pass')),
+  );
+  // Firestore caps a batch at 500 writes.
+  for (let i = 0; i < snap.docs.length; i += 450) {
+    const batch = writeBatch(db);
+    snap.docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+    await batch.commit();
+  }
+  return snap.docs.map((d) => d.id);
+}
 
 /**
  * Record a swipe decision.

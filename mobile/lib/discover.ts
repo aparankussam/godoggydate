@@ -1,6 +1,7 @@
 import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
 import { isProfileComplete, toFullProfile, type SavedDogProfile } from '../../shared/profile';
-import { calculateCompatibility } from '../../shared/utils/matchingEngine';
+import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
+import { compareRanked, unmeasuredLocality, viewerPlace, type Locality } from './discoverRank';
 import type { CompatibilityResult, DogProfile } from '../../shared/types';
 import { getFirebase } from './firebase';
 import { getBlockedUserIds } from './blocks';
@@ -22,6 +23,8 @@ export interface DiscoverDog {
   temperament: string[];
   /** Owner-written prompt answers; unanswered prompts are already dropped. */
   prompts: { prompt: string; answer: string }[];
+  /** The owner's About text. The AI line is in `ai`. */
+  bio?: string;
   /** What the card shows under the name: the neighbourhood, or 'Local match'. */
   location: string;
   /** The public city/state (or location text) when the owner gave one. Unset
@@ -78,6 +81,8 @@ export interface DiscoverFeedResult {
   radiusApplied: boolean;
   /** Dogs left out only because they are farther than the radius (for "try a wider radius"). */
   beyondRadiusCount: number;
+  /** How many dogs this person has passed on (offers "See passed dogs again"). */
+  passedCount: number;
 }
 
 function isSeedUserId(id: string): boolean {
@@ -104,13 +109,16 @@ function milesBetween(a: DogProfile, b: DogProfile): number {
   ).toFixed(1);
 }
 
-async function getSwipedDogIds(uid: string): Promise<Set<string>> {
+async function getSwipes(uid: string): Promise<{ ids: Set<string>; passedCount: number }> {
   try {
     const { db } = getFirebase();
     const swipeSnap = await getDocs(collection(db, 'swipes', uid, 'decisions'));
-    return new Set(swipeSnap.docs.map((docSnap) => docSnap.id));
+    return {
+      ids: new Set(swipeSnap.docs.map((docSnap) => docSnap.id)),
+      passedCount: swipeSnap.docs.filter((docSnap) => docSnap.data().action === 'pass').length,
+    };
   } catch {
-    return new Set();
+    return { ids: new Set(), passedCount: 0 };
   }
 }
 
@@ -158,15 +166,12 @@ function toDiscoverDog(baseDog: DogProfile, id: string, saved: SavedDogProfile):
     prompts: (dog.prompts ?? []).filter(
       (prompt) => typeof prompt?.prompt === 'string' && typeof prompt?.answer === 'string' && prompt.answer.trim(),
     ),
+    bio: dog.bio,
     location: neighbourhood ?? 'Local match',
     neighbourhood,
     distanceMiles: distanceKnown ? distanceMiles : undefined,
     vaccinated: dog.vaccinated ?? null,
     rabiesExpiry: saved.rabiesExpiry ?? null,
-    // dog.bio is never populated for real dogs — toFullProfile doesn't
-    // set it — so this chain always fell through to a prompt or the
-    // engine's microcopy. The Vibe Check bio IS the dog's-voice line
-    // this was reaching for, and it was sitting unused on dog.ai.
     // The owner's own About line first, then the Vibe Check line.
     tagline:
       dog.bio?.trim() ||
@@ -201,19 +206,20 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  if (!userId) return { dogs: [], radiusApplied: false, beyondRadiusCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, passedCount: 0 };
+  if (!userId) return nothing;
 
   const { db } = getFirebase();
   const currentSnap = await getDocs(collection(db, 'dogs'));
   const currentDoc = currentSnap.docs.find((docSnap) => docSnap.id === userId);
-  if (!currentDoc) return { dogs: [], radiusApplied: false, beyondRadiusCount: 0 };
+  if (!currentDoc) return nothing;
 
   const currentSaved = normalizeSavedProfile(currentDoc.data() as SavedDogProfile);
-  if (!isProfileComplete(currentSaved)) return { dogs: [], radiusApplied: false, beyondRadiusCount: 0 };
+  if (!isProfileComplete(currentSaved)) return nothing;
 
   const baseDog = toFullProfile(currentSaved, userId);
-  const [swipedIds, blockedIds] = await Promise.all([
-    getSwipedDogIds(userId),
+  const [swipes, blockedIds] = await Promise.all([
+    getSwipes(userId),
     getBlockedUserIds(userId),
   ]);
 
@@ -221,44 +227,44 @@ export async function fetchDiscoverFeed(
   const radiusMiles = options.radiusMiles ?? DEFAULT_DISCOVER_RADIUS_MILES;
   const applyRadius = baseHasCoords && radiusMiles > 0;
 
+  const viewer = viewerPlace(currentSaved);
   let beyondRadiusCount = 0;
-  const dogs = currentSnap.docs
-    .map((docSnap) => ({
-      id: docSnap.id,
-      saved: normalizeSavedProfile(docSnap.data() as SavedDogProfile),
-    }))
-    .filter(({ id, saved }) => {
-      if (id === userId) return false;
-      if (isSeedUserId(id)) return false;
-      if (saved.memorialSince) return false; // a dog that has passed away is never offered as a match
-      if (swipedIds.has(id)) return false;
-      if (blockedIds.has(id)) return false;
-      return isProfileComplete(saved);
-    })
-    .map(({ id, saved }) => toDiscoverDog(baseDog, id, saved))
-    .filter((dog) => {
-      if (!applyRadius) return true;
-      // Keep candidates whose distance is unknown (e.g. web-created profiles
-      // that have city/state but no lat/lng yet). They sort to the end of the
-      // deck and the card shows their city/state via getLocationLabel.
-      // Without this, a mobile user with coords never sees a web-created
-      // profile in the same area.
-      if (typeof dog.distanceMiles !== 'number') return true;
-      if (dog.distanceMiles <= radiusMiles) return true;
-      beyondRadiusCount += 1;
-      return false;
-    })
-    // Nearest first, then the better fit — the same order as
-    // web/lib/discover.ts's buildDiscoverFeed, so a person sees the same deck
-    // on either surface. Unknown distances go last. This used to break ties
-    // alphabetically, which put a weak fit ahead of a strong one for no reason.
-    .sort((a, b) => {
-      const distA = a.distanceMiles ?? Number.MAX_SAFE_INTEGER;
-      const distB = b.distanceMiles ?? Number.MAX_SAFE_INTEGER;
-      return distA - distB || b.compat.score - a.compat.score;
-    });
+  const ranked: { dog: DiscoverDog; locality: Locality }[] = [];
 
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount };
+  for (const docSnap of currentSnap.docs) {
+    const id = docSnap.id;
+    const saved = normalizeSavedProfile(docSnap.data() as SavedDogProfile);
+    if (id === userId) continue;
+    if (isSeedUserId(id)) continue;
+    if (saved.memorialSince) continue; // a dog that has passed away is never offered as a match
+    if (swipes.ids.has(id)) continue;
+    if (blockedIds.has(id)) continue;
+    if (!isProfileComplete(saved)) continue;
+
+    const dog = toDiscoverDog(baseDog, id, saved);
+    // A measured distance decides on its own. Without one (no coordinates on
+    // either side) only a dog from the same state is local enough to show.
+    let locality: Locality | null = 'near';
+    if (typeof dog.distanceMiles !== 'number') {
+      locality = unmeasuredLocality(viewer, saved);
+    } else if (applyRadius && dog.distanceMiles > radiusMiles) {
+      beyondRadiusCount += 1;
+      locality = null;
+    }
+    if (locality) ranked.push({ dog, locality });
+  }
+
+  // The same order as web/lib/discover.ts, so a person sees the same deck on
+  // either surface.
+  const rankOf = ({ dog, locality }: (typeof ranked)[number]) => ({
+    cautions: cautionCountOf(dog.compat),
+    locality,
+    distanceMiles: dog.distanceMiles,
+    score: dog.compat.score,
+  });
+  const dogs = ranked.sort((a, b) => compareRanked(rankOf(a), rankOf(b))).map((r) => r.dog);
+
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount, passedCount: swipes.passedCount };
 }
 
 /**

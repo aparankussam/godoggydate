@@ -47,6 +47,9 @@ export interface AccountCleanupReport {
   reports: number;
   householdsLeft: number;
   invites: number;
+  lostAlerts: number;
+  /** Their messages in Pack Day chats. */
+  packDayMessages: number;
   /** Steps that failed but did not stop the rest (missing index, etc.). */
   warnings: string[];
 }
@@ -75,6 +78,8 @@ export async function deleteUserData(
   options: AccountCleanupOptions = {},
 ): Promise<AccountCleanupReport> {
   const { db, bucket, cleanupPackDays } = deps;
+  // An empty or slashed uid would widen the document paths and Storage prefixes below.
+  if (!uid || uid.includes('/')) throw new Error('deleteUserData: invalid uid');
   const dryRun = options.dryRun === true;
   const logError = deps.logError ?? ((message, detail) => console.error(message, detail));
   const report: AccountCleanupReport = {
@@ -86,11 +91,20 @@ export async function deleteUserData(
     reports: 0,
     householdsLeft: 0,
     invites: 0,
+    lostAlerts: 0,
+    packDayMessages: 0,
     warnings: [],
   };
   const warn = (step: string, error: unknown) => {
     report.warnings.push(step);
     logError(`accountCleanup: ${step}`, { uid, error });
+  };
+  const deletePrefix = async (prefix: string) => {
+    try {
+      await bucket.deleteFiles({ prefix });
+    } catch (error) {
+      warn(`could not delete storage prefix ${prefix}`, error);
+    }
   };
 
   // Matches in every participant slot, including legacy userAId/userBId docs.
@@ -132,9 +146,23 @@ export async function deleteUserData(
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
   }
 
+  // Their lost dog alerts, with the sightings under each (finder contact and
+  // pins) and the finders' photos. Photos go first: once the alert is deleted
+  // nothing names its folder.
+  const lost = await db.collection('lostAlerts').where('ownerId', '==', uid).get();
+  report.lostAlerts = lost.size;
+  if (!dryRun) {
+    for (const d of lost.docs) {
+      await deletePrefix(`lostSightings/${d.id}/`);
+      await db.recursiveDelete(d.ref);
+    }
+    await db.doc(`lostActive/${uid}`).delete();
+  }
+
   // Where we go: the user's place tags and ask records. Deleting a tag makes
-  // onPlaceTagWritten recount (and withdraw) the public places/ count.
-  for (const [col, field] of [['placeTags', 'ownerId'], ['placeAsks', 'askerUid']] as const) {
+  // onPlaceTagWritten recount (and withdraw) the public places/ count. Also
+  // their city feed posts.
+  for (const [col, field] of [['placeTags', 'ownerId'], ['placeAsks', 'askerUid'], ['cityPosts', 'authorUid']] as const) {
     const snap = await db.collection(col).where(field, '==', uid).get();
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
   }
@@ -181,6 +209,45 @@ export async function deleteUserData(
     warn('could not delete household invites', error);
   }
 
+  // Pack Day albums and chat. Listed before cleanupPackDays, which removes the
+  // hosted events and the RSVPs that say which albums to look in. A hosted
+  // event goes entirely, so its whole album goes with it; elsewhere only this
+  // person's folder and messages.
+  const hostedIds = new Set<string>();
+  const otherIds = new Set<string>();
+  try {
+    const [hosted, joined] = await Promise.all([
+      db.collection('packDays').where('hostUid', '==', uid).get(),
+      db.collection('packDays').where('attendeeUids', 'array-contains', uid).get(),
+    ]);
+    for (const d of hosted.docs) hostedIds.add(d.id);
+    for (const d of joined.docs) otherIds.add(d.id);
+  } catch (error) {
+    warn('could not list Pack Day albums', error);
+  }
+  try {
+    // Collection group (needs the messages.fromUserId COLLECTION_GROUP index).
+    // It also sees 1:1 match chats, so keep only packDays/{id}/messages.
+    const sent = await db.collectionGroup('messages').where('fromUserId', '==', uid).get();
+    const mine = sent.docs.filter((d) => d.ref.parent.parent?.parent.id === 'packDays');
+    report.packDayMessages = mine.length;
+    const eventIds = new Set(mine.map((d) => d.ref.parent.parent!.id));
+    // Includes events they have since left.
+    for (const id of eventIds) otherIds.add(id);
+    if (!dryRun) {
+      await deleteRefs(db, mine.map((d) => d.ref));
+      // A pinned message is a copy of its text on chatControl/state.
+      for (const id of eventIds) {
+        const control = db.doc(`packDays/${id}/chatControl/state`);
+        await db.runTransaction(async (tx) => {
+          if ((await tx.get(control)).data()?.pinned?.fromUserId === uid) tx.update(control, { pinned: null });
+        });
+      }
+    }
+  } catch (error) {
+    warn('could not delete Pack Day chat messages', error);
+  }
+
   // Pack Days they hosted (cancelled, attendees told) or joined.
   if (!dryRun) {
     try {
@@ -195,12 +262,13 @@ export async function deleteUserData(
   // which bypasses storage.rules entirely, so "delete my account" was
   // leaving photographs public on the open internet.
   if (!dryRun) {
-    for (const prefix of [`dogs/${uid}/`, `avatars/${uid}/`]) {
-      try {
-        await bucket.deleteFiles({ prefix });
-      } catch (error) {
-        warn(`could not delete storage prefix ${prefix}`, error);
-      }
+    for (const prefix of [
+      `dogs/${uid}/`,
+      `avatars/${uid}/`,
+      ...[...hostedIds].map((id) => `packDays/${id}/`),
+      ...[...otherIds].filter((id) => !hostedIds.has(id)).map((id) => `packDays/${id}/photos/${uid}/`),
+    ]) {
+      await deletePrefix(prefix);
     }
   }
 

@@ -455,6 +455,10 @@ describe('swipes', () => {
     await assertFails(getDoc(doc(google('mallory'), 'swipes/a/decisions/b')));
     await assertFails(getDocs(collection(google('b'), 'swipes/a/decisions')));
     await assertSucceeds(getDocs(collection(google('a'), 'swipes/a/decisions')));
+    // Only your own pass can be taken back; a like never.
+    await assertFails(deleteDoc(doc(google('mallory'), 'swipes/a/decisions/c')));
+    await assertFails(deleteDoc(doc(google('a'), 'swipes/a/decisions/b')));
+    await assertSucceeds(deleteDoc(doc(google('a'), 'swipes/a/decisions/c')));
   });
 });
 
@@ -870,14 +874,28 @@ describe('packDays/{eventId}/messages', () => {
   });
 
   it('photos need a real URL and an event that has started', async () => {
-    const url = 'https://firebasestorage.googleapis.com/v0/b/b/o/packDays%2Fe1%2Fphotos%2Fa%2F1.jpg?alt=media';
+    const photo = (eventId, uid, bucket = 'godoggydate.firebasestorage.app') =>
+      `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/packDays%2F${eventId}%2Fphotos%2F${uid}%2F1.jpg?alt=media&token=t`;
+    const url = photo('started', 'a');
     await seed((db) => setDoc(doc(db, 'packDays/started'), event(1)));
     await seed((db) => setDoc(doc(db, 'packDays/future'), event(-5)));
     await assertSucceeds(setDoc(doc(google('a'), 'packDays/started/messages/p1'), msg('a', { kind: 'photo', text: '', photoUrl: url })));
     await assertFails(setDoc(doc(google('a'), 'packDays/started/messages/p2'), msg('a', { kind: 'photo', text: '', photoUrl: 'javascript:1' })));
     await assertFails(setDoc(doc(google('a'), 'packDays/started/messages/p3'), msg('a', { kind: 'photo', text: '' })));
     await assertFails(setDoc(doc(google('a'), 'packDays/started/messages/p4'), msg('a', { kind: 'text', photoUrl: url })));
-    await assertFails(setDoc(doc(google('a'), 'packDays/future/messages/p5'), msg('a', { kind: 'photo', text: '', photoUrl: url })));
+    await assertFails(setDoc(doc(google('a'), 'packDays/future/messages/p5'), msg('a', { kind: 'photo', text: '', photoUrl: photo('future', 'a') })));
+    // Only this project's bucket, this event's album and the sender's own folder.
+    const bad = [
+      'https://example.com/x.jpg',
+      photo('started', 'a', 'attacker.appspot.com'),
+      photo('future', 'a'),
+      photo('started', 'b'),
+      `https://example.com/?u=${url}`,
+      url.replace('%2F1.jpg', '%2F..%2F1.jpg'),
+    ];
+    for (const [i, photoUrl] of bad.entries()) {
+      await assertFails(setDoc(doc(google('a'), `packDays/started/messages/bad${i}`), msg('a', { kind: 'photo', text: '', photoUrl })));
+    }
   });
 
   it('chatControl is readable by members and writable by no client (host tools are a callable)', async () => {

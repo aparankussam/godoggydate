@@ -145,7 +145,11 @@ export default function HouseholdScreen() {
                   <SirenIcon size={22} />
                   <Text style={styles.lostBtnText}>{dog.profile.name || 'This dog'} is lost</Text>
                 </Pressable>
-                <RemindersSection dogId={dog.dogId} reminders={reminders[dog.dogId] ?? []} />
+                <RemindersSection
+                  dogId={dog.dogId}
+                  reminders={reminders[dog.dogId] ?? []}
+                  memorial={Boolean(dog.profile.memorialSince)}
+                />
               </View>
             ))}
           </>

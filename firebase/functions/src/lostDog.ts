@@ -24,6 +24,7 @@ import { NEARBY_LAT_WINDOW, cleanLine, helpersToThank, nearbyMembers, planAudien
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SIGHTING_PUSH_GAP_MS = 2 * 60 * 1000;
 const CHUNK = 25;
+const SITE = 'https://godoggydate.com';
 
 export interface LostDogPush {
   title: string;
@@ -137,7 +138,9 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
 
       // One earlier alert in the last day means a repeat: the owner's own people
       // are still told, the whole city is not.
-      const earlier = await db.collection('lostAlerts').where('ownerId', '==', ownerId).limit(10).get();
+      // All of them: a limit() without an order could miss the recent one (and
+      // ordering would need a composite index).
+      const earlier = await db.collection('lostAlerts').where('ownerId', '==', ownerId).select('createdAt').get();
       const nowMs = Date.now();
       // Where the dog went missing, rounded to ~1 km so the public alert never holds an exact spot.
       const pin = typeof raw.lostLat === 'number' && typeof raw.lostLng === 'number'
@@ -170,7 +173,7 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
       const payload: LostDogPush = {
         title: `🚨 ${dogName} is missing${city ? ` near ${city}` : ''}`,
         body: 'Tap to see the poster. If you spot this dog, tell the owner.',
-        data: { type: 'lost', alertId, kind: 'alert' },
+        data: { type: 'lost', alertId, kind: 'alert', link: `${SITE}/lost/${alertId}` },
       };
       // Raised by a sitter or other household member: the owner hears first, by
       // name, and the person who raised it is not told about their own alert.
@@ -179,7 +182,7 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
         await sendPushToUser(ownerId, {
           title: `🚨 ${dogName} was reported lost`,
           body: 'Someone in your household raised the alert. Tap to see it and the sightings.',
-          data: { type: 'lost', alertId, kind: 'owner' },
+          data: { type: 'lost', alertId, kind: 'owner', link: `${SITE}/app/lost` },
         }).catch((err: unknown) => console.warn('lost dog: owner push failed', err));
         audience.first = audience.first.filter((u) => u !== raisedBy);
         audience.rest = audience.rest.filter((u) => u !== raisedBy);
@@ -205,7 +208,7 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
       await pushAll(helpers, ownerId, {
         title: `🎉 ${dogName} is home!`,
         body: 'Thank you for helping look. Your report made a difference.',
-        data: { type: 'lost', alertId, kind: 'found' },
+        data: { type: 'lost', alertId, kind: 'found', link: `${SITE}/lost/${alertId}` },
       });
     });
 
@@ -223,7 +226,7 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
       await sendPushToUser(alert.ownerId as string, {
         title: `👀 Someone may have seen ${(alert.dogName as string) || 'your dog'}`,
         body: 'Open the app to see where and what they said.',
-        data: { type: 'lost', alertId, kind: 'sighting' },
+        data: { type: 'lost', alertId, kind: 'sighting', link: `${SITE}/app/lost` },
       });
     });
 

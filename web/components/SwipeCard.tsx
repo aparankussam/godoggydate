@@ -46,14 +46,17 @@ interface Props {
   zIndex: number;
   stackIndex: number;
   onLike: () => boolean | Promise<boolean>;
-  onPass: () => boolean | Promise<boolean>;
+  /** `blocked`: the card is leaving because its owner was just blocked. */
+  onPass: (blocked?: boolean) => boolean | Promise<boolean>;
   onOpenDetails?: () => void;
   isTop: boolean;
 }
 
 export interface SwipeCardHandle {
-  triggerSwipe: (direction: 'left' | 'right', options?: { immediate?: boolean }) => void;
+  triggerSwipe: (direction: 'left' | 'right', options?: SwipeOptions) => void;
 }
+
+interface SwipeOptions { immediate?: boolean; blocked?: boolean }
 
 const THRESHOLD = 80;
 // Taps with less than this horizontal delta are treated as photo-advance taps
@@ -118,7 +121,7 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
   const startY = useRef(0);
   const releaseTimerRef = useRef<number | null>(null);
 
-  const runSwipe = useCallback((direction: 'left' | 'right', options?: { immediate?: boolean }) => {
+  const runSwipe = useCallback((direction: 'left' | 'right', options?: SwipeOptions) => {
     if (gone) return;
     setIsDragging(false);
     setDragX(0);
@@ -129,7 +132,7 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
     }
 
     const finishSwipe = async () => {
-      const allowed = direction === 'right' ? await onLike() : await onPass();
+      const allowed = direction === 'right' ? await onLike() : await onPass(options?.blocked);
       if (!allowed) {
         setGone(null);
       }
@@ -147,7 +150,7 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
   }, [gone, onLike, onPass]);
 
   useImperativeHandle(ref, () => ({
-    triggerSwipe: (direction: 'left' | 'right', options?: { immediate?: boolean }) => {
+    triggerSwipe: (direction: 'left' | 'right', options?: SwipeOptions) => {
       runSwipe(direction, options);
     },
   }), [runSwipe]);
@@ -375,7 +378,7 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
                 targetName={dog.name}
                 variant="dots"
                 className="shrink-0"
-                onBlocked={() => runSwipe('left')}
+                onBlocked={() => runSwipe('left', { blocked: true })}
               />
             )}
           </div>

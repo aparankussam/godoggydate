@@ -7,6 +7,7 @@ import { SEED_DOGS, SEED_DISTANCES } from '../../shared/data/seedDogs';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
 import { isProfileComplete, toFullProfile } from './auth';
 import { getBlockedUserIds } from './blocks';
+import { deleteAllPasses } from './matching';
 import type { SavedDogProfile } from './auth';
 import type { DogProfile, CompatibilityResult } from '../../shared/types';
 
@@ -176,7 +177,7 @@ interface CandidateCache {
 let candidateCache: CandidateCache | null = null;
 let candidateInflight: { key: string; promise: Promise<CandidateCache> } | null = null;
 
-interface SwipedCache { uid: string; at: number; ids: Set<string> }
+interface SwipedCache { uid: string; at: number; ids: Set<string>; passed: Set<string> }
 let swipedCache: SwipedCache | null = null;
 
 /** Milliseconds since the candidate dogs were last read from the server (Infinity if never). */
@@ -192,8 +193,42 @@ export function resetDiscoverCache(): void {
 }
 
 /** A swipe made in this session: keeps the dog out of the deck without re-reading history. */
-export function rememberSwipe(uid: string, dogId: string): void {
-  if (swipedCache && swipedCache.uid === uid) swipedCache.ids.add(dogId);
+export function rememberSwipe(uid: string, dogId: string, passed = false): void {
+  if (!swipedCache || swipedCache.uid !== uid) return;
+  swipedCache.ids.add(dogId);
+  if (passed) swipedCache.passed.add(dogId);
+}
+
+/** A pass taken back: the dog can be dealt again. */
+export function forgetPass(uid: string, dogId: string): void {
+  if (!swipedCache || swipedCache.uid !== uid) return;
+  swipedCache.ids.delete(dogId);
+  swipedCache.passed.delete(dogId);
+}
+
+export function hasSwiped(uid: string, dogId: string): boolean {
+  return swipedCache?.uid === uid && swipedCache.ids.has(dogId);
+}
+
+/** Known from the history the deck already read, so it costs nothing to ask. */
+export function hasPassedDogs(uid: string): boolean {
+  return swipedCache?.uid === uid && swipedCache.passed.size > 0;
+}
+
+/** "See passed dogs again". Resolves with the sentence to show; throws if it didn't work. */
+export async function seePassedDogsAgain(uid: string): Promise<string> {
+  let ids: string[];
+  try {
+    ids = await deleteAllPasses(uid);
+  } finally {
+    // Also after a failure: an earlier batch may already have gone through.
+    resetDiscoverCache();
+  }
+  // A blocked dog stays hidden, so it isn't counted as back.
+  const blocked = await getBlockedUserIds(uid).catch(() => new Set<string>());
+  const count = ids.filter((id) => !blocked.has(id)).length;
+  if (count === 0) return 'No passed dogs to bring back.';
+  return count === 1 ? '1 passed dog is back.' : `${count} passed dogs are back.`;
 }
 
 async function getSwipedDogIds(uid: string, force: boolean): Promise<Set<string>> {
@@ -204,9 +239,15 @@ async function getSwipedDogIds(uid: string, force: boolean): Promise<Set<string>
     const { db } = getFirebase();
     const swipeSnap = await getDocs(collection(db, 'swipes', uid, 'decisions'));
     const ids = new Set(swipeSnap.docs.map((docSnap) => docSnap.id));
+    const passed = new Set(
+      swipeSnap.docs.filter((docSnap) => docSnap.data().action === 'pass').map((docSnap) => docSnap.id),
+    );
     // Anything swiped while this read was in flight is already in the old cache.
-    if (swipedCache && swipedCache.uid === uid) swipedCache.ids.forEach((id) => ids.add(id));
-    swipedCache = { uid, at: Date.now(), ids };
+    if (swipedCache && swipedCache.uid === uid) {
+      swipedCache.ids.forEach((id) => ids.add(id));
+      swipedCache.passed.forEach((id) => passed.add(id));
+    }
+    swipedCache = { uid, at: Date.now(), ids, passed };
     return ids;
   } catch {
     return swipedCache && swipedCache.uid === uid ? swipedCache.ids : new Set();
@@ -486,6 +527,8 @@ export async function loadDiscoverDeck(
     getSwipedDogIds(currentUserId, force),
     getBlockedUserIds(currentUserId),
   ]);
+  // Blocking also passes the card; that isn't a pass "See passed dogs again" can undo.
+  blockedIds.forEach((id) => swipedCache?.passed.delete(id));
 
   const isKnown = (miles: number) => typeof miles === 'number' && miles >= 0;
   let beyondRadiusCount = 0;

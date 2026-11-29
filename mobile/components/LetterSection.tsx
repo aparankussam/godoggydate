@@ -87,7 +87,7 @@ export default function LetterSection({ savedProfile, userId }: Props) {
       letter.occasion,
       {
         caption: `A letter from ${dogName} for ${letter.kind === 'gotcha' ? 'Gotcha Day' : 'their birthday'}. Written with AI from real moments on GoDoggyDate.`,
-        url: userId ? dogPageUrl(savedProfile.name ?? '', userId) : undefined,
+        url: userId ? dogPageUrl(savedProfile.name ?? '', userId, savedProfile.publicPage) : undefined,
       },
     );
     if (result === 'shared') trackEvent('letter_shared', { kind: letter.kind, method: 'native_share' });

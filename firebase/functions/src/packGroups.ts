@@ -37,6 +37,8 @@ const MAX_GROUPS_PER_HOST = 3;
 const MIN_LEAD_MS = 60 * 60 * 1000;
 const MAX_LEAD_MS = 30 * 24 * 60 * 60 * 1000;
 const SITE = 'https://godoggydate.com';
+/** Each move pushes everyone going. */
+const MOVE_COOLDOWN_MS = 60 * 60 * 1000;
 
 const HttpsError = functions.https.HttpsError;
 
@@ -347,6 +349,10 @@ export function makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay 
       const now = Date.now();
       if (now >= (event.startsAtMs as number) + (event.durationMinutes as number) * 60_000) {
         throw new HttpsError('failed-precondition', 'This Pack Day is over.');
+      }
+      if (localDate === event.localDate) throw new HttpsError('invalid-argument', 'Pick a different date.');
+      if (now - ((event.movedAtMs as number | undefined) ?? 0) < MOVE_COOLDOWN_MS) {
+        throw new HttpsError('resource-exhausted', 'You just moved this one. Try again in an hour.');
       }
       const startsAtMs = wallClockToUtcMs(localDate, event.localTime as string, timeZone);
       if (startsAtMs < now + MIN_LEAD_MS) throw new HttpsError('invalid-argument', 'Pick a date at least an hour from now.');

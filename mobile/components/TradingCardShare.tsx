@@ -16,6 +16,8 @@ import type { SavedDogProfile } from '../lib/profile';
 export default function TradingCardShare({ profile, userId }: { profile: SavedDogProfile; userId: string }) {
   const cardRef = useRef<View>(null);
   const [sharing, setSharing] = useState(false);
+  // Undefined when the owner switched the public page off.
+  const pageUrl = dogPageUrl(profile.name ?? '', userId, profile.publicPage);
 
   async function handleShare() {
     if (!cardRef.current || sharing) return;
@@ -27,7 +29,9 @@ export default function TradingCardShare({ profile, userId }: { profile: SavedDo
       cardRef,
       `${dogName.toLowerCase().replace(/\s+/g, '-')}-godoggydate-card.png`,
       `${dogName} on GoDoggyDate`,
-      { caption: `That's ${dogName} on GoDoggyDate — see ${pronoun} page:`, url: dogPageUrl(profile.name ?? '', userId) },
+      pageUrl
+        ? { caption: `That's ${dogName} on GoDoggyDate — see ${pronoun} page:`, url: pageUrl }
+        : { caption: `That's ${dogName} on GoDoggyDate.` },
     );
     if (result === 'shared') trackEvent('trading_card_shared', { method: 'native_share' });
     if (result === 'unavailable') Alert.alert('Sharing unavailable', 'This device can’t share files right now.');
@@ -47,19 +51,21 @@ export default function TradingCardShare({ profile, userId }: { profile: SavedDo
         onPress={handleShare}
         disabled={sharing}
       />
-      <Pressable
-        style={styles.link}
-        accessibilityRole="link"
-        accessibilityLabel={`View ${profile.name}'s public page`}
-        onPress={() =>
-          Linking.openURL(dogPageUrl(profile.name ?? '', userId)).catch(() =>
-            Alert.alert('Could not open link', 'Please try again in a moment.'),
-          )
-        }
-      >
-        <Text style={styles.linkText}>View {profile.name}&apos;s public page</Text>
-        <Glyph name="chevron-right" size={18} />
-      </Pressable>
+      {pageUrl ? (
+        <Pressable
+          style={styles.link}
+          accessibilityRole="link"
+          accessibilityLabel={`View ${profile.name}'s public page`}
+          onPress={() =>
+            Linking.openURL(pageUrl).catch(() =>
+              Alert.alert('Could not open link', 'Please try again in a moment.'),
+            )
+          }
+        >
+          <Text style={styles.linkText}>View {profile.name}&apos;s public page</Text>
+          <Glyph name="chevron-right" size={18} />
+        </Pressable>
+      ) : null}
     </View>
   );
 }

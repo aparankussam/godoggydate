@@ -4,7 +4,7 @@
 // city, then other cities. A swipe deck needs a crowd; one meetup needs about
 // six dogs, so this is how a small community gets its first real playdates.
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -15,7 +15,7 @@ import {
   Text,
   View,
 } from 'react-native';
-import { router, useFocusEffect } from 'expo-router';
+import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
 import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../../components/pack/kit';
 import { useSession } from '../../lib/session';
@@ -58,6 +58,15 @@ export default function PackDaysTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [view, setView] = useState<'days' | 'feed' | 'spots'>('days');
+
+  // Notification taps open a view with ?view=; cleared so the same link works again.
+  const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
+  useEffect(() => {
+    const target = VIEWS.find((v) => v.id === viewParam)?.id;
+    if (!target) return;
+    setView(target);
+    router.setParams({ view: undefined });
+  }, [viewParam]);
 
   useFocusEffect(
     useCallback(() => {
