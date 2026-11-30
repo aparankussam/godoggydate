@@ -15,6 +15,7 @@ registerHooks({ resolve(spec, ctx, next) {
   }
 } });
 const form = await import('./reminderForm.ts');
+const { nextDueAfter } = await import('./reminderSchedule.ts');
 
 const NY = 'America/New_York';
 const custom = { type: 'custom' as const, defaultLabel: 'Walk' };
@@ -79,6 +80,20 @@ test('a date or time change writes the schedule', () => {
   const monthly: Reminder = { ...india, repeat: { every: 1, unit: 'month' }, anchorDay: 31 };
   const from = form.draftFromReminder(monthly);
   assert.equal(form.editPatch(monthly, from, { ...from, date: '2026-12-15' }, NY).anchorDay, 15);
+});
+
+test('an unchanged date keeps the stored month anchor', () => {
+  const r: Reminder = { ...india, timeZone: NY, dueDate: t(2027, 2, 28), repeat: { every: 1, unit: 'month' }, anchorDay: 31 };
+  const from = form.draftFromReminder(r);
+  const timed = form.editPatch(r, from, { ...from, time: '15:00' }, NY);
+  assert.deepEqual([timed.dueDate, timed.anchorDay], [t(2027, 2, 28, 15), 31]);
+  const saved = { ...r, dueDate: timed.dueDate!, time: timed.time!, anchorDay: timed.anchorDay! };
+  assert.equal(nextDueAfter(saved, saved.dueDate), t(2027, 3, 31, 15));
+  const both = form.editPatch(r, from, { ...from, time: '15:00', repeat: { every: 1, unit: 'year' } }, NY);
+  assert.equal(both.anchorDay, 31);
+  assert.equal(form.editPatch(r, from, { ...from, date: '2027-02-20' }, NY).anchorDay, 20);
+  // Saved from another zone, the shown day is the new anchor.
+  assert.equal(form.editPatch(r, from, { ...from, time: '15:00' }, 'Asia/Kolkata').anchorDay, 28);
 });
 
 test('repeat changes', () => {
@@ -158,6 +173,14 @@ test('grouped list', () => {
     ['Overdue', ['-1']], ['Today', ['0']], ['This week', ['1', '7']], ['Later', ['8']],
   ]);
   assert.deepEqual(form.groupReminders([]), []);
+});
+
+test('summary of a new medicine whose time has gone reads as tomorrow', () => {
+  const now = t(2026, 11, 30, 10);
+  const med: ReminderDraft = { ...base, type: 'medication', date: '2026-11-30', time: '08:00' };
+  assert.equal(form.summarySentence(med, NY, now), 'Tue, Dec 1 at 8:00 AM. Repeats daily. Then Dec 2, Dec 3.');
+  // An edit describes the draft as it is.
+  assert.equal(form.summarySentence(med, NY, now, false), 'Mon, Nov 30 at 8:00 AM. Repeats daily. Then Dec 1, Dec 2.');
 });
 
 test('summary sentence', () => {

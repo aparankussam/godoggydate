@@ -111,14 +111,18 @@ export function draftProblem(d: ReminderDraft, initial: ReminderDraft | null, no
   return reminderDueDateProblem(new Date(wall.year, wall.month - 1, wall.day, wall.hour, wall.minute).getTime(), now);
 }
 
+/** The moment a new reminder is first due. */
+function newDueDate(type: ReminderType, wall: WallTime, zone: string, now: number): number {
+  const due = instantOf(wall, zone);
+  // A medicine time already gone today starts tomorrow.
+  const gone = type === 'medication' && due <= now && calendarDaysUntil(due, now) === 0;
+  return gone ? instantOf({ ...wall, day: wall.day + 1 }, zone) : due;
+}
+
 /** What to save for a new reminder. Call only once draftProblem returns null. */
 export function createFields(d: ReminderDraft, zone: string, now: number = Date.now()): ReminderFields {
   const wall = draftWall(d)!;
-  let dueDate = instantOf(wall, zone);
-  // A medicine time already gone today starts tomorrow.
-  if (d.type === 'medication' && dueDate <= now && calendarDaysUntil(dueDate, now) === 0) {
-    dueDate = instantOf({ ...wall, day: wall.day + 1 }, zone);
-  }
+  const dueDate = newDueDate(d.type, wall, zone, now);
   const repeat = repeatOf(d);
   const location = APPOINTMENT_REMINDER_TYPES.includes(d.type) ? cleanLocation(d) : '';
   return {
@@ -167,8 +171,10 @@ export function editPatch(r: Reminder, initial: ReminderDraft, d: ReminderDraft,
     if (!repeat) patch.currentStreak = null;
   }
   if (repeat && byMonth(repeat) && (reschedule || repeatChanged)) {
+    // On an unchanged date the shown day can be a short month's clamp (Feb 28 for 31).
+    const keep = d.date === initial.date && zone === r.timeZone ? r.anchorDay : undefined;
     patch.anchorDay = reschedule
-      ? draftWall(d)!.day
+      ? keep ?? draftWall(d)!.day
       : r.anchorDay ?? wallTimeIn(r.dueDate, r.timeZone!).day;
   }
   return patch;
@@ -191,12 +197,13 @@ export function groupReminders(rs: Reminder[], now: number = Date.now()): { titl
   return groups.filter((g) => g.items.length);
 }
 
-/** One plain sentence about the draft, or '' while it is incomplete. */
-export function summarySentence(d: ReminderDraft, zone: string, now: number = Date.now()): string {
+/** One plain sentence about the draft, or '' while it is incomplete.
+ *  `isNew` false (an edit) describes the date as typed. */
+export function summarySentence(d: ReminderDraft, zone: string, now: number = Date.now(), isNew = true): string {
   const wall = draftWall(d);
   const repeat = repeatOf(d);
   if (!wall || (repeat && !isRepeat(repeat))) return '';
-  const due = instantOf(wall, zone);
+  const due = isNew ? newDueDate(d.type, wall, zone, now) : instantOf(wall, zone);
   const shortDate = (ms: number) => {
     const x = new Date(ms);
     const year = x.getFullYear() === new Date(now).getFullYear() ? '' : `, ${x.getFullYear()}`;
