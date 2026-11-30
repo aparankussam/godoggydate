@@ -3,7 +3,7 @@ import { getFirestore, connectFirestoreEmulator, type Firestore } from 'firebase
 import { getStorage, connectStorageEmulator, type FirebaseStorage } from 'firebase/storage';
 import { getFunctions, connectFunctionsEmulator } from 'firebase/functions';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { getAuth, initializeAuth, getReactNativePersistence, connectAuthEmulator, signInWithEmailAndPassword, type Auth } from '@firebase/auth';
+import { getAuth, initializeAuth, getReactNativePersistence, connectAuthEmulator, signInWithEmailAndPassword, signInWithCredential, GoogleAuthProvider, type Auth } from '@firebase/auth';
 
 const firebaseConfig = {
   apiKey: process.env.EXPO_PUBLIC_FIREBASE_API_KEY,
@@ -83,5 +83,11 @@ export async function signInWithTestAccount(email: string, password: string): Pr
   if (!USE_EMULATORS || !auth.emulatorConfig) {
     throw new Error('Test sign-in is only available against the Firebase emulators.');
   }
-  await signInWithEmailAndPassword(auth, email.trim(), password);
+  const signedIn = await signInWithEmailAndPassword(auth, email.trim(), password);
+  // Seeded members also have a fake Google login (scripts/seed-emulator.cjs). Signing
+  // in through it gives a google.com token, which storage.rules need for post photos.
+  const google = signedIn.user.providerData.find((p) => p.providerId === 'google.com');
+  if (!google) return;
+  const fakeIdToken = JSON.stringify({ sub: google.uid, email: google.email, email_verified: true });
+  await signInWithCredential(auth, GoogleAuthProvider.credential(fakeIdToken));
 }
