@@ -735,6 +735,19 @@ service cloud.firestore {
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
+    // Private chats opened by a pick (pickCityPost / sendCityChat in cityFeed.ts).
+    // Only the two members read; members list theirs with
+    // where('memberUids', 'array-contains', me).
+    match /cityChats/{chatId} {
+      allow read:  if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow write: if false;
+      match /messages/{messageId} {
+        allow read:  if isSignedIn()
+                     && request.auth.uid in get(/databases/$(database)/documents/cityChats/$(chatId)).data.memberUids;
+        allow write: if false;
+      }
+    }
+
     // ── Where we go (see firebase/functions/src/places.ts) ───────────────────
     // placeTags: one owner's "we go here". Only that owner can read or remove
     // it, so who uses which vet is never visible to other members. Created by
@@ -823,6 +836,8 @@ service cloud.firestore {
                     // A single Pack Day chat message being reported (with eventId).
                     && okStr(request.resource.data.get('messageId', null), 128)
                     && okStr(request.resource.data.get('postId', null), 128)
+                    // A private chat being reported (cityChats/{chatId}).
+                    && okStr(request.resource.data.get('chatId', null), 128)
                     && okStr(request.resource.data.get('text', null), 1000)
                     && okStr(request.resource.data.get('details', null), 1000)
                     && okStr(request.resource.data.get('note', null), 1000)

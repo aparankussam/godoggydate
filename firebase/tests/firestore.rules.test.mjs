@@ -1075,6 +1075,44 @@ describe('cityPosts', () => {
 });
 
 // ── Pack groups are written by the server only ────────────────────────────────
+describe('cityChats', () => {
+  const seedChat = () => seed(async (db) => {
+    await setDoc(doc(db, 'cityChats/c1'), { postId: 'p1', memberUids: ['a', 'm'], endedAtMs: 0, expiresAtMs: Date.now() + 3600_000 });
+    await setDoc(doc(db, 'cityChats/c1/messages/x1'), { uid: 'a', dogName: 'Otis', text: 'Hi', createdAtMs: 1 });
+  });
+
+  it('only the two members read the chat and its messages', async () => {
+    await seedChat();
+    await assertSucceeds(getDoc(doc(google('m'), 'cityChats/c1')));
+    await assertSucceeds(getDocs(collection(google('m'), 'cityChats/c1/messages')));
+    await assertFails(getDoc(doc(google('z'), 'cityChats/c1')));
+    await assertFails(getDocs(collection(google('z'), 'cityChats/c1/messages')));
+    await assertFails(getDoc(doc(signedOut(), 'cityChats/c1')));
+  });
+
+  it('a member lists only their own chats', async () => {
+    await seedChat();
+    await assertSucceeds(getDocs(query(collection(google('m'), 'cityChats'), where('memberUids', 'array-contains', 'm'))));
+    await assertFails(getDocs(query(collection(google('m'), 'cityChats'), where('memberUids', 'array-contains', 'a'))));
+  });
+
+  it('no client writes a chat or a message', async () => {
+    await seedChat();
+    await assertFails(setDoc(doc(google('a'), 'cityChats/c2'), { postId: 'p1', memberUids: ['a', 'm'] }));
+    await assertFails(updateDoc(doc(google('a'), 'cityChats/c1'), { endedAtMs: 0 }));
+    await assertFails(deleteDoc(doc(google('a'), 'cityChats/c1')));
+    await assertFails(setDoc(doc(google('a'), 'cityChats/c1/messages/x2'), { uid: 'a', text: 'Hi', createdAtMs: 2 }));
+    await assertFails(updateDoc(doc(google('a'), 'cityChats/c1/messages/x1'), { text: 'Edited' }));
+    await assertFails(deleteDoc(doc(google('m'), 'cityChats/c1/messages/x1')));
+  });
+
+  it('a report can name the private chat it is about', async () => {
+    const report = (chatId) => ({ reporterId: 'a', targetUserId: 'm', reason: 'spam', source: 'cityChat', chatId });
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/rc1'), report('c1')));
+    await assertFails(setDoc(doc(google('a'), 'reports/rc2'), report(text(129))));
+  });
+});
+
 describe('packGroups', () => {
   it('signed-in members read them; nobody writes from a client', async () => {
     await seed((db) => setDoc(doc(db, 'packGroups/g1'), { name: 'Riverside Sunday Pack', hostUid: 'a', memberUids: ['a'] }));
