@@ -7,16 +7,16 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { emitPostChanged, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import { emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
 import { packDayErrorMessage } from '../../lib/packDay';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, postOutcomeLine,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, postOutcomeLine,
   POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
 } from '../../../shared/cityFeed';
-import type { CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
+import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 import ReportProfileMenu from '../ReportProfileMenu';
 import ConfirmDialog from './ConfirmDialog';
@@ -41,6 +41,8 @@ export interface PostCardProps {
 type Answers = Awaited<ReturnType<typeof loadResponses>>;
 
 export const BUTTON = 'chip min-h-[44px] px-4 disabled:cursor-default disabled:opacity-50';
+
+const PICK_BUTTON = 'btn-secondary inline-flex min-h-[44px] items-center gap-1.5 px-4 py-2 text-sm';
 
 export function ago(ms: number): string {
   const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
@@ -71,6 +73,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [more, setMore] = useState(false); // the other endings are showing
   const [confirming, setConfirming] = useState<EndingAction | null>(null);
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
+  const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -91,6 +94,15 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
       .catch((e) => { console.warn('Failed to load answers:', e); if (active) setLoadFailed(true); });
     return () => { active = false; };
   }, [post, uid, blocked, retry]);
+
+  // The post never names who was picked; only the chat does, and only its members read it.
+  const pickedChatId = post.authorUid === uid && !post.closedAtMs && post.pickedAtMs > 0 ? post.chatId : undefined;
+  useEffect(() => {
+    if (!pickedChatId) return undefined;
+    let active = true;
+    void loadChat(pickedChatId).then((row) => { if (active) setChat(row); });
+    return () => { active = false; };
+  }, [pickedChatId, post]);
 
   const names = (answers?.names ?? []).filter((n) => !blocked.has(n.uid));
   const answerUids = names.map((n) => n.uid).join(',');
@@ -116,6 +128,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const reply = !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
   const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
+  const picks = own && !closed ? pickEnding(post.template) : null;
+  const claimed = post.claimed || post.pickedAtMs > 0;
+  // Hidden until read, and never names a blocked member.
+  const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
+  const pickHref = `/app/pack/pick/${post.id}`;
 
   function startSave() {
     savingRef.current = true;
@@ -243,7 +260,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             <span className="rounded-full border-2 border-brown px-2.5 py-0.5 text-[13px] font-black text-brown">{PLACE_CATEGORIES[post.category].label}</span>
           )}
           <span className="text-[13px] font-bold text-brown-mid">
-            {closed ? `Closed ${ago(post.closedAtMs)}` : `${ago(post.createdAtMs)} · ${post.claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
+            {closed ? `Closed ${ago(post.closedAtMs)}` : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
           </span>
         </div>
         {!closed && text}
@@ -272,10 +289,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             <button type="button" className={BUTTON} onClick={() => setRetry((n) => n + 1)}>Try again</button>
           </div>
         )}
+        {picked && <p className="break-words text-[15px] font-black text-brown">You picked {picked.pickedDogName}</p>}
         {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
         <div className="flex flex-wrap gap-2">
           {/* A claimed post takes no new answers, but yours can still be removed. */}
-          {!own && !closed && options.filter((o) => !post.claimed || mine === o.kind).map((o) => (
+          {!own && !closed && options.filter((o) => !claimed || mine === o.kind).map((o) => (
             <button
               key={o.kind}
               type="button"
@@ -310,6 +328,18 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {own && !closed && (
             <>
               {main && ending(main)}
+              {picks && (pickedChatId ? ending(picks) : (
+                <Link href={pickHref} className={PICK_BUTTON}>
+                  <Icon name="hand-pointing-right" />
+                  Pick who gets it
+                </Link>
+              ))}
+              {picked && (
+                <Link href={`/app/pack/chats/${picked.id}`} className={PICK_BUTTON}>
+                  <Icon name="chat-outline" />
+                  Open chat
+                </Link>
+              )}
               <button
                 type="button"
                 className={BUTTON}
@@ -320,6 +350,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
                 <Icon name="dots-horizontal" />
                 More
               </button>
+              {more && picks && pickedChatId && <Link href={pickHref} className={BUTTON}>Pick someone else</Link>}
               {more && moreEndings(post.template).map(ending)}
             </>
           )}

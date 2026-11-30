@@ -15,7 +15,9 @@ import {
 } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
-import { activityLine, isMineNew, latestActivity, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
+import {
+  activityLine, isChatNew, isMineNew, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
+} from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
 
 const ROW = 'flex min-h-[50px] items-center gap-2 rounded-2xl border-2 border-brown bg-cream px-2.5 py-1 text-brown';
@@ -25,7 +27,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
   const [latest, setLatest] = useState<{ posts: CityPost[]; dogs: Attendee[]; blocked: Set<string> }>(
     { posts: [], dogs: [], blocked: new Set() },
   );
-  const [mine, setMine] = useState<{ total: number; fresh: number } | null>(null);
+  const [mine, setMine] = useState<{ total: number; fresh: number; waiting: boolean } | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -62,7 +64,13 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
         void Promise.all([loadMine(uid, blocked), readMineSeen()])
           .then(([m, seenAt]) => {
             const items = [...m.posts, ...m.joined.map((j) => j.post)];
-            if (active) setMine({ total: items.length, fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length });
+            if (!active) return;
+            setMine({
+              total: items.length + m.chats.length,
+              fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length
+                + m.chats.filter((c) => isChatNew(c, uid, seenAt)).length,
+              waiting: m.posts.some((p) => pickWaiting(p, Date.now())),
+            });
           })
           .catch((error) => {
             console.warn('Failed to load Mine:', error);
@@ -103,7 +111,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
     }),
   ];
 
-  const mineDetail = mine?.fresh ? `${mine.fresh} new` : mine?.total ? 'Nothing new' : 'Your posts and walks';
+  const detail = mineDetail(mine?.total ?? 0, mine?.fresh ?? 0, mine?.waiting ?? false);
 
   return (
     <div className="space-y-3">
@@ -114,11 +122,11 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
           <button type="button" className="chip min-h-[44px] px-4" onClick={() => setVersion((v) => v + 1)}>Try again</button>
         </div>
       )}
-      <Link href="/app/pack/mine" aria-label={`Mine, ${mineDetail}`} className={ROW}>
+      <Link href="/app/pack/mine" aria-label={`Mine, ${detail}`} className={ROW}>
         <Icon name="account-circle" />
         <span className="min-w-0 flex-1">
           <span className="block text-[14px] font-black">Mine</span>
-          <span className="block truncate text-[13px] font-bold text-brown-mid">{mineDetail}</span>
+          <span className="block truncate text-[13px] font-bold text-brown-mid">{detail}</span>
         </span>
         <Icon name="chevron-right" />
       </Link>

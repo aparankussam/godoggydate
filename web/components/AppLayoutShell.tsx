@@ -33,7 +33,7 @@ export default function AppLayoutShell({ children }: Props) {
   // (which sits outside the tab bar). Leaving the bottom bar up put it on top of
   // the composer and made the page 5rem taller than the screen, so the document
   // scrolled and the thread's header (back / report / block) slid out of view.
-  const inChatThread = /^\/app\/messages\/[^/]+/.test(pathname ?? '');
+  const inChatThread = /^\/app\/(messages|pack\/chats)\/[^/]+/.test(pathname ?? '');
   const [authUser, setAuthUser]             = useState<User | null>(null);
   const [savedProfile, setSavedProfile]     = useState<SavedDogProfile | null>(null);
   const [ready, setReady]                   = useState(false);
