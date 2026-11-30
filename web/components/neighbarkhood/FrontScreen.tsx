@@ -10,23 +10,11 @@ import Link from 'next/link';
 import { Icon, type IconName } from '../icons';
 import LostAlertCard from '../LostAlertCard';
 import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
-import { loadCategoryCounts, loadLostAlerts, loadPostsPage, readSeen, type CityLostAlert } from '../../lib/cityFeed';
+import { loadCategoryCounts, loadLatestActivity, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
-
-/** The two newest live posts by other members, paging past your own. */
-async function loadLatest(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
-  const found: CityPost[] = [];
-  let cursor: unknown | null = null;
-  do {
-    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
-    found.push(...page.posts.filter((p) => p.authorUid !== uid && POST_TEMPLATES[p.template]));
-    cursor = page.cursor;
-  } while (found.length < 2 && cursor);
-  return found.slice(0, 2);
-}
 
 export default function FrontScreen({ uid, city }: { uid: string; city: string | undefined }) {
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
@@ -59,7 +47,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
         void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
         const [nextCounts, posts] = await Promise.all([
           readSeen().then((seen) => loadCategoryCounts(city, seen, blocked)),
-          loadLatest(city, uid, blocked),
+          loadLatestActivity(city, uid, blocked),
         ]);
         const dogs = await loadDogCards(posts.map((p) => p.authorUid));
         if (!active) return;

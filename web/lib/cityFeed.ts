@@ -1,19 +1,20 @@
 // web/lib/cityFeed.ts
 // Client wiring for the city feed; mirrors mobile/lib/cityFeed.ts. Reads come
-// straight from Firestore (page queries order by createdAtMs and filter expiry
-// on the client; counts filter expiry in the query); posting and closing a post
+// straight from Firestore (page queries order by createdAtMs (All: activityAtMs) and filter expiry
+// on the client; counts filter expiry in the query); posting, replying and closing
 // go through callables, which run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
-import { collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
+import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
 import type { QueryConstraint } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  fillPage, POST_TEMPLATE_KEYS, POSTS_PAGE_SIZE, toCityPost, validatePostFields, visibleAnswers,
+  fillPage, isPostLive, latestActivity, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked,
+  toCityPost, toCityReply, validatePostFields, validateReply, visibleAnswers,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, CityPost, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
+  CategoryCounts, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
 } from '../../shared/cityFeed';
 import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
@@ -67,9 +68,33 @@ export async function createCityPost(input: { template: PostTemplate; text: stri
   }
 }
 
-/** Author only: 'claim' marks a Free/Lend post as gone (it expires now), 'delete' removes it. */
-export async function updateCityPost(postId: string, action: 'claim' | 'delete'): Promise<void> {
+/** Author only: closes the post with an outcome, or deletes it. */
+// shortcut: 'claim' is accepted until PostCard drops "Mark claimed".
+export async function updateCityPost(postId: string, action: EndingAction | 'claim'): Promise<void> {
   await callable<{ postId: string; action: string }, { ok: boolean }>('updateCityPost')({ postId, action });
+}
+
+/** Returns an error message to show, or null when the reply was posted. */
+export async function replyCityPost(postId: string, text: string): Promise<string | null> {
+  const checked = validateReply(text);
+  if ('message' in checked) return checked.message;
+  if (!checkContent(checked.value).ok) return CONTENT_FILTER_MESSAGE;
+  try {
+    await callable<{ postId: string; text: string }, unknown>('replyCityPost')({ postId, text: checked.value });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send your reply. Check your connection and try again.');
+  }
+}
+
+/** Poster only. Returns an error message to show, or null on success. */
+export async function removeCityReply(postId: string, replyId: string): Promise<string | null> {
+  try {
+    await callable<{ postId: string; replyId: string }, { ok: boolean }>('removeCityReply')({ postId, replyId });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t remove that reply. Check your connection and try again.');
+  }
 }
 
 // ── Category pages (names match the web/iPhone twin of this file) ───────────────
@@ -79,8 +104,7 @@ function postsQuery(city: string, ...rest: QueryConstraint[]) {
   return query(collection(db, 'cityPosts'), where('city', '==', city), ...rest);
 }
 
-/** Live and unseen post counts for the category tiles. Counts can't leave out
- *  blocked authors; `newest` (the text a tile shows) does. */
+/** Live and unseen post counts for the category tiles, without blocked authors. */
 export async function loadCategoryCounts(
   city: string,
   seen: Partial<Record<PostTemplate, number>>,
@@ -97,16 +121,27 @@ export async function loadCategoryCounts(
         count(mine, where('createdAtMs', '>', seen[template] ?? 0)),
       ]);
       const showsNewest = liveCount > 0 && (template === 'heads_up' || template === 'found_dog');
-      const newest = showsNewest ? (await loadPostsPage({ city, template, blocked })).posts[0] : undefined;
+      // A page also holds recently closed posts; a tile only quotes a live one.
+      const newest = showsNewest
+        ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()))
+        : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
       return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
     })),
   ]);
-  return { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] };
+  const counts: CategoryCounts = { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] };
+  if (blocked.size === 0) return counts;
+  // Count queries can't exclude authors, so fetch blocked members' posts (30 per `in`) and subtract.
+  const ids = [...blocked];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+  const snaps = await Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))));
+  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())));
+  return subtractBlocked(counts, hidden, seen, Date.now());
 }
 
-/** One page of a city's live posts, newest first. Pass `cursor` back for the
- *  next page; null means there is none. */
+/** One page of a city's shown posts: a category newest first, all of them by
+ *  latest activity. Pass `cursor` back for the next page; null means there is none. */
 export async function loadPostsPage(input: {
   city: string; template?: PostTemplate; blocked: ReadonlySet<string>; cursor?: unknown;
 }): Promise<{ posts: CityPost[]; cursor: unknown | null }> {
@@ -115,7 +150,7 @@ export async function loadPostsPage(input: {
       const snap = await getDocs(postsQuery(
         input.city,
         ...(input.template ? [where('template', '==', input.template)] : []),
-        orderBy('createdAtMs', 'desc'),
+        orderBy(input.template ? 'createdAtMs' : 'activityAtMs', 'desc'),
         ...(after ? [startAfter(after)] : []),
         limit(POSTS_PAGE_SIZE),
       ));
@@ -136,6 +171,71 @@ export async function loadPost(postId: string): Promise<CityPost | null> {
   const { db } = getFirebase();
   const snap = await getDoc(doc(db, 'cityPosts', postId));
   return snap.exists() ? toCityPost(snap.id, snap.data()) : null;
+}
+
+/** A post's replies, oldest first, without blocked members. */
+export async function loadReplies(postId: string, blocked: ReadonlySet<string>): Promise<CityReply[]> {
+  const { db } = getFirebase();
+  const snap = await getDocs(query(collection(db, 'cityPosts', postId, 'cityReplies'), orderBy('createdAtMs', 'asc'), limit(100)));
+  return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked);
+}
+
+/** This member's live posts, and other members' open posts they answered (cheers
+ *  aside), latest activity first. */
+export async function loadMine(
+  uid: string,
+  blocked: ReadonlySet<string>,
+): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }> }> {
+  const { db } = getFirebase();
+  const [own, answers] = await Promise.all([
+    getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
+    // Must match the collection-group rule in firestore.rules exactly.
+    getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
+  ]);
+  const joined = await Promise.all(answers.docs.map(async (d) => {
+    const kind = d.data().kind as ResponseKind;
+    const postId = d.ref.parent.parent?.id;
+    if (kind === 'cheer' || !postId) return null;
+    const post = await loadPost(postId);
+    const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
+    return open && !blocked.has(post.authorUid) ? { post, kind } : null;
+  }));
+  return {
+    posts: own.docs.map((d) => toCityPost(d.id, d.data()))
+      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()))
+      .sort((a, b) => b.activityAtMs - a.activityAtMs),
+    joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
+  };
+}
+
+/** The two posts where another member acted most recently, paging as far as needed. */
+export async function loadLatestActivity(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
+  const found: CityPost[] = [];
+  let cursor: unknown | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
+    found.push(...page.posts.filter((p) => {
+      const latest = latestActivity(p, blocked);
+      return latest !== null && latest.actorUid !== uid && POST_TEMPLATES[p.template];
+    }));
+    cursor = page.cursor;
+  } while (found.length < 2 && cursor);
+  return found.slice(0, 2);
+}
+
+// Lets a screen that changed a post update the lists already on screen.
+type PostListener = (id: string, post: CityPost | null) => void;
+const postListeners = new Set<PostListener>();
+
+/** `post` null means it is gone. */
+export function emitPostChanged(id: string, post: CityPost | null): void {
+  postListeners.forEach((fn) => fn(id, post));
+}
+
+/** Returns the unsubscribe function. */
+export function onPostChanged(fn: PostListener): () => void {
+  postListeners.add(fn);
+  return () => { postListeners.delete(fn); };
 }
 
 /** This member's answer, plus the answers they are allowed to see by name.
@@ -187,6 +287,25 @@ export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>>
 export function markCategorySeen(template: PostTemplate): void {
   try {
     localStorage.setItem(SEEN_KEY, JSON.stringify({ ...storedSeen(), [template]: Date.now() }));
+  } catch {
+    // Private window or full storage: the count just stays "new".
+  }
+}
+
+// When this device last opened Mine, for its "new" count.
+const MINE_SEEN_KEY = 'neighbarkhood.mineSeen';
+
+export async function readMineSeen(): Promise<number> {
+  try {
+    return Number(localStorage.getItem(MINE_SEEN_KEY)) || 0;
+  } catch {
+    return 0; // blocked storage: everything counts as new
+  }
+}
+
+export function markMineSeen(): void {
+  try {
+    localStorage.setItem(MINE_SEEN_KEY, String(Date.now()));
   } catch {
     // Private window or full storage: the count just stays "new".
   }
