@@ -6,7 +6,6 @@
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { File, Paths } from 'expo-file-system';
 import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore';
 import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -20,12 +19,11 @@ import type {
   CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
   ResponseCounts, ResponseKind, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
-import { stripJpegMetadata } from '../../shared/photoMetadata';
 import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
 import { milesBetween } from './discover';
 import { countCityPlaces } from './places';
-import { uploadPhotoAt } from './storage';
+import { uploadCleanJpegAt } from './storage';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -87,21 +85,9 @@ export async function createCityPost(input: {
   }
 }
 
-/** Uploads a post photo to cityPosts/{uid}/ with its location and other metadata
- *  removed (only the orientation stays) and returns its download URL. JPEG only:
- *  pick with preferredAssetRepresentationMode Compatible and a quality below 1,
- *  which makes the picker hand back a JPEG even for HEIC photos. */
-export async function uploadPostPhoto(uid: string, uri: string): Promise<string> {
-  const clean = stripJpegMetadata(await new File(uri).bytes());
-  if (!clean) throw new Error('This photo format isn’t supported here. Please pick another photo.');
-  // React Native can't make a Blob from bytes, so the clean copy goes up from a temp file.
-  const tmp = new File(Paths.cache, `post-photo-${Date.now()}.jpg`);
-  tmp.write(clean);
-  try {
-    return await uploadPhotoAt(`cityPosts/${uid}/${Date.now()}.jpg`, tmp.uri, 'image/jpeg');
-  } finally {
-    try { tmp.delete(); } catch { /* cache is cleared by the system anyway */ }
-  }
+/** Uploads a post photo to cityPosts/{uid}/, metadata removed (see uploadCleanJpegAt). */
+export function uploadPostPhoto(uid: string, uri: string): Promise<string> {
+  return uploadCleanJpegAt(`cityPosts/${uid}/${Date.now()}.jpg`, uri);
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */
