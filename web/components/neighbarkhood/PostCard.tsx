@@ -7,14 +7,18 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import {
+  emitPostChanged, loadChat, loadPost, loadResponses, replyWithSpot, respondCityPost, updateCityPost,
+} from '../../lib/cityFeed';
+import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
 import { packDayErrorMessage } from '../../lib/packDay';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel, postOutcomeLine,
-  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, takesNoAnswers, timeLeft,
+  applyResponse, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  walkWhen,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -93,6 +97,9 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [confirming, setConfirming] = useState<EndingAction | null>(null);
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
+  const [spots, setSpots] = useState<MyPlaceTag[] | null>(null); // the "We go to…" choices; null while shut
+  const [chosenSpot, setChosenSpot] = useState<MyPlaceTag | null>(null);
+  const findingRef = useRef(false);
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -238,13 +245,51 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     });
   }
 
+  async function openSpots() {
+    if (savingRef.current || findingRef.current) return;
+    findingRef.current = true;
+    setError(null);
+    try {
+      const tags = await listMyPlaceTags(uid);
+      // A request without a category takes any of your spots.
+      setSpots(post.category ? tags.filter((t) => t.category === post.category) : tags);
+    } catch (failure) {
+      console.warn('Failed to load spots:', failure);
+      setError('We couldn’t load your spots. Please try again.');
+    }
+    findingRef.current = false;
+  }
+
+  async function sendSpot(placeId: string) {
+    if (savingRef.current) return;
+    startSave();
+    const failure = await replyWithSpot(post.id, placeId);
+    if (failure) setError(failure);
+    await resync(); // shows the new reply, or what changed
+  }
+
   const ending = (action: EndingAction) => (
     <button key={action} type="button" className={BUTTON} disabled={saving} onClick={() => setConfirming(action)}>
       {ENDINGS[action].label}
     </button>
   );
 
-  const text = <p className="break-words text-[16px] font-bold text-brown">{post.text}</p>;
+  const when = post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
+  // A walk posted without a note has its day and time as text; the line above already says it.
+  const note = when && post.text === walkDayTime(post.localDate ?? '', post.localTime ?? '') ? '' : post.text;
+  const text = (
+    <>
+      {!!when && <p className="break-words text-[16px] font-black text-brown">{post.place ? `${when} · ${post.place}` : when}</p>}
+      {!!note && <p className="break-words text-[16px] font-bold text-brown">{note}</p>}
+      {!!post.photoUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={post.photoUrl} alt={`Photo: ${shorten(post.text, 40)}`} loading="lazy"
+          className="aspect-[4/3] w-full rounded-xl border-2 border-brown object-cover"
+        />
+      )}
+    </>
+  );
 
   return (
     <div className="space-y-3">
@@ -285,7 +330,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           </span>
         </div>
         {!closed && text}
-        {post.place && (
+        {post.place && !when && (
           <p className="flex items-center gap-1.5 break-words text-[14px] font-bold text-brown-mid">
             <Icon name="map-marker" /> <span className="min-w-0">{post.place}</span>
           </p>
@@ -294,7 +339,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {!closed && options.map((o) => {
             // Names only for 'in', the one answer everyone may see.
             const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
-            const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames);
+            const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
             return line ? <p key={o.kind} className="text-[15px] font-black text-brown">{line}</p> : null;
           })}
         </div>
@@ -324,9 +369,16 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               className={`${BUTTON} ${mine === o.kind ? 'chip-active' : ''}`}
             >
               {mine === o.kind && <Icon name="check" />}
-              {o.label}
+              {responseLabel(post, o.kind)}
             </button>
           ))}
+          {!own && !closed && post.template === 'recommend' && !post.claimed && isPostLive(post, Date.now()) && (
+            // aria-disabled, not disabled: the dialog hands focus back here while the reply saves.
+            <button type="button" className={`${BUTTON} aria-disabled:opacity-50`} aria-disabled={saving} aria-haspopup="dialog" onClick={() => void openSpots()}>
+              <Icon name="map-marker-outline" />
+              We go to…
+            </button>
+          )}
           {!own && closed && (
             <button
               type="button"
@@ -385,7 +437,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             {names.map((n) => {
               const row = cardFor(n.uid);
               const name = row?.name ?? 'A neighbor’s dog';
-              const said = options.find((o) => o.kind === n.kind)?.label;
+              const said = responseLabel(post, n.kind) || undefined;
               return (
                 <li key={n.uid} className="flex">
                   <DogLink uid={n.uid} name={name} hint={said}>
@@ -400,6 +452,40 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             })}
           </ul>
         </section>
+      )}
+      {spots && !closed && (
+        <ConfirmDialog
+          title="We go to…"
+          body={spots.length ? undefined : `You haven’t added a ${(post.category && PLACE_CATEGORIES[post.category]?.noun) || 'place'} yet.`}
+          onClose={() => setSpots(null)}
+        >
+          <div className="flex flex-col gap-2">
+            {spots.map((tag) => (
+              <button
+                key={tag.placeId} type="button" className={BUTTON} aria-label={`We go to ${tag.name}`}
+                onClick={() => { setSpots(null); setChosenSpot(tag); }}
+              >
+                {tag.name}
+              </button>
+            ))}
+            {spots.length === 0 && (
+              <Link href="/app/pack/city/recommend" className={`${BUTTON} justify-center`} onClick={() => setSpots(null)}>
+                <Icon name="plus" />
+                Add a spot
+              </Link>
+            )}
+          </div>
+        </ConfirmDialog>
+      )}
+      {chosenSpot && (
+        <ConfirmDialog
+          key="reply"
+          title={`Reply “We go to ${chosenSpot.name}”?`}
+          body="Neighbors will see that you go here."
+          confirm="Post reply"
+          onClose={() => setChosenSpot(null)}
+          onConfirm={() => void sendSpot(chosenSpot.placeId)}
+        />
       )}
       {confirming && (
         <ConfirmDialog

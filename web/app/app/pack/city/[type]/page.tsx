@@ -1,13 +1,15 @@
 'use client';
 // web/app/app/pack/city/[type]/page.tsx
 // One Neighbarkhood category (or all of them) as a paged list, with that type's
-// post form. /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
+// post form. Sniff Spots lists the city's places above its requests.
+// /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
 
-import { useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Composer from '../../../../../components/neighbarkhood/Composer';
+import SniffSpots from '../../../../../components/neighbarkhood/SniffSpots';
 import LostAlertCard from '../../../../../components/LostAlertCard';
 import SignInGate from '../../../../../components/SignInGate';
 import { Icon } from '../../../../../components/icons';
@@ -19,11 +21,23 @@ import {
 } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, sortForList } from '../../../../../../shared/cityFeed';
+import {
+  applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
+} from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 
-interface Member { city: string | undefined; canPost: boolean; dogName: string }
+interface Member { city: string | undefined; state: string | undefined; canPost: boolean; dogName: string }
 interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[] }
+
+/** The categories that list under headings, with their order. */
+const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
+  walk_buddy: { order: ['Today', 'Tomorrow', 'This week'], of: walkGroup },
+  sitter_swap: {
+    order: [SITTER_SWAP_LABELS.need, SITTER_SWAP_LABELS.offer],
+    // Posts from before the choice existed list as needing a sitter.
+    of: (post) => SITTER_SWAP_LABELS[post.swap === 'offer' ? 'offer' : 'need'],
+  },
+};
 
 const BACK = '/app/pack?view=feed';
 const BACK_BUTTON = 'flex h-11 w-11 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream text-brown shadow-[0_3px_0_rgba(42,31,74,0.28)]';
@@ -96,7 +110,8 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         const profile = await getUserDogProfile(uid);
         const city = profile?.city?.trim() || undefined;
         if (run !== latest.current) return;
-        setMember({ city, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
+        const state = profile?.state?.trim() || undefined;
+        setMember({ city, state, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
         if (!city) return;
         const blocked = await getBlockedUserIds(uid);
         if (template === 'found_dog') {
@@ -162,6 +177,14 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   if (user === undefined) return <Spinner />;
   if (!user) return <SignInGate title="Sign in to see your neighbors" />;
 
+  const spots = template === 'recommend';
+  const group = template && GROUPS[template];
+  const now = Date.now();
+  // Blocked authors are left out here too, so no heading stands over nothing.
+  const posts = list ? sortForList(template ?? 'all', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now) : [];
+  // A stable sort: the list's order holds inside each group.
+  if (group) posts.sort((a, b) => group.order.indexOf(group.of(a, now)) - group.order.indexOf(group.of(b, now)));
+
   let body;
   if (member && !member.city) {
     body = (
@@ -186,6 +209,9 @@ function CategoryList({ template }: { template?: PostTemplate }) {
       <>
         <div className="flex-1 space-y-3 px-4 pb-6">
           {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={user.uid} />)}
+          {spots && member?.city && (
+            <SniffSpots uid={user.uid} city={member.city} state={member.state} reloadToken={version} />
+          )}
           {failed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
@@ -194,17 +220,25 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           )}
           {!list && !failed && <Spinner />}
           {/* shortcut: sorted across loaded pages only; fine while a category holds a few dozen live posts */}
-          {list && sortForList(template ?? 'all', list.posts, Date.now()).map((post) => (
-            <PostCard
-              key={post.id} post={post} uid={user.uid} blocked={list.blocked}
-              dog={list.dogs.find((d) => d.uid === post.authorUid)}
-              // A changed post arrives through onPostChanged.
-              onChanged={(updated) => { if (!updated) reload(); }}
-            />
-          ))}
-          {list && list.posts.length === 0 && (
+          {list && posts.map((post, index) => {
+            const heading = group?.of(post, now);
+            return (
+              <Fragment key={post.id}>
+                {!!heading && (index === 0 || group?.of(posts[index - 1], now) !== heading) && (
+                  <h2 className="font-display text-[22px] leading-none text-brown">{heading}</h2>
+                )}
+                <PostCard
+                  post={post} uid={user.uid} blocked={list.blocked}
+                  dog={list.dogs.find((d) => d.uid === post.authorUid)}
+                  // A changed post arrives through onPostChanged.
+                  onChanged={(updated) => { if (!updated) reload(); }}
+                />
+              </Fragment>
+            );
+          })}
+          {list && posts.length === 0 && (
             <div className="card space-y-2 p-4">
-              <p className="text-[15px] font-extrabold text-brown-mid">Nothing here right now.</p>
+              <p className="text-[15px] font-extrabold text-brown-mid">{spots ? 'Nobody’s asking right now.' : 'Nothing here right now.'}</p>
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Check again</button>
             </div>
           )}
@@ -219,7 +253,12 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         </div>
         {template && member && (
           <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 px-4 py-2 lg:bottom-0">
-            {member.canPost ? (
+            {/* Asking for a spot has a lighter gate than posting; the server explains a refusal. */}
+            {spots ? (
+              <button type="button" onClick={() => setComposing(true)} className="btn-primary min-h-[52px] w-full">
+                Ask neighbors for a spot
+              </button>
+            ) : member.canPost ? (
               <button
                 type="button"
                 aria-label={`Post here, in ${POST_TEMPLATES[template].label}`}

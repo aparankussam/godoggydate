@@ -16,13 +16,16 @@ import {
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import {
-  activityLine, isChatNew, isMineNew, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
+  activityLine, isChatNew, isMineNew, isTileEmpty, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
 } from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
+import { placeCityKey } from '../../../shared/places';
 
 const ROW = 'flex min-h-[50px] items-center gap-2 rounded-2xl border-2 border-brown bg-cream px-2.5 py-1 text-brown';
 
-export default function FrontScreen({ uid, city }: { uid: string; city: string | undefined }) {
+export default function FrontScreen({ uid, city, state }: { uid: string; city: string | undefined; state?: string }) {
+  // For the Sniff Spots tile's number of places.
+  const cityKey = city && state?.trim() ? placeCityKey(city, state.trim()) : undefined;
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [latest, setLatest] = useState<{ posts: CityPost[]; dogs: Attendee[]; blocked: Set<string> }>(
     { posts: [], dogs: [], blocked: new Set() },
@@ -77,7 +80,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
             if (active) setMine(null);
           });
         const [nextCounts, posts] = await Promise.all([
-          readSeen().then((seen) => loadCategoryCounts(city, seen, blocked)),
+          readSeen().then((seen) => loadCategoryCounts(city, seen, blocked, cityKey)),
           loadLatestActivity(city, uid, blocked),
         ]);
         const dogs = await loadDogCards(posts.map((p) => p.authorUid));
@@ -90,23 +93,24 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
       }
     })();
     return () => { active = false; };
-  }, [uid, city, version]);
+  }, [uid, city, cityKey, version]);
 
   if (!city) {
     return <p className="card p-4 text-[15px] font-extrabold text-brown-mid">Add your city to your dog’s profile to see what’s happening nearby.</p>;
   }
 
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
-  const tiles: Array<{ type: string; label: string; icon: IconName; count?: number; detail: string }> = [
+  const tiles: Array<{ type: string; label: string; icon: IconName; count?: number; empty: boolean; detail: string }> = [
     {
-      type: 'all', label: 'All', icon: 'view-grid', count: counts?.all,
+      type: 'all', label: 'All', icon: 'view-grid', count: counts?.all, empty: counts?.all === 0,
       detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : newTotal > 0 ? `${newTotal} new` : 'Nothing new',
     },
     ...TEMPLATE_ORDER.map((k) => {
       const c = counts?.byTemplate[k];
       return {
         type: k, label: POST_TEMPLATES[k].label, icon: TEMPLATE_ICONS[k], count: c?.count,
-        detail: c ? tileDetail(k, c.count, c.newCount, c.newest) : '',
+        empty: !!c && isTileEmpty(k, c.count, c.places),
+        detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
       };
     }),
   ];
@@ -136,7 +140,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
             <Link
               href={`/app/pack/city/${t.type}`}
               aria-label={t.count === undefined ? t.label : `${t.label}, ${t.count} ${t.count === 1 ? 'post' : 'posts'}, ${t.detail}`}
-              className={`flex h-full min-h-[58px] flex-col justify-center rounded-2xl border-2 border-brown bg-cream px-2.5 py-1.5 text-brown ${t.count === 0 ? 'border-dashed' : ''}`}
+              className={`flex h-full min-h-[58px] flex-col justify-center rounded-2xl border-2 border-brown bg-cream px-2.5 py-1.5 text-brown ${t.empty ? 'border-dashed' : ''}`}
             >
               <span className="flex items-center gap-1.5">
                 <Icon name={t.icon} />

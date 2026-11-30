@@ -130,7 +130,9 @@ export default function PickPage({ params }: { params: { id: string } }) {
   } else if (data) {
     body = (
       <div className="space-y-3 px-4 pb-10">
-        <h2 className="font-display text-[24px] leading-tight text-brown">{HEADINGS[data.post.template]}</h2>
+        <h2 className="font-display text-[24px] leading-tight text-brown">
+          {data.post.swap === 'offer' ? 'Neighbors who said yes please' : HEADINGS[data.post.template]}
+        </h2>
         {error && <p role="alert" className="text-[15px] font-black text-red-600">{error}</p>}
         {data.rows.length === 0 && <p className="card p-4 text-[15px] font-extrabold text-brown-mid">Nobody has asked yet.</p>}
         <ul className="space-y-3">

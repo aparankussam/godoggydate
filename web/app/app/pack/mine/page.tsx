@@ -16,7 +16,7 @@ import { loadMine, markMineSeen, onTabVisible, readMineSeen, trackPostChanges } 
 import { loadDogCards, type Attendee } from '../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../lib/blocks';
 import {
-  chatOther, CITY_FEED_LIMITS, isChatNew, isChatOpen, isPostLive, POST_TEMPLATES, shorten,
+  chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatNew, isChatOpen, isPostLive, POST_TEMPLATES, shorten,
 } from '../../../../../shared/cityFeed';
 import type { CityChat, CityPost } from '../../../../../shared/cityFeed';
 
@@ -178,7 +178,7 @@ export default function MinePage() {
               <div>
                 <h2 className="font-display text-[24px] leading-tight text-brown">Your posts</h2>
                 <p className="text-[15px] font-extrabold text-brown-mid">
-                  {data.own.filter((p) => isPostLive(p, now) && !p.closedAtMs).length} of {CITY_FEED_LIMITS.maxLivePerAuthor} live posts
+                  {data.own.filter((p) => isPostLive(p, now) && !p.closedAtMs && countsTowardLimit(p)).length} of {CITY_FEED_LIMITS.maxLivePerAuthor} live posts
                 </p>
               </div>
               {data.own.length === 0 ? empty('Nothing posted yet.') : data.own.map((p) => card(p, data))}
