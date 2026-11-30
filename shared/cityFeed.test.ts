@@ -28,6 +28,7 @@ import {
   latestActivity,
   activityLine,
   isMineNew,
+  applyPostChanges,
   sortForList,
   subtractBlocked,
 } from './cityFeed.ts';
@@ -271,12 +272,22 @@ test('latest activity', () => {
 });
 
 test('mine: what counts as new', () => {
-  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 200), true);
-  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 300), false);
-  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'a' } }), 'a', 200), false);
-  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'a', 200), true);
-  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'm', 200), false);
-  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'z' } }), 'm', 200), true);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 200, new Set()), true);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 300, new Set()), false);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'a' } }), 'a', 200, new Set()), false);
+  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'a', 200, new Set()), true);
+  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'm', 200, new Set()), false);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'z' } }), 'm', 200, new Set()), true);
+  const fromBlocked = post({ activityAtMs: 300, lastReply: { ...reply, uid: 'z' } });
+  assert.equal(isMineNew(fromBlocked, 'a', 200, new Set(['z'])), false);
+  assert.equal(isMineNew(fromBlocked, 'm', 200, new Set(['z'])), false);
+});
+
+test('saves are applied over a list read', () => {
+  const list = [post({}, 'a1'), post({}, 'b1'), post({}, 'c1')];
+  const saved = post({ replyCount: 2 }, 'b1');
+  const out = applyPostChanges(list, new Map([['b1', saved], ['c1', null], ['zz', saved]]));
+  assert.deepEqual(out, [list[0], saved]);
 });
 
 test('list order', () => {

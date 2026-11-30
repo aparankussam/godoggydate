@@ -388,10 +388,19 @@ export function activityLine(kind: ActivityKind, name: string): string {
   return `${name} ${kind}`;
 }
 
-/** Whether Mine marks a post new: someone else acted on it, or (for its author) answered it. */
-export function isMineNew(post: CityPost, uid: string, seenAtMs: number): boolean {
-  const actor = latestActivity(post, new Set())?.actorUid;
-  return (post.activityAtMs > seenAtMs && actor !== uid) || (post.authorUid === uid && post.answeredAtMs > seenAtMs);
+/** Whether Mine marks a post new: someone else (not blocked) acted on it, or (for its author) answered it. */
+export function isMineNew(post: CityPost, uid: string, seenAtMs: number, blocked: ReadonlySet<string>): boolean {
+  const latest = latestActivity(post, blocked);
+  return (post.activityAtMs > seenAtMs && latest !== null && latest.actorUid !== uid)
+    || (post.authorUid === uid && post.answeredAtMs > seenAtMs);
+}
+
+/** `posts` with saves applied: each changed post replaced, or dropped when null. */
+export function applyPostChanges(posts: CityPost[], changes: ReadonlyMap<string, CityPost | null>): CityPost[] {
+  return posts.flatMap((p) => {
+    const next = changes.has(p.id) ? changes.get(p.id) : p;
+    return next ? [next] : [];
+  });
 }
 
 /** A list's order. Outside All, closed posts go last; Ask puts unanswered live posts first. */

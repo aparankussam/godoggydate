@@ -10,10 +10,12 @@ import PostCard from '../../../components/neighbarkhood/PostCard';
 import Composer from '../../../components/neighbarkhood/Composer';
 import LostAlertCard from '../../../components/LostAlertCard';
 import { useSession } from '../../../lib/session';
-import { loadLostAlerts, loadPostsPage, markCategorySeen, type CityLostAlert } from '../../../lib/cityFeed';
+import {
+  loadLostAlerts, loadPostsPage, markCategorySeen, onPostChanged, trackPostChanges, type CityLostAlert,
+} from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
-import { POST_TEMPLATE_KEYS, POST_TEMPLATES } from '../../../../shared/cityFeed';
+import { applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, sortForList } from '../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../shared/cityFeed';
 
 interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: PackDayAttendee[] }
@@ -57,15 +59,17 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     setFailed(false);
     setMoreFailed(false);
     setLoadingMore(false);
+    const saved = trackPostChanges();
     try {
       const blocked = await getBlockedUserIds(uid);
       const page = await loadPostsPage({ city, template, blocked });
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))]);
-      if (run === latest.current) setList({ ...page, blocked, dogs });
+      if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
     } catch (error) {
       console.warn('Failed to load posts:', error);
       if (run === latest.current) setFailed(true);
     } finally {
+      saved.stop();
       if (run === latest.current) {
         busy.current = false;
         setRefreshing(false);
@@ -74,6 +78,19 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   }, [uid, city, template]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // A post changed here or on its own screen.
+  useEffect(() => onPostChanged((id, post) => {
+    setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
+  }), []);
+
+  // A member blocked on a post screen is hidden here too, on the way back.
+  useFocusEffect(useCallback(() => {
+    if (!uid) return;
+    void getBlockedUserIds(uid).then((blocked) => {
+      setList((l) => (l && [...blocked].some((id) => !l.blocked.has(id)) ? { ...l, blocked } : l));
+    }).catch((error) => console.warn('Failed to load blocks:', error));
+  }, [uid]));
 
   // On focus, so an alert marked found is gone when you come back from it.
   const loadLost = useCallback(async () => {
@@ -94,17 +111,20 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     busy.current = true;
     setLoadingMore(true);
     setMoreFailed(false);
+    const saved = trackPostChanges();
     try {
       const page = await loadPostsPage({ city, template, blocked: list.blocked, cursor: list.cursor });
       const known = new Set(list.dogs.map((d) => d.uid));
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))].filter((id) => !known.has(id)));
       if (run === latest.current) {
-        setList((l) => l && { ...l, posts: [...l.posts, ...page.posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
+        const posts = saved.apply(page.posts);
+        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
       }
     } catch (error) {
       console.warn('Failed to load more posts:', error);
       if (run === latest.current) setMoreFailed(true);
     } finally {
+      saved.stop();
       if (run === latest.current) {
         busy.current = false;
         setLoadingMore(false);
@@ -135,7 +155,8 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     body = (
       <>
         <FlatList
-          data={list?.posts ?? []}
+          // shortcut: sorted across loaded pages only; fine while a category holds a few dozen live posts
+          data={list ? sortForList(template ?? 'all', list.posts, Date.now()) : []}
           keyExtractor={(p) => p.id}
           contentContainerStyle={styles.content}
           refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.ink} />}
@@ -151,10 +172,8 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             <PostCard
               post={item} uid={uid} blocked={list.blocked}
               dog={list.dogs.find((d) => d.uid === item.authorUid)}
-              onChanged={(updated) => {
-                if (updated) setList((l) => l && { ...l, posts: l.posts.map((p) => (p.id === updated.id ? updated : p)) });
-                else reload();
-              }}
+              // A changed post arrives through onPostChanged.
+              onChanged={(updated) => { if (!updated) reload(); }}
             />
           ) : null)}
           ListEmptyComponent={
