@@ -134,3 +134,75 @@ export function mergeFeed(
   }
   return out;
 }
+
+// ── One-tap answers ────────────────────────────────────────────────────────────
+
+export type ResponseKind = 'in' | 'want' | 'help' | 'same' | 'seen' | 'all_clear' | 'mine';
+/** Who may see who answered: everyone, only the post's author, or nobody. */
+export type ResponseVisibility = 'everyone' | 'author' | 'none';
+export type ResponseCounts = Partial<Record<ResponseKind, number>>;
+
+export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: ResponseKind; label: string; visibility: ResponseVisibility }>> = {
+  ask: [{ kind: 'same', label: 'Same question', visibility: 'none' }],
+  recommend: [],
+  free_lend: [{ kind: 'want', label: 'I\'d like it', visibility: 'author' }],
+  walk_buddy: [{ kind: 'in', label: 'I\'m in', visibility: 'everyone' }],
+  found_dog: [
+    { kind: 'mine', label: 'Might be mine', visibility: 'author' },
+    { kind: 'seen', label: 'Saw them too', visibility: 'author' },
+  ],
+  heads_up: [
+    { kind: 'seen', label: 'Seen it too', visibility: 'none' },
+    { kind: 'all_clear', label: 'All clear now', visibility: 'none' },
+  ],
+  sitter_swap: [{ kind: 'help', label: 'I can help', visibility: 'author' }],
+};
+
+/** Whether this member may give this answer to this post, and who will see it. */
+export function responseGate(input: {
+  template: PostTemplate; kind: ResponseKind; authorUid: string; uid: string;
+  expiresAtMs: number; claimed: boolean; nowMs: number; profileComplete: boolean; blocked: boolean;
+}): { ok: true; visibility: ResponseVisibility } | { ok: false; message: string } {
+  if (input.uid === input.authorUid) return { ok: false, message: 'This is your own post.' };
+  // Blocked either way: the message must not reveal who blocked whom.
+  if (input.blocked) return { ok: false, message: 'You can’t answer this post.' };
+  if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
+  if (input.claimed) return { ok: false, message: 'This one is already taken care of.' };
+  if (!input.profileComplete) return { ok: false, message: 'Finish your dog’s profile to answer posts.' };
+  const answer = POST_RESPONSES[input.template]?.find((r) => r.kind === input.kind);
+  if (!answer) return { ok: false, message: 'That answer doesn’t fit this post.' };
+  return { ok: true, visibility: answer.visibility };
+}
+
+/** New counts after a member's one answer changes from `previous` to `next`
+ *  (null = no answer). */
+export function applyResponse(counts: ResponseCounts, previous: ResponseKind | null, next: ResponseKind | null): ResponseCounts {
+  const out = { ...counts };
+  if (previous === next) return out;
+  if (previous) out[previous] = Math.max(0, (out[previous] ?? 0) - 1);
+  if (next) out[next] = (out[next] ?? 0) + 1;
+  return out;
+}
+
+/** The summary under a post, or null when nobody has given that answer. Dog
+ *  names are only used for 'in', the one answer everyone may see. */
+export function responseLine(kind: ResponseKind, count: number, names: string[]): string | null {
+  if (count <= 0) return null;
+  const one = count === 1;
+  switch (kind) {
+    case 'in': {
+      const shown = names.slice(0, count);
+      if (shown.length === 0) return `${count} ${one ? 'dog is' : 'dogs are'} in`;
+      const others = count - shown.length;
+      const parts = others > 0 ? [...shown, `${others} ${others === 1 ? 'other' : 'others'}`] : shown;
+      const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+      return `${list} ${one ? 'is' : 'are'} in`;
+    }
+    case 'want': return `${count} ${one ? 'dog' : 'dogs'} would like it`;
+    case 'help': return `${count} ${one ? 'neighbor' : 'neighbors'} can help`;
+    case 'same': return `${count} ${one ? 'has' : 'have'} the same question`;
+    case 'seen': return `Seen by ${count} ${one ? 'neighbor' : 'neighbors'}`;
+    case 'all_clear': return `${count} ${one ? 'says' : 'say'} all clear`;
+    case 'mine': return `${count} ${one ? 'says' : 'say'} it might be theirs`;
+  }
+}

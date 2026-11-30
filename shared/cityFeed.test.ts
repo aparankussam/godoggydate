@@ -8,6 +8,9 @@ import {
   postExpiresAtMs,
   validatePostFields,
   isPostLive,
+  responseGate,
+  applyResponse,
+  responseLine,
   type FeedItem,
 } from './cityFeed.ts';
 
@@ -61,4 +64,44 @@ test('functions mirror matches shared/cityFeed.ts', () => {
     return s.slice(s.search(/^export type PostTemplate/m));
   };
   assert.equal(body('../firebase/functions/src/cityFeedRules.ts'), body('./cityFeed.ts'));
+});
+
+const base = { template: 'walk_buddy' as const, kind: 'in' as const, authorUid: 'a', uid: 'b',
+  expiresAtMs: 10, claimed: false, nowMs: 5, profileComplete: true, blocked: false };
+
+test('answer gate', () => {
+  assert.deepEqual(responseGate(base), { ok: true, visibility: 'everyone' });
+  for (const bad of [{ uid: 'a' }, { expiresAtMs: 5 }, { claimed: true }, { profileComplete: false },
+    { blocked: true }, { kind: 'want' as const }, { template: 'recommend' as const }]) {
+    assert.equal(responseGate({ ...base, ...bad }).ok, false, JSON.stringify(bad));
+  }
+});
+
+test('counts follow one answer per member', () => {
+  assert.deepEqual(applyResponse({}, null, 'seen'), { seen: 1 });
+  assert.deepEqual(applyResponse({ seen: 1 }, 'seen', 'all_clear'), { seen: 0, all_clear: 1 });
+  assert.deepEqual(applyResponse({ seen: 1 }, 'seen', 'seen'), { seen: 1 });
+  assert.deepEqual(applyResponse({}, 'in', null), { in: 0 });
+});
+
+test('answer line', () => {
+  assert.equal(responseLine('in', 0, []), null);
+  assert.equal(responseLine('in', 3, []), '3 dogs are in');
+  assert.equal(responseLine('in', 1, ['Mochi']), 'Mochi is in');
+  assert.equal(responseLine('in', 3, ['Mochi', 'Ziggy', 'Juno']), 'Mochi, Ziggy and Juno are in');
+  assert.equal(responseLine('in', 5, ['Mochi', 'Ziggy']), 'Mochi, Ziggy and 3 others are in');
+  assert.equal(responseLine('want', 1, []), '1 dog would like it');
+  assert.equal(responseLine('want', 3, []), '3 dogs would like it');
+  assert.equal(responseLine('help', 2, []), '2 neighbors can help');
+  assert.equal(responseLine('same', 2, []), '2 have the same question');
+  assert.equal(responseLine('seen', 4, []), 'Seen by 4 neighbors');
+  assert.equal(responseLine('all_clear', 2, []), '2 say all clear');
+  assert.equal(responseLine('mine', 1, []), '1 says it might be theirs');
+  assert.equal(responseLine('in', 1, []), '1 dog is in');
+  assert.equal(responseLine('in', 2, ['Mochi']), 'Mochi and 1 other are in');
+  assert.equal(responseLine('help', 1, []), '1 neighbor can help');
+  assert.equal(responseLine('same', 1, []), '1 has the same question');
+  assert.equal(responseLine('seen', 1, []), 'Seen by 1 neighbor');
+  assert.equal(responseLine('all_clear', 1, []), '1 says all clear');
+  assert.equal(responseLine('mine', 2, []), '2 say it might be theirs');
 });
