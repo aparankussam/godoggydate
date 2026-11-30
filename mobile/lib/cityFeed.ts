@@ -24,35 +24,19 @@ function callable<Req, Res>(name: string) {
   return httpsCallable<Req, Res>(getFunctions(app, 'us-central1'), name);
 }
 
-/** The city's feed, newest first with Pack Days woven in. `blocked` hides those authors. */
-export async function loadCityFeed(
+export interface CityLostAlert { id: string; authorUid: string; sortMs: number; data: Record<string, unknown> }
+
+/** The city's lost-dog alerts, newest first: the active ones, plus dogs found in
+ *  the last day (data.status 'found'). Never throws. */
+export async function loadLostAlerts(
   city: string,
   blocked: ReadonlySet<string>,
   nowMs: number = Date.now(),
-): Promise<{ items: FeedItem[]; days: Map<string, PackDay> }> {
+): Promise<CityLostAlert[]> {
   const { db } = getFirebase();
-  const here = city.trim().toLowerCase();
-  const [days, posts, lost] = await Promise.all([
-    listUpcomingPackDays(nowMs),
-    getDocs(query(collection(db, 'cityPosts'), where('city', '==', city), where('expiresAtMs', '>', nowMs), limit(60))),
-    // Written by the lost-dog alert feature; absent or unreadable means no alerts.
-    getDocs(query(collection(db, 'lostAlerts'), where('city', '==', city), limit(20))).catch(() => null),
-  ]);
-
-  const items: FeedItem[] = [];
-  const cityDays = new Map<string, PackDay>();
-  for (const e of days) {
-    if (e.city.trim().toLowerCase() === here) cityDays.set(e.id, e);
-    if (e.city.trim().toLowerCase() === here) items.push({ kind: 'packday', id: e.id, authorUid: e.hostUid, sortMs: e.startsAtMs });
-  }
-  posts.docs.forEach((d) => {
-    const p = d.data();
-    items.push({
-      kind: 'post', id: d.id, authorUid: String(p.authorUid ?? ''), sortMs: Number(p.createdAtMs ?? 0),
-      template: p.template as PostTemplate, text: String(p.text ?? ''), place: String(p.place ?? ''), claimed: p.claimed === true,
-      ...(typeof p.category === 'string' ? { category: p.category as RecommendCategory } : {}),
-    });
-  });
+  // Written by the lost-dog alert feature; absent or unreadable means no alerts.
+  const lost = await getDocs(query(collection(db, 'lostAlerts'), where('city', '==', city), limit(20))).catch(() => null);
+  const alerts: CityLostAlert[] = [];
   lost?.docs.forEach((d) => {
     const a = d.data();
     const live = a.status !== 'found' && a.status !== 'resolved' && !(typeof a.expiresAtMs === 'number' && a.expiresAtMs <= nowMs);
@@ -65,8 +49,39 @@ export async function loadCityFeed(
       // createdAtMs/authorUid here sorted every alert as 1970 and hid it from blocks.
       const created = a.createdAt as { toMillis?: () => number } | undefined;
       const sortMs = typeof created?.toMillis === 'function' ? created.toMillis() : Number(a.createdAtMs ?? 0);
-      items.push({ kind: 'lost', id: d.id, authorUid: String(a.ownerId ?? a.authorUid ?? ''), sortMs, data: { ...a, createdAtMs: sortMs } });
+      alerts.push({ id: d.id, authorUid: String(a.ownerId ?? a.authorUid ?? ''), sortMs, data: { ...a, createdAtMs: sortMs } });
     }
+  });
+  return alerts.filter((a) => !blocked.has(a.authorUid)).sort((a, b) => b.sortMs - a.sortMs);
+}
+
+/** The city's feed, newest first with Pack Days woven in. `blocked` hides those authors. */
+export async function loadCityFeed(
+  city: string,
+  blocked: ReadonlySet<string>,
+  nowMs: number = Date.now(),
+): Promise<{ items: FeedItem[]; days: Map<string, PackDay> }> {
+  const { db } = getFirebase();
+  const here = city.trim().toLowerCase();
+  const [days, posts, lost] = await Promise.all([
+    listUpcomingPackDays(nowMs),
+    getDocs(query(collection(db, 'cityPosts'), where('city', '==', city), where('expiresAtMs', '>', nowMs), limit(60))),
+    loadLostAlerts(city, blocked, nowMs),
+  ]);
+
+  const items: FeedItem[] = lost.map((a) => ({ kind: 'lost', ...a }));
+  const cityDays = new Map<string, PackDay>();
+  for (const e of days) {
+    if (e.city.trim().toLowerCase() === here) cityDays.set(e.id, e);
+    if (e.city.trim().toLowerCase() === here) items.push({ kind: 'packday', id: e.id, authorUid: e.hostUid, sortMs: e.startsAtMs });
+  }
+  posts.docs.forEach((d) => {
+    const p = d.data();
+    items.push({
+      kind: 'post', id: d.id, authorUid: String(p.authorUid ?? ''), sortMs: Number(p.createdAtMs ?? 0),
+      template: p.template as PostTemplate, text: String(p.text ?? ''), place: String(p.place ?? ''), claimed: p.claimed === true,
+      ...(typeof p.category === 'string' ? { category: p.category as RecommendCategory } : {}),
+    });
   });
   return { items: mergeFeed(items, blocked), days: cityDays };
 }
@@ -197,8 +212,12 @@ export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>>
   }
 }
 
+// One write at a time: "All" marks every template at once, and parallel
+// read-then-write calls would keep only the last one.
+let seenWrite: Promise<void> = Promise.resolve();
+
 export function markCategorySeen(template: PostTemplate): void {
-  void readSeen()
-    .then((seen) => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...seen, [template]: Date.now() })))
+  seenWrite = seenWrite
+    .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await readSeen()), [template]: Date.now() })))
     .catch(() => {});
 }

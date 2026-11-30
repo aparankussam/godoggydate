@@ -2,18 +2,20 @@
 // A lost dog near you, pinned to the top of Neighbarkhood and styled as the
 // emergency it is: photo, details, how long ago, and the two things a neighbor
 // can do (report a sighting, share the poster). A dog found in the last day
-// shows as "home" so the loop visibly closes. Mirrors web/components/LostAlertCard.tsx.
+// shows as "home" so the loop visibly closes. `compact` is the one-row form on
+// the Neighbarkhood front screen. Mirrors web/components/LostAlertCard.tsx.
 
 import { useEffect, useState } from 'react';
 import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import SirenIcon from './SirenIcon';
+import { Glyph } from './pack/kit';
 import { colors, fonts } from '../constants/theme';
 import { lostAlertUrl, onHelpers, setHelping } from '../lib/lostDog';
 import { lostFacts, timeAgo } from '../../shared/lostDog';
 import { trackEvent } from '../lib/analytics';
 
-export default function LostAlertCard({ id, data, uid }: { id: string; data: Record<string, unknown>; uid: string }) {
+export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const name = String(data.dogName ?? 'A dog');
   const found = data.status === 'found';
   const mine = data.ownerId === uid;
@@ -46,6 +48,44 @@ export default function LostAlertCard({ id, data, uid }: { id: string; data: Rec
       <View style={[styles.card, styles.foundCard]}>
         <Text style={styles.foundBanner}>🎉 HOME SAFE</Text>
         <Text style={styles.name}>{name} is home. Thank you, neighbors!</Text>
+      </View>
+    );
+  }
+
+  if (compact) {
+    const lastSeen = data.lastSeen ? `Last seen: ${String(data.lastSeen)}` : '';
+    const helping = helpers.count > 0 ? `${helpers.count} helping look` : '';
+    return (
+      <View style={[styles.card, styles.row]}>
+        <Pressable
+          onPress={() => {
+            if (mine) { router.push('/lost'); return; }
+            trackEvent('lost_feed_sighting', {});
+            router.push({ pathname: '/lost/[id]', params: { id } });
+          }}
+          style={styles.rowMain}
+          accessibilityRole="button"
+          accessibilityLabel={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
+        >
+          <SirenIcon size={22} color={colors.danger} />
+          <View style={styles.rowText}>
+            <Text style={styles.rowName} numberOfLines={1}>Lost: {name}</Text>
+            {!!lastSeen && <Text style={styles.fact} numberOfLines={1}>{lastSeen}</Text>}
+            {!!helping && <Text style={styles.helping}>{helping}</Text>}
+          </View>
+        </Pressable>
+        {!mine && (
+          <Pressable
+            onPress={toggleHelping}
+            style={[styles.rowHelp, helpers.mine && styles.helpBtnOn]}
+            accessibilityRole="button"
+            accessibilityLabel={`I’m helping look for ${name}`}
+            accessibilityState={{ selected: helpers.mine }}
+          >
+            {helpers.mine && <Glyph name="check" size={16} color="#fff" />}
+            <Text style={[styles.btnText, helpers.mine && styles.helpBtnOnText]}>I’m helping</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -109,9 +149,14 @@ const styles = StyleSheet.create({
   btnText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   btnPrimaryText: { fontFamily: fonts.black, fontSize: 14, color: '#fff' },
   helping: { fontFamily: fonts.black, fontSize: 13, color: colors.danger },
-  helpBtn: { marginHorizontal: 12, marginBottom: 8, minHeight: 40, borderRadius: 20, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  helpBtn: { marginHorizontal: 12, marginBottom: 8, minHeight: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   helpBtnOn: { backgroundColor: colors.ink },
   helpBtnOnText: { color: '#fff' },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 10 },
+  rowMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
+  rowText: { flex: 1, minWidth: 0 },
+  rowName: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
+  rowHelp: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, justifyContent: 'center' },
   foundCard: { borderColor: '#2E8B57', padding: 12, gap: 4 },
   foundBanner: { fontFamily: fonts.black, fontSize: 13, color: '#2E8B57', letterSpacing: 0.6 },
 });
