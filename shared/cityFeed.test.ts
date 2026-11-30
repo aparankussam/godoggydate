@@ -54,6 +54,7 @@ import {
   isTileEmpty,
   POST_TEMPLATES,
   PHOTO_TEMPLATES,
+  walkDayTime,
 } from './cityFeed.ts';
 import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -463,6 +464,7 @@ test('walk time words, groups and order', () => {
   assert.equal(walkWhen(sat, now), 'Sat 9:00 AM');
   assert.deepEqual([today, tomorrow, sat].map((p) => walkGroup(p, now)), ['Today', 'Tomorrow', 'This week']);
   assert.equal(clockLabel('00:15'), '12:15 AM'); assert.equal(clockLabel('x'), '');
+  assert.equal(walkDayTime('2026-12-05', '09:00'), 'Sat 9:00 AM'); assert.equal(walkDayTime('2026-12-05', '9am'), '');
   assert.equal(tileDetail('walk_buddy', 3, 0, today, now), 'Next: Today 5:30 PM');
   assert.deepEqual(sortForList('walk_buddy', [sat, today, tomorrow], now).map((p) => p.id), ['t', 'm', 's']);
 });

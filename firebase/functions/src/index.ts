@@ -6,7 +6,7 @@ import Stripe from 'stripe';
 import * as crypto from 'crypto';
 import { makePackDayFunctions } from './packDay';
 import { makeLimitedPush } from './notifyLimit';
-import { makeCityFeedFunctions } from './cityFeed';
+import { keepPostPhotoEvidence, makeCityFeedFunctions } from './cityFeed';
 import { makePackGroupFunctions } from './packGroups';
 import {
   MODERATED_MESSAGE_TEXT,
@@ -1676,6 +1676,12 @@ export const onReportCreated = functions
       try {
         const postSnap = await db.doc(`cityPosts/${postId}`).get();
         evidence.cityPost = postSnap.exists ? { id: postSnap.id, ...postSnap.data() } : null;
+        // The photo too, kept apart from the post so deleting the post doesn't remove it.
+        try {
+          evidence.cityPostPhoto = await keepPostPhotoEvidence(admin.storage().bucket(), postSnap.data(), reportId);
+        } catch (error) {
+          console.error('onReportCreated: post photo copy failed', { reportId, postId, error });
+        }
         // A single reply under the post being reported.
         if (isSafeDocId(report.messageId)) {
           const replySnap = await db.doc(`cityPosts/${postId}/cityReplies/${report.messageId}`).get();

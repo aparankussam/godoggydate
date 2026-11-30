@@ -41,6 +41,7 @@ import {
   validateChatMessage,
   validatePostFields,
   validateReply,
+  walkDayTime,
   walkStartProblem,
   type CloseAction,
   type PostTemplate,
@@ -74,7 +75,24 @@ export interface CityFeedDeps {
   /** Which Storage URLs count as this project's (post photos). */
   photoUrlPolicy: () => PhotoUrlPolicy;
   /** Where post photos live, so they go with their post. */
-  bucket: { file(path: string): { delete(opts?: { ignoreNotFound?: boolean }): Promise<unknown> } };
+  bucket: PhotoBucket;
+}
+
+export type PhotoBucket = {
+  file(path: string): { delete(opts?: { ignoreNotFound?: boolean }): Promise<unknown>; copy(destination: string): Promise<unknown> };
+};
+
+/** Copies a reported post's photo to reportEvidence/{reportId}/ (no client may
+ *  read it: storage.rules has no rule there), so deleting the post doesn't
+ *  destroy the evidence. Returns the copy's path, or null when there is no photo. */
+export async function keepPostPhotoEvidence(
+  bucket: PhotoBucket, post: FirebaseFirestore.DocumentData | undefined, reportId: string,
+): Promise<string | null> {
+  const path = post?.photoPath;
+  if (typeof path !== 'string' || !path.startsWith('cityPosts/') || !reportId || reportId.includes('/')) return null;
+  const evidencePath = `reportEvidence/${reportId}/${path.split('/').pop()}`;
+  await bucket.file(path).copy(evidencePath);
+  return evidencePath;
 }
 
 function isCompleteDog(dog: FirebaseFirestore.DocumentData | undefined): boolean {
@@ -172,6 +190,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     }
 
     const { dog, city } = await checkPostingGate(db, uid);
+    // One post per photo: deleting either post would delete the other's photo.
+    if (photoPath && !(await db.collection('cityPosts').where('photoPath', '==', photoPath).limit(1).get()).empty) {
+      throw new HttpsError('invalid-argument', 'That photo is already on another post. Add it again to use it here.');
+    }
 
     const now = Date.now();
     const live = await db.collection('cityPosts').where('authorUid', '==', uid).get();
@@ -187,7 +209,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
       city,
       state: ((dog?.state as string | undefined) ?? '').trim(),
       template,
-      text,
+      // A walk without a note gets its day and time as text, which older builds show.
+      text: text || (localDate && localTime ? walkDayTime(localDate, localTime) : ''),
       place,
       ...(category ? { category } : {}),
       ...(startsAtMs ? { startsAtMs, localDate, localTime } : {}),

@@ -58,10 +58,19 @@ export function stripJpegMetadata(bytes: Uint8Array): Uint8Array | null {
     if (i + 4 > bytes.length || bytes[i] !== 0xff) return null;
     const marker = bytes[i + 1];
     if (marker === 0xff) { i += 1; continue; } // fill byte
-    if (marker === EOI) { kept.push(bytes.subarray(i)); break; }
+    if (marker === EOI) { kept.push(bytes.subarray(i, i + 2)); break; }
     const end = i + 2 + ((bytes[i + 2] << 8) | bytes[i + 3]);
     if (end > bytes.length || end < i + 4) return null;
-    if (marker === SOS) { kept.push(bytes.subarray(i)); break; } // image data runs to the end
+    if (marker === SOS) {
+      // Image data runs to the first FF D9 (inside it every FF is followed by 00 or a
+      // restart code). Anything after, such as the extra images or video an iPhone
+      // appends with their own GPS, is cut.
+      let eoi = end;
+      while (eoi + 1 < bytes.length && !(bytes[eoi] === 0xff && bytes[eoi + 1] === EOI)) eoi += 1;
+      if (eoi + 1 >= bytes.length) return null;
+      kept.push(bytes.subarray(i, eoi + 2));
+      break;
+    }
     // The color profile (APP2 "ICC_PROFILE") stays: it holds no location, and without it colors shift.
     const isIcc = marker === 0xe2 && String.fromCharCode(...bytes.subarray(i + 4, Math.min(end, i + 15))) === 'ICC_PROFILE';
     const isApp = marker >= 0xe1 && marker <= 0xef && !isIcc;

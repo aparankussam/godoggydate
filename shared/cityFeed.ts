@@ -491,6 +491,15 @@ export function clockLabel(localTime: string): string {
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
+/** 'Sat 9:00 AM' from a wall-clock day and time; '' when either is malformed. The
+ *  server stores it as the text of a walk posted without a note, so older builds show when. */
+export function walkDayTime(localDate: string, localTime: string): string {
+  const time = clockLabel(localTime);
+  if (!time || !LOCAL_DATE.test(localDate)) return '';
+  const [y, mo, d] = localDate.split('-').map(Number);
+  return `${WEEKDAYS[new Date(y, mo - 1, d).getDay()]} ${time}`;
+}
+
 /** "Today 5:30 PM", "Tomorrow 8:00 AM" or "Sat 9:00 AM"; '' for a walk without a start. */
 export function walkWhen(post: CityPost, nowMs: number): string {
   const time = clockLabel(post.localTime ?? '');
@@ -498,8 +507,7 @@ export function walkWhen(post: CityPost, nowMs: number): string {
   if (!post.startsAtMs || !time || !LOCAL_DATE.test(date)) return '';
   if (date === localDateOf(nowMs)) return `Today ${time}`;
   if (date === nextLocalDate(nowMs)) return `Tomorrow ${time}`;
-  const [y, mo, d] = date.split('-').map(Number);
-  return `${WEEKDAYS[new Date(y, mo - 1, d).getDay()]} ${time}`;
+  return walkDayTime(date, post.localTime ?? '');
 }
 
 /** The heading a walk lists under; one already started (an earlier day) is Today. */

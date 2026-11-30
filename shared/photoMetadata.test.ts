@@ -46,6 +46,13 @@ test('little-endian orientation is read too; no EXIF means no EXIF segment', () 
   assert.deepEqual(stripJpegMetadata(jpeg(icc, seg(0xe2, ascii('MPF\0x')))), jpeg(icc));
 });
 
+test('anything after the end of the image (extra images, video) is cut', () => {
+  const withTail = new Uint8Array([...jpeg(seg(0xdb, [1])), 0xff, 0xd8, ...ascii('GPS 30.1N'), 0xff, 0xd9]);
+  assert.deepEqual(stripJpegMetadata(withTail), jpeg(seg(0xdb, [1])));
+  // No end marker after the image data: broken.
+  assert.equal(stripJpegMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xda, 0, 2, 1, 2, 3])), null);
+});
+
 test('not a JPEG, or a broken one, gives null', () => {
   assert.equal(stripJpegMetadata(new Uint8Array([0x89, 0x50, 0x4e, 0x47])), null);
   assert.equal(stripJpegMetadata(new Uint8Array([0xff, 0xd8, 0xff, 0xe1, 0xff, 0xff])), null);

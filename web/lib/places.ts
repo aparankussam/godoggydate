@@ -48,7 +48,9 @@ export function placeErrorMessage(error: unknown, fallback: string): string {
   return message && !/^[a-z]+([-_][a-z]+)*$/i.test(message) ? message : fallback;
 }
 
-export async function tagPlace(input: { category: PlaceCategory; name: string; mapUrl?: string }): Promise<string> {
+/** `shareNew: true` only from screens that say places you add show to neighbors as a New spot;
+ *  without it the tag stays private until 3 owners use the place (the older promise). */
+export async function tagPlace(input: { category: PlaceCategory; name: string; mapUrl?: string; shareNew?: boolean }): Promise<string> {
   return (await call<typeof input, { placeId: string }>('tagPlace')(input)).data.placeId;
 }
 

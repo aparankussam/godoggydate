@@ -28,12 +28,13 @@ const serverApp = adminSdk.initializeApp({ projectId });
 const serverDb = serverApp.firestore();
 const pushes = [];
 const deletedFiles = [];
+const copiedFiles = [];
 const bucketName = 'demo-godoggydate.appspot.com';
 const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
   db: serverDb,
   sendLimitedPush: async (uid, payload, kind) => { pushes.push({ uid, ...payload, kind }); return true; },
   photoUrlPolicy: () => ({ buckets: [bucketName], allowEmulator: true }),
-  bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); } }) },
+  bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); }, copy: async (to) => { copiedFiles.push([path, to]); } }) },
 });
 const placePushes = [];
 const places = fromFunctions('./lib/places.js').makePlaceFunctions({
@@ -42,6 +43,7 @@ const places = fromFunctions('./lib/places.js').makePlaceFunctions({
   isBlockedEitherWay: async () => false,
 });
 const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
+const { keepPostPhotoEvidence } = fromFunctions('./lib/cityFeed.js');
 const { deleteCityChat } = fromFunctions('./lib/cityChats.js');
 
 before(async () => {
@@ -750,7 +752,11 @@ describe('stage 5 posting', () => {
     assert.equal(post.localTime, localParts(startsAtMs).localTime);
     assert.equal(post.localDate, localParts(startsAtMs).localDate);
     assert.equal(post.expiresAtMs, startsAtMs + 2 * HOUR);
-    assert.equal(post.text, '');
+    // No note: older builds show the day and time as the text.
+    const [y, m, d] = localParts(startsAtMs).localDate.split('-').map(Number);
+    const weekday = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(y, m - 1, d).getDay()];
+    const [h, min] = localParts(startsAtMs).localTime.split(':').map(Number);
+    assert.equal(post.text, `${weekday} ${h % 12 || 12}:${String(min).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`);
   });
 
   test('walk refusals', async () => {
@@ -789,6 +795,13 @@ describe('stage 5 posting', () => {
     const bad = 'That photo didn’t upload properly. Try adding it again.';
     await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(other.uid) }), 'invalid-argument', bad);
     await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(uid, 'other.appspot.com') }), 'invalid-argument', bad);
+    await refuses(create(uid, { template: 'found_dog', text: 'Brown dog', place: 'Elm Park', photoUrl: photoUrl(uid) }),
+      'invalid-argument', 'That photo is already on another post. Add it again to use it here.');
+    copiedFiles.length = 0;
+    assert.equal(await keepPostPhotoEvidence({ file: (path) => ({ copy: async (to) => { copiedFiles.push([path, to]); } }) }, post, 'rep1'),
+      'reportEvidence/rep1/1.jpg');
+    assert.deepEqual(copiedFiles, [[`cityPosts/${uid}/1.jpg`, 'reportEvidence/rep1/1.jpg']]);
+    assert.equal(await keepPostPhotoEvidence({ file: () => assert.fail('no photo, no copy') }, { template: 'ask' }, 'rep2'), null);
     deletedFiles.length = 0;
     await server.updateCityPost.run({ postId, action: 'delete' }, as(uid));
     assert.deepEqual(deletedFiles, [`cityPosts/${uid}/1.jpg`]);
@@ -857,13 +870,13 @@ describe('sniff spots', () => {
     const city = `Spotville ${letters()}`;
     const folks = [await townsfolk(city), await townsfolk(city), await townsfolk(city)];
     const name = `Paws ${letters()}`;
-    const tag = (m) => places.tagPlace.run({ category: 'groomer', name }, as(m.uid));
+    const tag = (m) => places.tagPlace.run({ category: 'groomer', name, shareNew: true }, as(m.uid));
     const { placeId } = await tag(folks[0]);
     const where = async () => [!!(await read(`places/${placeId}`)), !!(await read(`newSpots/${placeId}`))];
     const settle = async (want) => until(async () => JSON.stringify(await where()) === JSON.stringify(want));
     await settle([false, true]);
     const spot = await read(`newSpots/${placeId}`);
-    assert.deepEqual(Object.keys(spot).sort(), ['category', 'city', 'cityKey', 'name', 'state', 'updatedAtMs']);
+    assert.deepEqual(Object.keys(spot).sort(), ['category', 'city', 'cityKey', 'name', 'state']); // no count, link or time
     await tag(folks[1]); await tag(folks[2]);
     await settle([true, false]);
     assert.equal((await read(`places/${placeId}`)).ownerCount, 3);
@@ -871,6 +884,30 @@ describe('sniff spots', () => {
     await settle([false, true]);
     for (const m of folks.slice(0, 2)) await admin((db) => deleteDoc(doc(db, `placeTags/${m.uid}__${placeId}`)));
     await settle([false, false]);
+  });
+
+  test('tags from builds that promised privacy never make a New spot', async () => {
+    const city = `Quietville ${letters()}`;
+    const [oldBuild, newBuild] = [await townsfolk(city), await townsfolk(city)];
+    const name = `Vet ${letters()}`;
+    const { placeId } = await places.tagPlace.run({ category: 'vet', name }, as(oldBuild.uid));
+    assert.equal((await read(`placeTags/${oldBuild.uid}__${placeId}`)).shareNew, undefined);
+    await places.tagPlace.run({ category: 'vet', name, shareNew: true }, as(newBuild.uid));
+    assert.equal((await read(`placeTags/${newBuild.uid}__${placeId}`)).shareNew, true);
+    // Give both trigger runs time to finish; the older build's tag keeps the place private.
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal(await read(`newSpots/${placeId}`), undefined);
+    await admin((db) => deleteDoc(doc(db, `placeTags/${oldBuild.uid}__${placeId}`)));
+    await until(async () => !!(await read(`newSpots/${placeId}`)));
+  });
+
+  test('one live request per category', async () => {
+    const m = await townsfolk(`Onceville ${letters()}`);
+    await places.askPlaceRec.run({ category: 'trainer' }, as(m.uid));
+    await seed(`placeAsks/${m.uid}__trainer`, { askerUid: m.uid, category: 'trainer', createdAtMs: 0 }); // cooldown over
+    await refuses(places.askPlaceRec.run({ category: 'trainer' }, as(m.uid)), 'failed-precondition',
+      'You already have a request for a trainer up. Neighbors can still answer it.');
+    assert.equal((await places.askPlaceRec.run({ category: 'park' }, as(m.uid))).asked, true);
   });
 
   test('asks don’t count toward three live posts', async () => {
