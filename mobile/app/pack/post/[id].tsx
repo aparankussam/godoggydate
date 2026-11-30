@@ -65,15 +65,15 @@ export default function CityPostScreen() {
         <PostCard
           key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={uid} showWho
           onChanged={(updated) => {
-            if (!updated) { void load(); return; }
-            latest.current += 1; // a load already running may have read from before this change
-            setData((d) => d && { ...d, post: updated });
+            if (updated) setData((d) => d && { ...d, post: updated });
+            void load(); // replaces a running load, which may predate this change or a new block
           }}
         />
         <Replies
           key={`replies-${data.post.id}`} post={data.post} blocked={data.blocked} uid={uid} canReply={profileComplete}
           onChanged={(updated) => {
-            setData((d) => d && { ...d, post: updated });
+            if (updated === null) setData(null);
+            else if (updated) setData((d) => d && { ...d, post: updated });
             void load(); // the post may have ended, or a replier may now be blocked
           }}
         />

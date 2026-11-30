@@ -20,9 +20,9 @@ export interface RepliesProps {
   blocked: ReadonlySet<string>;
   /** The member's dog profile is complete. */
   canReply: boolean;
-  /** After a send, removal or block: the post as it reads now. Reload the
-   *  blocked set too. */
-  onChanged: (post: CityPost) => void;
+  /** After a send, removal or block. With a post: as it reads now. Null: its
+   *  poster was just blocked. Nothing: unread. Reload it and the blocked set. */
+  onChanged: (post?: CityPost | null) => void;
 }
 
 export default function Replies({ post, uid, blocked, canReply, onChanged }: RepliesProps) {
@@ -32,6 +32,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   const [cards, setCards] = useState<PackDayAttendee[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [justBlocked, setJustBlocked] = useState<string[]>([]); // hidden even if the reload fails
   const sendingRef = useRef(false); // state alone lets a same-frame double tap through
 
   useEffect(() => {
@@ -43,7 +44,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     return () => { active = false; };
   }, [post, blocked, version]);
 
-  const shown = visibleAnswers(replies ?? [], blocked);
+  const shown = visibleAnswers(replies ?? [], new Set([...blocked, ...justBlocked]));
   const replierUids = [...new Set(shown.map((r) => r.uid))].join(',');
   useEffect(() => {
     if (!replierUids) return undefined;
@@ -66,7 +67,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     setBusy(false);
     setVersion((v) => v + 1);
     if (fresh !== undefined) emitPostChanged(post.id, fresh && isPostShown(fresh, Date.now()) ? fresh : null);
-    onChanged(fresh ?? post);
+    onChanged(fresh ?? undefined);
   }
 
   function send(value: string) {
@@ -110,9 +111,11 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
                     {
                       name: `${name}’s human`,
                       onBlocked: () => {
+                        setJustBlocked((ids) => [...ids, r.uid]);
                         // Blocking the poster hides the whole post.
-                        if (r.uid === post.authorUid) emitPostChanged(post.id, null);
-                        onChanged(post);
+                        const poster = r.uid === post.authorUid;
+                        if (poster) emitPostChanged(post.id, null);
+                        onChanged(poster ? null : undefined);
                       },
                     },
                   )}

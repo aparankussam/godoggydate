@@ -31,7 +31,7 @@ export interface PostCardProps {
   /** With a post: it changed, so replace it. Without: it was deleted, found gone
    *  or its author blocked, so reload (including the blocked set). */
   onChanged: (updated?: CityPost) => void;
-  /** The post screen: adds the "Who's in" list and drops the Reply button. */
+  /** The post screen: adds the "Who's in" list and drops the Reply / See replies button. */
   showWho?: boolean;
 }
 
@@ -267,9 +267,9 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               disabled={!answers || saving} onPress={() => void answer('cheer')}
             />
           )}
-          {!closed && !showWho && (
+          {!showWho && (!closed || post.replyCount > 0) && (
             <PaperButton
-              small label="Reply" icon="comment-outline"
+              small label={closed ? 'See replies' : 'Reply'} icon="comment-outline"
               onPress={() => router.push({ pathname: '/pack/post/[id]', params: { id: post.id } })}
             />
           )}
