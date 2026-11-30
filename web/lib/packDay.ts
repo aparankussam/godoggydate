@@ -28,10 +28,12 @@ function callable<Req, Res>(name: string) {
   return httpsCallable<Req, Res>(getFunctions(app, 'us-central1'), name);
 }
 
-/** Callable errors carry the server's plain-language message after "…: ". */
+/** Callable errors carry the server's plain-language message. Transport
+ *  failures carry only a bare code ("internal", "not-found", "unavailable",
+ *  "deadline-exceeded"), which reads as gibberish, so those get the fallback. */
 export function packDayErrorMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : '';
-  return message && !/^internal$/i.test(message) ? message : fallback;
+  return message && !/^[a-z]+([-_][a-z]+)*$/i.test(message) ? message : fallback;
 }
 
 export async function createPackDay(input: CreatePackDayInput): Promise<string> {

@@ -24,11 +24,12 @@ import { listPackGroups } from '../../lib/packGroup';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
-import CityFeed from '../../components/CityFeed';
+import FrontScreen from '../../components/neighbarkhood/FrontScreen';
+import Composer from '../../components/neighbarkhood/Composer';
+import LostDogButton from '../../components/LostDogButton';
 import WhereWeGoSection from '../../components/WhereWeGoSection';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
-import LostDogButton from '../../components/LostDogButton';
 
 const VIEWS: { id: 'days' | 'feed' | 'spots'; label: string; blurb: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
@@ -58,6 +59,8 @@ export default function PackDaysTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [view, setView] = useState<'days' | 'feed' | 'spots'>('days');
+  const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
+  useEffect(() => setBarking(false), [view]);
 
   // Notification taps open a view with ?view=; cleared so the same link works again.
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
@@ -162,6 +165,7 @@ export default function PackDaysTab() {
       <Gingham />
       <ScrollView
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.ink} />}
       >
         <View style={styles.headerRow}>
@@ -189,11 +193,15 @@ export default function PackDaysTab() {
           ))}
         </View>
 
-        {view === 'feed' && (
-          <>
-            <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} />
-            <CityFeed uid={user.uid} city={profile?.city?.trim()} canPost={canHost} blocked={blocked} reloadToken={reloadToken} />
-          </>
+        {/* The Bark chooser holds this button; without Bark it has to show here. */}
+        {view === 'feed' && (!canHost || !profile?.city?.trim()) && (
+          <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} />
+        )}
+
+        {view === 'feed' && (barking
+          // Closing the form remounts the front screen, which reloads its counts.
+          ? <Composer onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
+          : <FrontScreen uid={user.uid} city={profile?.city?.trim()} reloadToken={reloadToken} />
         )}
 
         {view === 'spots' && <WhereWeGoSection uid={user.uid} city={profile?.city} />}
@@ -308,6 +316,13 @@ export default function PackDaysTab() {
         )}
         </>)}
       </ScrollView>
+      {view === 'feed' && !barking && !!profile?.city?.trim() && (
+        <View style={styles.barkBar}>
+          {canHost
+            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking(true)} />
+            : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
+        </View>
+      )}
     </SafeAreaView>
   );
 }
@@ -322,6 +337,7 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
+  barkBar: { paddingHorizontal: 16, paddingVertical: 8 },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'center',

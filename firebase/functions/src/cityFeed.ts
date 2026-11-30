@@ -3,23 +3,31 @@
 // once-a-day digest push. Clients read cityPosts/ directly (firestore.rules,
 // live posts only) but never write it: posting goes through createCityPost so
 // the content filter, template rules, per-member limit and the new-account
-// check run on the server. Pure rules live in ./cityFeedRules.ts (a copy of
-// shared/cityFeed.ts). Pushes go through the global cap in ./notifyLimit.ts.
+// check run on the server. One-tap answers (cityPosts/{id}/cityResponses/{uid})
+// go through respondCityPost, which keeps the post's counts. Pure rules live
+// in ./cityFeedRules.ts (a copy of shared/cityFeed.ts). Pushes go through the global cap in ./notifyLimit.ts.
 
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import {
+  applyResponse,
   CITY_FEED_LIMITS,
+  POST_RESPONSES,
   postEligibility,
   postExpiresAtMs,
+  responseGate,
   validatePostFields,
+  type ResponseCounts,
+  type ResponseKind,
 } from './cityFeedRules';
 import type { PushKind } from './notifyLimit';
 import { claimPushSlot, pushDayKey } from './notifyLimit';
 
 const HttpsError = functions.https.HttpsError;
 const DAY_MS = 24 * 60 * 60 * 1000;
+const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(Object.values(POST_RESPONSES).flat().map((r) => r.kind));
+const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
 const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
 
 export interface CityFeedDeps {
@@ -123,7 +131,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
         await Promise.all(owners.map((owner) => sendLimitedPush(owner, {
           title: `🔎 A neighbor found a dog near ${place || city}`,
           body: 'Could it be yours? Open Neighbarkhood to see the post.',
-          data: { type: 'cityPost', postId: ref.id, link: 'https://godoggydate.com/app/pack?view=feed' },
+          data: { type: 'cityPost', postId: ref.id, link: `https://godoggydate.com/app/pack/post/${ref.id}` },
         }, 'urgent').catch(() => false)));
       } catch (err) {
         console.warn('found dog: could not notify lost-dog owners', err); // the post itself stands
@@ -139,16 +147,67 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
     const postId = typeof data?.postId === 'string' ? data.postId : '';
     const action = data?.action;
-    if (!postId || postId.length > 64 || postId.includes('/') || (action !== 'claim' && action !== 'delete')) {
+    if (!isPostId(postId) || (action !== 'claim' && action !== 'delete')) {
       throw new HttpsError('invalid-argument', 'Invalid request.');
     }
     const ref = db.doc(`cityPosts/${postId}`);
     const snap = await ref.get();
     if (!snap.exists) return { ok: true };
     if (snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
-    if (action === 'delete') await ref.delete();
-    else await ref.update({ claimed: true, expiresAtMs: Date.now() });
+    // Closing first (for delete too) stops an answer landing mid-delete and being orphaned.
+    await ref.update({ claimed: true, expiresAtMs: Date.now() })
+      .catch((err) => { if (action === 'claim') throw err; }); // already deleted: carry on
+    if (action === 'delete') await db.recursiveDelete(ref);
     return { ok: true };
+  });
+
+  /** A member's one answer to a post: a kind sets or replaces it, null removes
+   *  it (always allowed, so no gate). */
+  const respondCityPost = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const postId = typeof data?.postId === 'string' ? data.postId : '';
+    if (!isPostId(postId) || (data?.kind !== null && !RESPONSE_KINDS.has(data?.kind))) {
+      throw new HttpsError('invalid-argument', 'Invalid request.');
+    }
+    const kind = data.kind as ResponseKind | null;
+    const [dog, blocked] = kind
+      ? await Promise.all([db.doc(`dogs/${uid}`).get(), blockedSet(uid)])
+      : [undefined, new Set<string>()];
+    const postRef = db.doc(`cityPosts/${postId}`);
+    const answerRef = postRef.collection('cityResponses').doc(uid);
+    return db.runTransaction(async (tx) => {
+      const [postSnap, answerSnap] = await tx.getAll(postRef, answerRef);
+      const post = postSnap.data();
+      if (!post) throw new HttpsError('not-found', 'That post is gone.');
+      const counts = (post.responseCounts ?? {}) as ResponseCounts;
+      const previous = (answerSnap.get('kind') ?? null) as ResponseKind | null;
+      let visibility;
+      if (kind) {
+        const gate = responseGate({
+          template: post.template,
+          kind,
+          authorUid: post.authorUid,
+          uid,
+          expiresAtMs: post.expiresAtMs,
+          claimed: post.claimed === true,
+          nowMs: Date.now(),
+          profileComplete: isCompleteDog(dog?.data()),
+          blocked: blocked.has(post.authorUid),
+        });
+        if (!gate.ok) throw new HttpsError('failed-precondition', gate.message);
+        visibility = gate.visibility;
+      }
+      if (previous === kind) return { counts };
+      const next = applyResponse(counts, previous, kind);
+      if (kind) {
+        tx.set(answerRef, { uid, kind, visibility, postId, postAuthorUid: post.authorUid, createdAtMs: Date.now() });
+      } else {
+        tx.delete(answerRef);
+      }
+      tx.update(postRef, { responseCounts: next });
+      return { counts: next };
+    });
   });
 
   // Hourly: delete posts a day past expiry (queries already hide them from the
@@ -160,9 +219,9 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       .limit(400).get();
     const counters = await db.collection('pushCounters').where('day', '<', pushDayKey(now - 2 * DAY_MS)).limit(400).get();
     const batch = db.batch();
-    old.docs.forEach((d) => batch.delete(d.ref));
     counters.docs.forEach((d) => batch.delete(d.ref));
-    if (old.size + counters.size > 0) await batch.commit();
+    if (counters.size > 0) await batch.commit();
+    await Promise.all(old.docs.map((d) => db.recursiveDelete(d.ref))); // takes the answers too
   });
 
   // Daily: ONE push per user summarising what's new in their city in the last
@@ -235,5 +294,5 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     return new Set([...a.docs, ...b.docs].map((d) => d.id));
   }
 
-  return { createCityPost, updateCityPost, cleanupCityFeed, sendCityFeedDigest };
+  return { createCityPost, updateCityPost, respondCityPost, cleanupCityFeed, sendCityFeedDigest };
 }

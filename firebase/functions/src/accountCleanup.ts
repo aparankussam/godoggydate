@@ -16,6 +16,8 @@
 // (refund and dispute records), reports filed ABOUT the person, safetyEvidence
 // and moderationLog.
 
+import { applyResponse } from './cityFeedRules';
+
 /** The slice of a Storage bucket this needs. */
 export interface BucketLike {
   deleteFiles(options: { prefix: string }): Promise<unknown>;
@@ -160,11 +162,41 @@ export async function deleteUserData(
   }
 
   // Where we go: the user's place tags and ask records. Deleting a tag makes
-  // onPlaceTagWritten recount (and withdraw) the public places/ count. Also
-  // their city feed posts.
-  for (const [col, field] of [['placeTags', 'ownerId'], ['placeAsks', 'askerUid'], ['cityPosts', 'authorUid']] as const) {
+  // onPlaceTagWritten recount (and withdraw) the public places/ count.
+  for (const [col, field] of [['placeTags', 'ownerId'], ['placeAsks', 'askerUid']] as const) {
     const snap = await db.collection(col).where(field, '==', uid).get();
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
+  }
+
+  // Their city feed posts, with the answers under each.
+  const posts = await db.collection('cityPosts').where('authorUid', '==', uid).get();
+  if (!dryRun) {
+    for (const d of posts.docs) {
+      // Expired first, so no answer lands mid-delete and is orphaned.
+      await d.ref.update({ expiresAtMs: 0 }).catch(() => undefined);
+      await db.recursiveDelete(d.ref);
+    }
+  }
+
+  // Their answers on other people's posts, taken back out of each post's counts
+  // (collection group; needs the cityResponses.uid COLLECTION_GROUP index).
+  try {
+    const answers = await db.collectionGroup('cityResponses').where('uid', '==', uid).get();
+    if (!dryRun) {
+      for (const d of answers.docs) {
+        const postRef = d.ref.parent.parent!;
+        await db.runTransaction(async (tx) => {
+          const [post, answer] = await tx.getAll(postRef, d.ref);
+          if (!answer.exists) return;
+          tx.delete(d.ref);
+          if (post.exists) {
+            tx.update(postRef, { responseCounts: applyResponse(post.get('responseCounts') ?? {}, answer.get('kind'), null) });
+          }
+        });
+      }
+    }
+  } catch (error) {
+    warn('could not delete city post answers', error);
   }
 
   if (!dryRun) {

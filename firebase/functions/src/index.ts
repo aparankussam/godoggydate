@@ -2413,7 +2413,7 @@ export const cancelPackDay = packDay.cancelPackDay;
 export const onPackDayCancelled = packDay.onPackDayCancelled;
 export const sendPackDayReminders = packDay.sendPackDayReminders;
 // City feed (board posts, expiry cleanup, daily digest), see ./cityFeed.ts
-export const { createCityPost, updateCityPost, cleanupCityFeed, sendCityFeedDigest } = makeCityFeedFunctions({ db, sendLimitedPush });
+export const { createCityPost, updateCityPost, respondCityPost, cleanupCityFeed, sendCityFeedDigest } = makeCityFeedFunctions({ db, sendLimitedPush });
 
 // Recurring Pack Day groups (./packGroups.ts). Writes to packGroups/ are callable-only.
 const packGroups = makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay });

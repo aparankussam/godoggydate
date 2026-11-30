@@ -3,12 +3,20 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  mergeFeed,
   postEligibility,
   postExpiresAtMs,
   validatePostFields,
   isPostLive,
-  type FeedItem,
+  responseGate,
+  applyResponse,
+  responseLine,
+  POST_RESPONSES,
+  toCityPost,
+  visiblePosts,
+  visibleAnswers,
+  tileDetail,
+  timeLeft,
+  fillPage,
 } from './cityFeed.ts';
 
 const H = 60 * 60 * 1000;
@@ -37,28 +45,132 @@ test('post fields: template, text and required place', () => {
   assert.deepEqual(ok.ok && ok.value, { template: 'walk_buddy', text: 'Sat 9am', place: 'Dog park' });
 });
 
-const post = (id: string, sortMs: number, authorUid = 'a'): FeedItem =>
-  ({ kind: 'post', id, authorUid, sortMs, template: 'ask', text: id, place: '', claimed: false });
-const day = (id: string, sortMs: number): FeedItem => ({ kind: 'packday', id, authorUid: 'h', sortMs });
-const lost = (id: string, sortMs: number): FeedItem => ({ kind: 'lost', id, authorUid: 'l', sortMs, data: {} });
-
-test('feed: lost first, a Pack Day leads, then posts with Pack Days woven in', () => {
-  const out = mergeFeed(
-    [post('p1', 5), post('p2', 4), post('p3', 3), day('d2', 20), day('d1', 10), lost('l1', 1)],
-    new Set(),
-  );
-  assert.deepEqual(out.map((i) => i.id), ['l1', 'd1', 'p1', 'p2', 'd2', 'p3']);
-});
-
-test('feed: blocked authors are hidden, and a posts-only feed still renders', () => {
-  const out = mergeFeed([post('p1', 2, 'bad'), post('p2', 1)], new Set(['bad']));
-  assert.deepEqual(out.map((i) => i.id), ['p2']);
-});
-
 test('functions mirror matches shared/cityFeed.ts', () => {
   const body = (p: string) => {
     const s = readFileSync(new URL(p, import.meta.url), 'utf8');
     return s.slice(s.search(/^export type PostTemplate/m));
   };
   assert.equal(body('../firebase/functions/src/cityFeedRules.ts'), body('./cityFeed.ts'));
+});
+
+const base = { template: 'walk_buddy' as const, kind: 'in' as const, authorUid: 'a', uid: 'b',
+  expiresAtMs: 10, claimed: false, nowMs: 5, profileComplete: true, blocked: false };
+
+test('answer gate', () => {
+  assert.deepEqual(responseGate(base), { ok: true, visibility: 'everyone' });
+  for (const bad of [{ uid: 'a' }, { expiresAtMs: 5 }, { claimed: true }, { profileComplete: false },
+    { blocked: true }, { kind: 'want' as const }, { template: 'recommend' as const }]) {
+    assert.equal(responseGate({ ...base, ...bad }).ok, false, JSON.stringify(bad));
+  }
+});
+
+test('who sees each answer (privacy contract)', () => {
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(POST_RESPONSES).map(([t, list]) => [t, list.map((r) => [r.kind, r.visibility])])),
+    {
+      walk_buddy: [['in', 'everyone']],
+      free_lend: [['want', 'author']],
+      sitter_swap: [['help', 'author']],
+      ask: [['same', 'none']],
+      heads_up: [['seen', 'none'], ['all_clear', 'none']],
+      found_dog: [['mine', 'author'], ['seen', 'author']],
+      recommend: [],
+    },
+  );
+});
+
+test('counts follow one answer per member', () => {
+  assert.deepEqual(applyResponse({}, null, 'seen'), { seen: 1 });
+  assert.deepEqual(applyResponse({ seen: 1 }, 'seen', 'all_clear'), { seen: 0, all_clear: 1 });
+  assert.deepEqual(applyResponse({ seen: 1 }, 'seen', 'seen'), { seen: 1 });
+  assert.deepEqual(applyResponse({}, 'in', null), { in: 0 });
+});
+
+test('answer line', () => {
+  assert.equal(responseLine('in', 0, []), null);
+  assert.equal(responseLine('in', 3, []), '3 dogs are in');
+  assert.equal(responseLine('in', 1, ['Mochi']), 'Mochi is in');
+  assert.equal(responseLine('in', 3, ['Mochi', 'Ziggy', 'Juno']), 'Mochi, Ziggy and Juno are in');
+  assert.equal(responseLine('in', 5, ['Mochi', 'Ziggy']), 'Mochi, Ziggy and 3 others are in');
+  assert.equal(responseLine('want', 1, []), '1 dog would like it');
+  assert.equal(responseLine('want', 3, []), '3 dogs would like it');
+  assert.equal(responseLine('help', 2, []), '2 neighbors can help');
+  assert.equal(responseLine('same', 2, []), '2 have the same question');
+  assert.equal(responseLine('seen', 4, []), 'Seen by 4 neighbors');
+  assert.equal(responseLine('all_clear', 2, []), '2 say all clear');
+  assert.equal(responseLine('mine', 1, []), '1 says it might be theirs');
+  assert.equal(responseLine('in', 1, []), '1 dog is in');
+  assert.equal(responseLine('in', 2, ['Mochi']), 'Mochi and 1 other are in');
+  assert.equal(responseLine('help', 1, []), '1 neighbor can help');
+  assert.equal(responseLine('same', 1, []), '1 has the same question');
+  assert.equal(responseLine('seen', 1, []), 'Seen by 1 neighbor');
+  assert.equal(responseLine('all_clear', 1, []), '1 says all clear');
+  assert.equal(responseLine('mine', 2, []), '2 say it might be theirs');
+});
+
+const mk = (id: string, authorUid: string, expiresAtMs: number) =>
+  toCityPost(id, { authorUid, template: 'ask', text: id, expiresAtMs });
+
+test('old posts and missing fields still read', () => {
+  const p = toCityPost('p', { authorUid: 'a', template: 'ask', text: 'Vet?', expiresAtMs: 9 });
+  assert.deepEqual(p.responseCounts, {});
+  assert.equal(p.authorDogName, 'A dog');
+  assert.equal(p.claimed, false);
+  assert.equal(p.createdAtMs, 0);
+  assert.equal('category' in p, false);
+});
+
+test('expired and blocked posts are hidden', () => {
+  assert.deepEqual(visiblePosts([mk('ok', 'a', 10), mk('old', 'a', 1), mk('bad', 'x', 10)], new Set(['x']), 5).map((p) => p.id), ['ok']);
+});
+
+test('blocked members are left out of who is in', () => {
+  assert.deepEqual(visibleAnswers([{ uid: 'a' }, { uid: 'x' }], new Set(['x'])), [{ uid: 'a' }]);
+});
+
+test('tile detail', () => {
+  assert.equal(tileDetail('ask', 0, 0), 'Ask the first one');
+  assert.equal(tileDetail('free_lend', 42, 5), '5 new');
+  assert.equal(tileDetail('free_lend', 42, 0), 'Nothing new');
+  assert.deepEqual(
+    (['walk_buddy', 'free_lend', 'recommend', 'sitter_swap', 'ask', 'heads_up', 'found_dog'] as const).map((t) => tileDetail(t, 0, 0)),
+    ['Plan the first walk', 'Give the first thing', 'Ask the first one', 'Start a swap', 'Ask the first one', 'All quiet', 'None right now'],
+  );
+});
+
+test('tile detail shows the newest heads up and found dog', () => {
+  const newest = toCityPost('n', { template: 'heads_up', text: 'Coyote seen by the north trail gate', place: 'Elm Park' });
+  assert.equal(tileDetail('heads_up', 2, 1, newest), 'Coyote seen by the north tra…');
+  assert.equal(tileDetail('heads_up', 1, 0, { ...newest, text: 'Loose dog' }), 'Loose dog');
+  assert.equal(tileDetail('found_dog', 1, 0, newest), 'Near Elm Park');
+  assert.equal(tileDetail('heads_up', 2, 1), '1 new'); // newest hidden (blocked author)
+  assert.equal(tileDetail('heads_up', 0, 0, newest), 'All quiet');
+});
+
+test('time left', () => {
+  assert.equal(timeLeft(7 * DAY - 1, 0), '6 days left');
+  assert.equal(timeLeft(DAY, 0), '1 day left');
+  assert.equal(timeLeft(DAY - 1, 0), '23h left');
+  assert.equal(timeLeft(5 * H, 0), '5h left');
+  assert.equal(timeLeft(H - 1, 0), 'ends soon');
+  assert.equal(timeLeft(0, H), 'ends soon');
+});
+
+test('a page keeps fetching past batches that filter to nothing', async () => {
+  const batches = [
+    { posts: [mk('old', 'a', 1)], cursor: 1 },
+    { posts: [mk('bad', 'x', 10)], cursor: 2 },
+    { posts: [mk('ok', 'a', 10)], cursor: 3 },
+  ];
+  const asked: Array<number | null> = [];
+  const fetch = async (cursor: number | null) => { asked.push(cursor); return batches[cursor ?? 0]; };
+  const page = await fillPage(fetch, new Set(['x']), 5);
+  assert.deepEqual([page.posts.map((p) => p.id), page.cursor, asked], [['ok'], 3, [null, 1, 2]]);
+});
+
+test('a page stops at the end of the list, and resumes from a cursor', async () => {
+  const asked: Array<number | null> = [];
+  const fetch = async (cursor: number | null) => { asked.push(cursor); return { posts: [mk('old', 'a', 1)], cursor: null }; };
+  assert.deepEqual(await fillPage(fetch, new Set(), 5, 7), { posts: [], cursor: null });
+  assert.deepEqual(asked, [7]);
 });

@@ -6,6 +6,7 @@
 //
 // The emulator is found through FIRESTORE_EMULATOR_HOST (default 127.0.0.1:8080).
 
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -941,6 +942,57 @@ describe('cityPosts', () => {
     await assertSucceeds(setDoc(doc(google('a'), 'reports/rp1'), {
       reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'cityfeed', postId: 'p1',
     }));
+  });
+
+  const answer = (uid, visibility) => ({ uid, kind: 'k', visibility, postId: 'p1', postAuthorUid: 'a', createdAtMs: Date.now() });
+  const mine = (db, uid) => doc(db, `cityPosts/p1/cityResponses/${uid}`);
+  const answers = (db) => collection(db, 'cityPosts/p1/cityResponses');
+  const seedAnswers = () => seed(async (db) => {
+    await setDoc(doc(db, 'cityPosts/p1'), live());
+    await setDoc(mine(db, 'c'), answer('c', 'everyone'));
+    await setDoc(mine(db, 'd'), answer('d', 'author'));
+    await setDoc(mine(db, 'e'), answer('e', 'none'));
+  });
+  const forAuthor = (db, uid) => query(answers(db), where('postAuthorUid', '==', uid), where('visibility', '==', 'author'));
+  const ids = async (q) => (await assertSucceeds(getDocs(q))).docs.map((d) => d.id);
+
+  it('answers: public ones are open to members; private ones are not', async () => {
+    await seedAnswers();
+    assert.deepEqual(await ids(query(answers(google('b')), where('visibility', '==', 'everyone'))), ['c']);
+    await assertSucceeds(getDoc(mine(google('b'), 'c')));
+    await assertFails(getDoc(mine(google('b'), 'd')));
+    await assertFails(getDoc(mine(google('b'), 'e')));
+    await assertFails(getDocs(answers(google('b'))));
+  });
+
+  it('answers: a member always gets their own, even before answering', async () => {
+    await seedAnswers();
+    await assertSucceeds(getDoc(mine(google('d'), 'd')));
+    await assertSucceeds(getDoc(mine(google('e'), 'e')));
+    const none = await assertSucceeds(getDoc(mine(google('b'), 'b')));
+    assert.equal(none.exists(), false);
+    await assertFails(getDoc(mine(google('b'), 'nobody')));
+  });
+
+  it("answers: the post author lists the 'author' ones and nobody else can", async () => {
+    await seedAnswers();
+    assert.deepEqual(await ids(forAuthor(google('a'), 'a')), ['d']);
+    await assertSucceeds(getDoc(mine(google('a'), 'd')));
+    await assertFails(getDoc(mine(google('a'), 'e')));
+    await assertFails(getDocs(forAuthor(google('b'), 'a')));
+    await assertFails(getDocs(query(answers(google('b')), where('visibility', '==', 'author'))));
+  });
+
+  it('answers: signed-out cannot read and no client writes', async () => {
+    await seedAnswers();
+    await assertFails(getDoc(mine(signedOut(), 'c')));
+    await assertFails(getDocs(query(answers(signedOut()), where('visibility', '==', 'everyone'))));
+    for (const uid of ['a', 'b', 'c']) {
+      await assertFails(setDoc(mine(google(uid), uid === 'c' ? 'f' : uid), answer(uid, 'everyone')));
+      await assertFails(updateDoc(mine(google(uid), 'c'), { visibility: 'none' }));
+      await assertFails(deleteDoc(mine(google(uid), 'c')));
+    }
+    await assertFails(setDoc(mine(google('c'), 'c'), answer('c', 'everyone')));
   });
 });
 

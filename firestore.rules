@@ -708,6 +708,19 @@ service cloud.firestore {
     match /cityPosts/{postId} {
       allow read:  if isSignedIn();
       allow write: if false;
+
+      // One-tap answers, doc id = the member's uid; written by respondCityPost.
+      // The doc-id check lets a member get their own answer before it exists.
+      // Lists must filter visibility == 'everyone', or (post author)
+      // postAuthorUid == me and visibility == 'author'.
+      match /cityResponses/{uid} {
+        allow read:  if isSignedIn()
+                     && (request.auth.uid == uid
+                         || resource.data.visibility == 'everyone'
+                         || (resource.data.visibility == 'author'
+                             && resource.data.postAuthorUid == request.auth.uid));
+        allow write: if false;
+      }
     }
 
     // ── Where we go (see firebase/functions/src/places.ts) ───────────────────
