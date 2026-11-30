@@ -1589,12 +1589,14 @@ export const onReportCreated = functions
       matchId?: string;
       eventId?: string;
       messageId?: string;
+      postId?: string;
       reason?: string;
       source?: string;
     };
-    // Both ids are client-written and go into document paths.
+    // These ids are client-written and go into document paths.
     const matchId = isSafeDocId(report.matchId) ? report.matchId : null;
     const eventId = isSafeDocId(report.eventId) ? report.eventId : null;
+    const postId = isSafeDocId(report.postId) ? report.postId : null;
 
     // Decide the alert first. The same reporter reporting the same person
     // again within the hour is a duplicate and gets no alert of its own. The
@@ -1667,6 +1669,20 @@ export const onReportCreated = functions
       }
     }
 
+    if (postId) {
+      try {
+        const postSnap = await db.doc(`cityPosts/${postId}`).get();
+        evidence.cityPost = postSnap.exists ? { id: postSnap.id, ...postSnap.data() } : null;
+        // A single reply under the post being reported.
+        if (isSafeDocId(report.messageId)) {
+          const replySnap = await db.doc(`cityPosts/${postId}/cityReplies/${report.messageId}`).get();
+          evidence.cityReply = replySnap.exists ? { id: replySnap.id, ...replySnap.data() } : null;
+        }
+      } catch (error) {
+        console.error('onReportCreated: city post snapshot failed', { reportId, postId, error });
+      }
+    }
+
     let evidenceSaved = false;
     if (Object.keys(evidence).length > 0) {
       try {
@@ -1683,7 +1699,8 @@ export const onReportCreated = functions
 
     const where = eventId
       ? `Pack Day ${eventId}${eventFound ? (eventCancelled ? ' (already cancelled)' : '') : ' (event not found)'}`
-      : `match ${matchId ?? 'none'}`;
+      : postId ? `city post ${postId}`
+        : `match ${matchId ?? 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless
     // --confirm is added. See PRODUCTION-LAUNCH-CHECKS.md.

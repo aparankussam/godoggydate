@@ -17,6 +17,7 @@
 // and moderationLog.
 
 import { applyResponse } from './cityFeedRules';
+import { deleteCityReply } from './cityReplies';
 
 /** The slice of a Storage bucket this needs. */
 export interface BucketLike {
@@ -168,7 +169,7 @@ export async function deleteUserData(
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
   }
 
-  // Their city feed posts, with the answers under each.
+  // Their city feed posts, with the answers and replies under each.
   const posts = await db.collection('cityPosts').where('authorUid', '==', uid).get();
   if (!dryRun) {
     for (const d of posts.docs) {
@@ -197,6 +198,17 @@ export async function deleteUserData(
     }
   } catch (error) {
     warn('could not delete city post answers', error);
+  }
+
+  // Their replies on other people's posts, with each post's count and preview
+  // fallen back (collection group; needs the cityReplies.uid COLLECTION_GROUP index).
+  try {
+    const replies = await db.collectionGroup('cityReplies').where('uid', '==', uid).get();
+    if (!dryRun) {
+      for (const d of replies.docs) await deleteCityReply(db, d.ref.parent.parent!.id, d.id);
+    }
+  } catch (error) {
+    warn('could not delete city post replies', error);
   }
 
   if (!dryRun) {

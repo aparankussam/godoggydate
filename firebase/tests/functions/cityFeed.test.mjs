@@ -4,6 +4,7 @@
 import { describe, test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
@@ -16,12 +17,27 @@ const HOUR = 60 * 60 * 1000;
 const apps = [];
 let env;
 
+// The built functions run in this process too, so scheduled jobs can be fired and
+// pushes captured. Pinned to the emulator before firebase-admin loads.
+process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+const fromFunctions = createRequire(new URL('../../functions/package.json', import.meta.url));
+const adminSdk = fromFunctions('firebase-admin');
+const serverApp = adminSdk.initializeApp({ projectId }, 'server');
+const serverDb = serverApp.firestore();
+const pushes = [];
+const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
+  db: serverDb,
+  sendLimitedPush: async (uid, payload, kind) => { pushes.push({ uid, ...payload, kind }); return true; },
+});
+const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
+
 before(async () => {
   env = await initializeTestEnvironment({ projectId, firestore: { host, port: Number(port) } });
 });
 after(async () => {
   await Promise.all(apps.map((app) => deleteApp(app)));
   await env?.cleanup();
+  await serverApp.delete();
 });
 
 /** Runs `fn` against Firestore with rules off and returns its result. */
@@ -56,6 +72,7 @@ async function member() {
     reply: call('replyCityPost'),
     remove: call('removeCityReply'),
     respond: call('respondCityPost'),
+    update: call('updateCityPost'),
   };
 }
 
@@ -201,5 +218,135 @@ describe('city feed replies and answers', () => {
     await owner.respond({ postId, kind: 'mine' });
     assert.equal((await read(`cityPosts/${postId}`)).pushedAtMs, undefined);
     assert.equal((await read(`pushCounters/mine_${postId}_${owner.uid}_${day()}`)).count, 1);
+  });
+});
+
+describe('city feed endings and cleanup', () => {
+  test('endings set the outcome and hide the post from older builds', async () => {
+    const [author, other] = [await member(), await member()];
+    const ask = await livePost(author.uid, { template: 'ask' });
+    await fails(other.update({ postId: ask, action: 'answered' }), 'permission-denied', 'Only the author can change this post.');
+    const before = Date.now();
+    assert.deepEqual(await author.update({ postId: ask, action: 'answered' }), { ok: true });
+    const post = await read(`cityPosts/${ask}`);
+    assert.equal(post.outcome, 'answered');
+    assert.ok(post.closedAtMs >= before);
+    assert.equal(post.claimed, true);
+    assert.ok(post.expiresAtMs <= Date.now());
+    assert.equal(post.activityAtMs, post.closedAtMs);
+    assert.deepEqual(await author.update({ postId: ask, action: 'close' }), { ok: true });
+    assert.deepEqual(await read(`cityPosts/${ask}`), post);
+
+    const headsUp = await livePost(author.uid, { template: 'heads_up' });
+    await author.update({ postId: headsUp, action: 'all_clear' });
+    assert.equal((await read(`cityPosts/${headsUp}`)).outcome, 'all_clear');
+    const walk = await livePost(author.uid);
+    await fails(author.update({ postId: walk, action: 'answered' }), 'invalid-argument', 'That doesn’t fit this post.');
+    await author.update({ postId: walk, action: 'cancel' });
+    assert.equal((await read(`cityPosts/${walk}`)).outcome, 'cancelled');
+    const expired = await livePost(author.uid, { expiresAtMs: Date.now() - 1 });
+    await fails(author.update({ postId: expired, action: 'close' }), 'failed-precondition', 'This post has already ended.');
+    await fails(author.update({ postId: walk, action: 'gift' }), 'invalid-argument', 'Invalid request.');
+  });
+
+  test('claim from older builds closes the post', async () => {
+    const author = await member();
+    const postId = await livePost(author.uid, { template: 'free_lend' });
+    await author.update({ postId, action: 'claim' });
+    assert.equal((await read(`cityPosts/${postId}`)).outcome, 'closed');
+  });
+
+  test('a closed post takes a cheer and no new answers', async () => {
+    const [author, fan] = [await member(), await member()];
+    const postId = await livePost(author.uid, { template: 'ask' });
+    await author.update({ postId, action: 'close' });
+    assert.equal((await fan.respond({ postId, kind: 'cheer' })).counts.cheer, 1);
+    assert.equal((await read(`cityPosts/${postId}`)).responseCounts.cheer, 1);
+    await fails(fan.respond({ postId, kind: 'same' }), 'failed-precondition', 'This post has ended.');
+    await fails(fan.reply({ postId, text: 'Hello' }), 'failed-precondition', 'This post has ended.');
+  });
+
+  test('delete removes replies too', async () => {
+    const [author, replier] = [await member(), await member()];
+    const postId = await livePost(author.uid);
+    await replier.reply({ postId, text: 'See you' });
+    await replier.respond({ postId, kind: 'in' });
+    await author.update({ postId, action: 'delete' });
+    assert.equal(await read(`cityPosts/${postId}`), undefined);
+    assert.deepEqual(await list(`cityPosts/${postId}/cityReplies`), []);
+    assert.deepEqual(await list(`cityPosts/${postId}/cityResponses`), []);
+  });
+
+  test('cancelling a walk tells everyone who is in, once, except blocked members', async () => {
+    const [author, going, blocked] = [randomUUID(), randomUUID(), randomUUID()];
+    const postId = await livePost(author);
+    for (const uid of [going, blocked]) await seed(`cityPosts/${postId}/cityResponses/${uid}`, { uid, kind: 'in' });
+    await seed(`blocks/${author}/blockedBy/${blocked}`, {});
+    pushes.length = 0;
+    for (let i = 0; i < 2; i += 1) await server.updateCityPost.run({ postId, action: 'cancel' }, { auth: { uid: author } });
+    assert.deepEqual(pushes, [{
+      uid: going, kind: 'reminder', title: 'Walk cancelled', body: 'Otis’s walk at The park is off.',
+      data: { type: 'cityPost', postId, link: `https://godoggydate.com/app/pack/post/${postId}` },
+    }]);
+  });
+
+  test('hourly cleanup: old quotas, ends-tomorrow push once, activity backfill', async () => {
+    const author = randomUUID();
+    const soon = Date.now() + 23 * HOUR;
+    const ending = await livePost(author, { template: 'free_lend', expiresAtMs: soon });
+    const wrongKind = await livePost(author, { expiresAtMs: soon });
+    const closed = await livePost(author, { template: 'sitter_swap', expiresAtMs: soon, closedAtMs: Date.now() });
+    const later = await livePost(author, { template: 'free_lend', expiresAtMs: Date.now() + 30 * HOUR });
+    const unfilled = randomUUID();
+    await seed(`cityPosts/${unfilled}`, { authorUid: author, template: 'ask', createdAtMs: 5, expiresAtMs: Date.now() + HOUR });
+    const oldDay = new Date(Date.now() - 3 * 24 * HOUR).toISOString().slice(0, 10);
+    await seed(`cityQuotas/${author}_${oldDay}`, { uid: author, day: oldDay, replies: 1 });
+    await seed(`cityQuotas/${author}_${day()}`, { uid: author, day: day(), replies: 1 });
+    pushes.length = 0;
+    await server.cleanupCityFeed.run({}, {});
+    await server.cleanupCityFeed.run({}, {});
+    assert.deepEqual(pushes.filter((p) => p.uid === author), [{
+      uid: author, kind: 'social', title: 'Your post ends tomorrow',
+      body: 'Is your Up for Grabs post sorted? Close it, or let it run.',
+      data: { type: 'cityPost', postId: ending, link: `https://godoggydate.com/app/pack/post/${ending}` },
+    }]);
+    assert.ok((await read(`cityPosts/${ending}`)).endingPushedAtMs > 0);
+    for (const id of [wrongKind, closed, later]) assert.equal((await read(`cityPosts/${id}`)).endingPushedAtMs, undefined);
+    assert.equal((await read(`cityPosts/${unfilled}`)).activityAtMs, 5);
+    assert.equal(await read(`cityQuotas/${author}_${oldDay}`), undefined);
+    assert.ok(await read(`cityQuotas/${author}_${day()}`));
+  });
+
+  test('account deletion takes the member’s replies off other posts', async () => {
+    const [author, leaver] = [await member(), await member()];
+    const postId = await livePost(author.uid);
+    const kept = (await author.reply({ postId, text: 'North gate' })).replyId;
+    await leaver.reply({ postId, text: 'On my way' });
+    const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, leaver.uid, { dryRun: true });
+    assert.equal((await list(`cityPosts/${postId}/cityReplies`)).length, 2);
+    await deleteUserData(deps, leaver.uid);
+    assert.deepEqual((await list(`cityPosts/${postId}/cityReplies`)).map((r) => r.id), [kept]);
+    const post = await read(`cityPosts/${postId}`);
+    assert.equal(post.replyCount, 1);
+    assert.equal(post.lastReply.id, kept);
+  });
+
+  test('a report on a reply keeps the post and the reply as evidence', async () => {
+    const [author, replier] = [await member(), await member()];
+    const postId = await livePost(author.uid);
+    const { replyId } = await replier.reply({ postId, text: 'Rude words' });
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, {
+      reporterId: author.uid, targetUserId: replier.uid, reason: 'spam', source: 'cityfeed', postId, messageId: replyId,
+    });
+    let evidence;
+    for (let i = 0; i < 100 && !evidence; i += 1) {
+      await new Promise((r) => setTimeout(r, 200));
+      evidence = await read(`safetyEvidence/${reportId}`);
+    }
+    assert.equal(evidence?.cityPost?.text, 'Walk at 6?');
+    assert.equal(evidence.cityReply.text, 'Rude words');
+    assert.equal(evidence.cityReply.id, replyId);
   });
 });

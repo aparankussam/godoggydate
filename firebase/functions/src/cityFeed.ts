@@ -16,7 +16,9 @@ import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import {
   applyResponse,
   CITY_FEED_LIMITS,
+  closeOutcome,
   POST_RESPONSES,
+  POST_TEMPLATES,
   postEligibility,
   postExpiresAtMs,
   replyGate,
@@ -25,18 +27,22 @@ import {
   toCityReply,
   validatePostFields,
   validateReply,
+  type CloseAction,
   type PostTemplate,
   type ResponseCounts,
   type ResponseKind,
 } from './cityFeedRules';
+import { deleteCityReply } from './cityReplies';
 import type { PushKind } from './notifyLimit';
 import { claimPushSlot, pushDayKey } from './notifyLimit';
 
 const HttpsError = functions.https.HttpsError;
-const DAY_MS = 24 * 60 * 60 * 1000;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 // 'cheer' is for closed posts, so POST_RESPONSES doesn't list it.
 const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(['cheer', ...Object.values(POST_RESPONSES).flat().map((r) => r.kind)]);
 const MAX_FOLLOWERS_PUSHED = 50;
+const UPDATE_ACTIONS: ReadonlySet<unknown> = new Set(['close', 'answered', 'all_clear', 'cancel', 'claim', 'delete']);
 const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
 const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
 const CONTACT_MESSAGE = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
@@ -74,31 +80,6 @@ function assertCleanText(value: string): void {
 
 /** True when the post's last push of this sort is old enough to send another. */
 const pushDue = (lastMs: unknown, nowMs: number) => nowMs - Number(lastMs ?? 0) >= CITY_FEED_LIMITS.postPushGapMs;
-
-/** Removes one reply and falls the post's count, preview and activity time back
- *  to what's left. False when the reply was already gone. */
-export async function deleteCityReply(db: FirebaseFirestore.Firestore, postId: string, replyId: string): Promise<boolean> {
-  const postRef = db.doc(`cityPosts/${postId}`);
-  const replies = postRef.collection('cityReplies');
-  return db.runTransaction(async (tx) => {
-    const [post, reply] = await tx.getAll(postRef, replies.doc(replyId));
-    const newest = await tx.get(replies.orderBy('createdAtMs', 'desc').limit(2));
-    if (!reply.exists) return false;
-    tx.delete(reply.ref);
-    if (post.exists) {
-      const left = newest.docs.find((d) => d.id !== replyId);
-      const wasLatest = Number(reply.get('createdAtMs')) >= Number(post.get('activityAtMs') ?? 0);
-      tx.update(postRef, {
-        replyCount: Math.max(0, Number(post.get('replyCount') ?? 0) - 1),
-        lastReply: left ? toCityReply(left.id, left.data()) : FieldValue.delete(),
-        ...(wasLatest ? {
-          activityAtMs: Math.max(Number(left?.get('createdAtMs') ?? 0), Number(post.get('closedAtMs') ?? 0), Number(post.get('createdAtMs') ?? 0)),
-        } : {}),
-      });
-    }
-    return true;
-  });
-}
 
 export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
   /** True if this member checked in at any Pack Day. Check-ins live at
@@ -184,24 +165,42 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     return { postId: ref.id };
   });
 
-  /** The author closes their own post: 'claim' (Free/Lend is gone) ends it now
-   *  by expiring it; 'delete' removes it. */
+  /** The author ends their own post. 'delete' removes it; every other action
+   *  closes it with an outcome and expires it, so older builds hide it. 'claim'
+   *  is what those builds send. */
   const updateCityPost = functions.https.onCall(async (data, context) => {
     const uid = context.auth?.uid;
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
     const postId = typeof data?.postId === 'string' ? data.postId : '';
-    const action = data?.action;
-    if (!isPostId(postId) || (action !== 'claim' && action !== 'delete')) {
+    if (!isPostId(postId) || !UPDATE_ACTIONS.has(data?.action)) {
       throw new HttpsError('invalid-argument', 'Invalid request.');
     }
+    const action = data.action as CloseAction | 'delete';
     const ref = db.doc(`cityPosts/${postId}`);
     const snap = await ref.get();
     if (!snap.exists) return { ok: true };
     if (snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
-    // Closing first (for delete too) stops an answer landing mid-delete and being orphaned.
-    await ref.update({ claimed: true, expiresAtMs: Date.now() })
-      .catch((err) => { if (action === 'claim') throw err; }); // already deleted: carry on
-    if (action === 'delete') await db.recursiveDelete(ref);
+    if (action === 'delete') {
+      // Closing first stops an answer or reply landing mid-delete and being orphaned.
+      await ref.update({ claimed: true, expiresAtMs: Date.now() })
+        .catch(() => undefined); // already deleted: carry on
+      await db.recursiveDelete(ref);
+      return { ok: true };
+    }
+    const outcome = closeOutcome(snap.data()?.template, action);
+    if (!outcome) throw new HttpsError('invalid-argument', 'That doesn’t fit this post.');
+    const closed = await db.runTransaction(async (tx) => {
+      const post = (await tx.get(ref)).data();
+      if (!post || post.closedAtMs) return null; // the first ending stands
+      const now = Date.now();
+      if (post.expiresAtMs <= now) throw new HttpsError('failed-precondition', 'This post has already ended.');
+      tx.update(ref, { claimed: true, closedAtMs: now, outcome, expiresAtMs: now, activityAtMs: now });
+      return post;
+    });
+    if (closed && outcome === 'cancelled') {
+      await tellWalkCancelled(postId, closed)
+        .catch((error) => console.warn('cityFeed: cancel push failed', { postId, error })); // the walk is cancelled
+    }
     return { ok: true };
   });
 
@@ -360,17 +359,41 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
   });
 
   // Hourly: delete posts a day past expiry (queries already hide them from the
-  // moment they expire), and push counters older than two days.
+  // moment they expire) and push counters and reply quotas older than two days,
+  // and remind authors of Up for Grabs and Sitter Swap posts ending in a day.
   const cleanupCityFeed = functions.pubsub.schedule('every 60 minutes').onRun(async () => {
     const now = Date.now();
     const old = await db.collection('cityPosts')
       .where('expiresAtMs', '<', now - CITY_FEED_LIMITS.cleanupGraceHours * 60 * 60 * 1000)
       .limit(400).get();
-    const counters = await db.collection('pushCounters').where('day', '<', pushDayKey(now - 2 * DAY_MS)).limit(400).get();
-    const batch = db.batch();
-    counters.docs.forEach((d) => batch.delete(d.ref));
-    if (counters.size > 0) await batch.commit();
-    await Promise.all(old.docs.map((d) => db.recursiveDelete(d.ref))); // takes the answers too
+    for (const name of ['pushCounters', 'cityQuotas']) {
+      const stale = await db.collection(name).where('day', '<', pushDayKey(now - 2 * DAY_MS)).limit(400).get();
+      const batch = db.batch();
+      stale.docs.forEach((d) => batch.delete(d.ref));
+      if (stale.size > 0) await batch.commit();
+    }
+    await Promise.all(old.docs.map((d) => db.recursiveDelete(d.ref))); // takes the answers and replies too
+
+    const ending = await db.collection('cityPosts')
+      .where('expiresAtMs', '>', now + 22 * HOUR_MS).where('expiresAtMs', '<=', now + 24 * HOUR_MS).get();
+    for (const d of ending.docs) {
+      const post = d.data();
+      if ((post.template !== 'free_lend' && post.template !== 'sitter_swap') || post.closedAtMs || post.endingPushedAtMs) continue;
+      try {
+        await d.ref.update({ endingPushedAtMs: now });
+        const label = POST_TEMPLATES[post.template as PostTemplate].label;
+        await pushPost(post.authorUid, d.id, 'Your post ends tomorrow',
+          `Is your ${label} post sorted? Close it, or let it run.`, 'social');
+      } catch (error) {
+        console.warn('cityFeed: ending push failed', { postId: d.id, error });
+      }
+    }
+
+    // shortcut: fills posts made before stage 3; delete 14 days after release.
+    const live = await db.collection('cityPosts').where('expiresAtMs', '>', now).get();
+    await Promise.all(live.docs.filter((d) => d.get('activityAtMs') === undefined).map((d) =>
+      d.ref.update({ activityAtMs: d.get('createdAtMs') })
+        .catch((error) => console.warn('cityFeed: activity backfill failed', { postId: d.id, error }))));
   });
 
   // Daily: ONE push per user summarising what's new in their city in the last
@@ -447,6 +470,18 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     return [...new Set([...replies.docs, ...answers.docs].map((d) => d.get('uid') as string))]
       .filter((f) => f !== uid && f !== post.get('authorUid') && !blocked.has(f))
       .slice(0, MAX_FOLLOWERS_PUSHED);
+  }
+
+  /** Tells everyone who said they're in, except anyone blocked either way with the poster. */
+  async function tellWalkCancelled(postId: string, post: FirebaseFirestore.DocumentData) {
+    const [going, blocked] = await Promise.all([
+      db.collection(`cityPosts/${postId}/cityResponses`).where('kind', '==', 'in').get(),
+      blockedSet(post.authorUid),
+    ]);
+    const body = `${post.authorDogName}’s walk${post.place ? ` at ${post.place}` : ''} is off.`;
+    await Promise.all(going.docs.map((d) => d.id).filter((uid) => !blocked.has(uid)).map((uid) =>
+      pushPost(uid, postId, 'Walk cancelled', body, 'reminder')
+        .catch((error) => console.warn('cityFeed: cancel push failed', { postId, uid, error }))));
   }
 
   function quotaFor(uid: string, nowMs: number) {
