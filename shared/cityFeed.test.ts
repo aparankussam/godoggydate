@@ -32,6 +32,7 @@ import {
   sortForList,
   subtractBlocked,
   pickEnding,
+  pickLabel,
   postOutcomeLine,
   pickWaiting,
   mineDetail,
@@ -81,7 +82,7 @@ test('functions mirror matches shared/cityFeed.ts', () => {
 });
 
 const base = { template: 'walk_buddy' as const, kind: 'in' as const, authorUid: 'a', uid: 'b',
-  expiresAtMs: 10, claimed: false, closedAtMs: 0, nowMs: 5, profileComplete: true, blocked: false };
+  expiresAtMs: 10, claimed: false, pickedAtMs: 0, closedAtMs: 0, nowMs: 5, profileComplete: true, blocked: false };
 
 test('answer gate', () => {
   assert.deepEqual(responseGate(base), { ok: true, visibility: 'everyone' });
@@ -396,4 +397,20 @@ test('contact details, however they are spaced', () => {
     'www.example.com', 'me@example.com', 'https://x.y']) assert.equal(hasContactDetails(t), true, t);
   for (const t of ['meet 6:00-7:30', 'June 5 at 10', 'Sat 9am, $25 or best offer', '3 dogs, 2 leashes', 'Back 12/25',
     'Crate 24 x 18 in, 2 years old', 'Between 9:30 and 11:45 (ish)']) assert.equal(hasContactDetails(t), false, t);
+});
+
+test('a standing pick stops new answers, except on Found a Pup', () => {
+  const g = { authorUid: 'a', uid: 'z', expiresAtMs: 10, closedAtMs: 0, claimed: false, pickedAtMs: 3, nowMs: 5, profileComplete: true, blocked: false };
+  const taken = { ok: false, message: 'This one is already taken care of.' };
+  assert.deepEqual(responseGate({ ...g, template: 'free_lend', kind: 'want' }), taken);
+  assert.deepEqual(responseGate({ ...g, template: 'sitter_swap', kind: 'help' }), taken);
+  for (const kind of ['mine', 'seen'] as const) {
+    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind }), { ok: true, visibility: 'author' });
+    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind, claimed: true }), taken);
+  }
+});
+
+test('the pick button is named for the post', () => {
+  assert.deepEqual((['free_lend', 'sitter_swap', 'found_dog'] as const).map(pickLabel),
+    ['Pick who gets it', 'Pick a sitter swap', 'Pick the owner']);
 });

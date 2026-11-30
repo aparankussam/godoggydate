@@ -144,7 +144,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
     setEnding(true);
     setError(null);
     try {
-      await updateCityPost(postId, action);
+      await updateCityPost(postId, action, chatId);
     } catch (failure) {
       setError(packDayErrorMessage(failure, 'That didn’t go through. Please try again.'));
     }

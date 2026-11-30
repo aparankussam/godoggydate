@@ -470,6 +470,14 @@ describe('picks and private chats', () => {
     assert.ok((await third.reply({ postId, text: 'Is it still there?' })).replyId);
   });
 
+  test('a picked Found a Pup still takes new answers, so the real owner can speak up', async () => {
+    const p = await pickedPost('found_dog', 'mine');
+    const [owner, witness] = [await member(), await member()];
+    await owner.respond({ postId: p.postId, kind: 'mine' });
+    assert.deepEqual(await witness.respond({ postId: p.postId, kind: 'seen' }), { counts: { mine: 2, seen: 1 } });
+    await server.pickCityPost.run({ postId: p.postId, uid: owner.uid }, as(p.author));
+  });
+
   test('chat messages: saved, filtered, pushed once per ten minutes', async () => {
     const { author, asker, chatId } = await pickedPost();
     pushes.length = 0;
@@ -516,6 +524,22 @@ describe('pick endings, chat cleanup and chat evidence', () => {
     await seed(`cityChats/${chatId}`, { ...(await read(`cityChats/${chatId}`)), endedAtMs: Date.now(), endedReason: 'repicked' });
     await refuses(update(poster, { postId: repicked, action: 'gifted' }), 'failed-precondition', 'Pick someone first.');
     assert.equal((await read(`cityPosts/${repicked}`)).closedAtMs, undefined);
+  });
+
+  test('a pick ending from a stale screen is refused; the current chat or none is accepted', async () => {
+    const p = await pickedPost();
+    const other = (await member()).uid;
+    await seed(`cityPosts/${p.postId}/cityResponses/${other}`, { uid: other, kind: 'want' });
+    const { chatId } = await server.pickCityPost.run({ postId: p.postId, uid: other }, as(p.author));
+    await refuses(update(p.author, { postId: p.postId, action: 'gifted', chatId: p.chatId }), 'failed-precondition',
+      'Your pick has changed. Open the post to see who’s picked now.');
+    assert.equal((await read(`cityPosts/${p.postId}`)).closedAtMs, undefined);
+    assert.equal((await read(`cityChats/${chatId}`)).endedAtMs, 0);
+    await update(p.author, { postId: p.postId, action: 'gifted', chatId });
+    assert.equal((await read(`cityPosts/${p.postId}`)).giftedTo.uid, other);
+    const old = await pickedPost(); // older builds send no chatId
+    await update(old.author, { postId: old.postId, action: 'gifted' });
+    assert.equal((await read(`cityPosts/${old.postId}`)).outcome, 'gifted');
   });
 
   test('gifted names the dog, sorted and reunited don’t, and the chat turns read-only', async () => {

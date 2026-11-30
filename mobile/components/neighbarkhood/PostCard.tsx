@@ -14,8 +14,8 @@ import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../l
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, postOutcomeLine,
-  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel, postOutcomeLine,
+  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, takesNoAnswers, timeLeft,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -186,7 +186,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     if (savingRef.current) return;
     startSave();
     try {
-      await updateCityPost(post.id, action);
+      await updateCityPost(post.id, action, pickedChatId);
     } catch (error) {
       Alert.alert('That didn’t go through', packDayErrorMessage(error, 'Please try again.'));
       await resync();
@@ -274,8 +274,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         )}
         {picked && <Text style={type.strong}>You picked {picked.pickedDogName}</Text>}
         <View style={styles.row}>
-          {/* A claimed post takes no new answers, but yours can still be removed. */}
-          {!own && !closed && options.filter((o) => !claimed || mine === o.kind).map((o) => (
+          {/* Where new answers are refused, yours can still be removed. */}
+          {!own && !closed && options.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => (
             <PaperButton
               key={o.kind} small label={o.label} selected={mine === o.kind}
               icon={mine === o.kind ? 'check' : undefined}
@@ -299,7 +299,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             <>
               {main && ending(main)}
               {picks && (pickedChatId ? ending(picks) : (
-                <PaperButton small label="Pick who gets it" icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
+                <PaperButton small label={pickLabel(post.template)} icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
               ))}
               {picked && (
                 <PaperButton

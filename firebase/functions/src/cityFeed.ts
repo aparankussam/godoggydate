@@ -185,6 +185,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       throw new HttpsError('invalid-argument', 'Invalid request.');
     }
     const action = data.action as CloseAction | 'delete';
+    // The pick the caller's screen shows. Older builds send none.
+    const expectedChatId = typeof data.chatId === 'string' ? data.chatId : '';
     const ref = db.doc(`cityPosts/${postId}`);
     const snap = await ref.get();
     if (snap.exists && snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
@@ -211,7 +213,13 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       const now = Date.now();
       if (post.expiresAtMs <= now) throw new HttpsError('failed-precondition', 'This post has already ended.');
       const liveChat = chat?.exists && !chat.get('endedAtMs') ? chat : null;
-      if (outcome === pickEnding(post.template) && !liveChat) throw new HttpsError('failed-precondition', 'Pick someone first.');
+      if (outcome === pickEnding(post.template)) {
+        // A stale screen must not gift to whoever was picked since.
+        if (expectedChatId && expectedChatId !== post.chatId) {
+          throw new HttpsError('failed-precondition', 'Your pick has changed. Open the post to see who’s picked now.');
+        }
+        if (!liveChat) throw new HttpsError('failed-precondition', 'Pick someone first.');
+      }
       // Every ending turns the chat read-only, 'claim' from older builds too.
       if (liveChat) tx.update(liveChat.ref, { endedAtMs: now, endedReason: 'closed' });
       tx.update(ref, {
@@ -260,8 +268,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
           uid,
           expiresAtMs: post.expiresAtMs,
           closedAtMs: Number(post.closedAtMs ?? 0),
-          // A standing pick takes no new one-taps from others; older builds see the same refusal.
-          claimed: post.claimed === true || Number(post.pickedAtMs ?? 0) > 0,
+          claimed: post.claimed === true,
+          pickedAtMs: Number(post.pickedAtMs ?? 0),
           nowMs: now,
           profileComplete: isCompleteDog(dog?.data()),
           blocked: blocked.has(post.authorUid),

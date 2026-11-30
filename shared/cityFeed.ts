@@ -155,6 +155,12 @@ export function pickEnding(template: PostTemplate): PickEnding | null {
   return template === 'found_dog' ? 'reunited' : null;
 }
 
+/** The poster's main button while nobody is picked. */
+export function pickLabel(template: PostTemplate): string {
+  if (template === 'sitter_swap') return 'Pick a sitter swap';
+  return template === 'found_dog' ? 'Pick the owner' : 'Pick who gets it';
+}
+
 /** The outcome of closing a post this way, or null when it doesn't fit the post.
  *  A pick ending also needs a live pick, which the server checks. */
 export function closeOutcome(template: PostTemplate, action: CloseAction): PostOutcome | null {
@@ -252,9 +258,15 @@ export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: Response
   sitter_swap: [{ kind: 'help', label: 'I can help', visibility: 'author' }],
 };
 
+/** A claimed post takes no new one-taps, nor does one with a standing pick,
+ *  except Found a Pup: the real owner must still be able to speak up. */
+export function takesNoAnswers(post: { template: PostTemplate; claimed: boolean; pickedAtMs: number }): boolean {
+  return post.claimed || (post.pickedAtMs > 0 && post.template !== 'found_dog');
+}
+
 /** Whether this member may give this answer to this post, and who will see it. */
 export function responseGate(input: {
-  template: PostTemplate; kind: ResponseKind; authorUid: string; uid: string;
+  template: PostTemplate; kind: ResponseKind; authorUid: string; uid: string; pickedAtMs: number;
   expiresAtMs: number; closedAtMs: number; claimed: boolean; nowMs: number; profileComplete: boolean; blocked: boolean;
 }): { ok: true; visibility: ResponseVisibility } | { ok: false; message: string } {
   if (input.uid === input.authorUid) return { ok: false, message: 'This is your own post.' };
@@ -268,7 +280,7 @@ export function responseGate(input: {
   }
   if (input.closedAtMs > 0) return { ok: false, message: 'This post has ended.' };
   if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
-  if (input.claimed) return { ok: false, message: 'This one is already taken care of.' };
+  if (takesNoAnswers(input)) return { ok: false, message: 'This one is already taken care of.' };
   if (!input.profileComplete) return unfinished;
   const answer = POST_RESPONSES[input.template]?.find((r) => r.kind === input.kind);
   if (!answer) return { ok: false, message: 'That answer doesn’t fit this post.' };

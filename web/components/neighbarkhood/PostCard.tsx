@@ -13,8 +13,8 @@ import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, postOutcomeLine,
-  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel, postOutcomeLine,
+  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, takesNoAnswers, timeLeft,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -193,7 +193,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     if (savingRef.current) return;
     startSave();
     try {
-      await updateCityPost(post.id, action);
+      await updateCityPost(post.id, action, pickedChatId);
     } catch (failure) {
       setError(packDayErrorMessage(failure, 'That didn’t go through. Please try again.'));
       await resync();
@@ -292,8 +292,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         {picked && <p className="break-words text-[15px] font-black text-brown">You picked {picked.pickedDogName}</p>}
         {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
         <div className="flex flex-wrap gap-2">
-          {/* A claimed post takes no new answers, but yours can still be removed. */}
-          {!own && !closed && options.filter((o) => !claimed || mine === o.kind).map((o) => (
+          {/* Where new answers are refused, yours can still be removed. */}
+          {!own && !closed && options.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => (
             <button
               key={o.kind}
               type="button"
@@ -331,7 +331,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               {picks && (pickedChatId ? ending(picks) : (
                 <Link href={pickHref} className={PICK_BUTTON}>
                   <Icon name="hand-pointing-right" />
-                  Pick who gets it
+                  {pickLabel(post.template)}
                 </Link>
               ))}
               {picked && (

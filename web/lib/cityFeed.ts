@@ -73,8 +73,9 @@ export async function createCityPost(input: { template: PostTemplate; text: stri
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */
-export async function updateCityPost(postId: string, action: EndingAction): Promise<void> {
-  await callable<{ postId: string; action: string }, { ok: boolean }>('updateCityPost')({ postId, action });
+export async function updateCityPost(postId: string, action: EndingAction, chatId?: string): Promise<void> {
+  await callable<{ postId: string; action: string; chatId?: string }, { ok: boolean }>('updateCityPost')(
+    { postId, action, ...(chatId ? { chatId } : {}) });
 }
 
 /** Returns an error message to show, or null when the reply was posted. */
@@ -405,7 +406,12 @@ export function subscribeChat(
   const { db } = getFirebase();
   return onSnapshot(
     doc(db, 'cityChats', chatId),
-    (snap) => onChat(snap.exists() ? toCityChat(snap.id, snap.data()) : null),
+    // So the server confirming a doc the cache lacked still reaches us.
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (snap.metadata.fromCache && !snap.exists()) return; // missing from the cache alone isn't gone
+      onChat(snap.exists() ? toCityChat(snap.id, snap.data()) : null);
+    },
     // The rules deny a read of a chat that was deleted, the same as someone else's.
     (error) => (error.code === 'permission-denied' ? onChat(null) : onError(error)),
   );

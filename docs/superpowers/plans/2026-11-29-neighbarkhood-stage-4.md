@@ -358,5 +358,7 @@ Same interfaces, copy and states as Tasks 6 and 7. Confirms use the in-page dial
 ## Release notes for the combined release (owner's go-ahead only)
 
 1. Rules (adds `cityChats` and the report `chatId`). No index changes.
-2. Functions. Older builds keep working: their payloads are unchanged, their "Mark claimed" closes a picked post, and a picked post refuses their new one-taps with a message.
+2. Functions. Older builds keep working: their payloads are unchanged, their "Mark claimed" closes a picked post, and a picked post (other than Found a Pup) refuses their new one-taps with a message.
 3. Web, then the iPhone build.
+
+Get the iPhone build approved and held for manual release first; then deploy rules, functions, web and release the iPhone build the same day. Older iPhone builds receive the pick notification but have no chat screen.

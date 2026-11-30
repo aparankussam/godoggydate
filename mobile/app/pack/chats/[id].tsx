@@ -100,7 +100,7 @@ export default function CityChatScreen() {
     endingRef.current = true;
     setEnding(true);
     try {
-      await updateCityPost(postId, action);
+      await updateCityPost(postId, action, chatId);
     } catch (error) {
       Alert.alert('That didn’t go through', packDayErrorMessage(error, 'Please try again.'));
     }
