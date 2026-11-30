@@ -78,7 +78,12 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
   );
 
   if (!city) {
-    return <Slip tone="info"><Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text></Slip>;
+    return (
+      <Slip tone="info">
+        <Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text>
+        <PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} />
+      </Slip>
+    );
   }
 
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;

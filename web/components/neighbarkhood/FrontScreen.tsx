@@ -96,7 +96,12 @@ export default function FrontScreen({ uid, city, state }: { uid: string; city: s
   }, [uid, city, cityKey, version]);
 
   if (!city) {
-    return <p className="card p-4 text-[15px] font-extrabold text-brown-mid">Add your city to your dog’s profile to see what’s happening nearby.</p>;
+    return (
+      <div className="card space-y-3 p-4">
+        <p className="text-[15px] font-extrabold text-brown-mid">Add your city to your dog’s profile to see what’s happening nearby.</p>
+        <Link href="/app/profile" className="btn-secondary inline-flex min-h-[44px] items-center">Go to my dog’s profile</Link>
+      </div>
+    );
   }
 
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
