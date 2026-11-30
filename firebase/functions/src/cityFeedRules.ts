@@ -206,3 +206,88 @@ export function responseLine(kind: ResponseKind, count: number, names: string[])
     case 'mine': return `${count} ${one ? 'says' : 'say'} it might be theirs`;
   }
 }
+
+// ── Client reads ───────────────────────────────────────────────────────────────
+
+export interface CityPost {
+  id: string; authorUid: string; authorDogName: string; template: PostTemplate;
+  text: string; place: string; claimed: boolean; category?: RecommendCategory;
+  createdAtMs: number; expiresAtMs: number; responseCounts: ResponseCounts;
+}
+
+/** A cityPosts/ document as read by the apps; older posts lack some fields. */
+export function toCityPost(id: string, data: Record<string, unknown>): CityPost {
+  return {
+    id,
+    authorUid: String(data.authorUid ?? ''),
+    authorDogName: String(data.authorDogName || 'A dog'),
+    template: data.template as PostTemplate,
+    text: String(data.text ?? ''),
+    place: String(data.place ?? ''),
+    claimed: data.claimed === true,
+    ...(typeof data.category === 'string' ? { category: data.category as RecommendCategory } : {}),
+    createdAtMs: Number(data.createdAtMs ?? 0),
+    expiresAtMs: Number(data.expiresAtMs ?? 0),
+    responseCounts: (data.responseCounts ?? {}) as ResponseCounts,
+  };
+}
+
+export function visiblePosts(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
+  return posts.filter((p) => isPostLive(p, nowMs) && !blocked.has(p.authorUid));
+}
+
+export function visibleAnswers<T extends { uid: string }>(answers: T[], blocked: ReadonlySet<string>): T[] {
+  return answers.filter((a) => !blocked.has(a.uid));
+}
+
+export const POSTS_PAGE_SIZE = 30;
+
+/** One page of visible posts. The query can't filter expiry or blocks, so this
+ *  keeps fetching while a batch filters to nothing and more remain. */
+export async function fillPage<C>(
+  fetchBatch: (cursor: C | null) => Promise<{ posts: CityPost[]; cursor: C | null }>,
+  blocked: ReadonlySet<string>,
+  nowMs: number,
+  cursor: C | null = null,
+): Promise<{ posts: CityPost[]; cursor: C | null }> {
+  for (;;) {
+    const batch = await fetchBatch(cursor);
+    const posts = visiblePosts(batch.posts, blocked, nowMs);
+    if (posts.length > 0 || batch.cursor === null) return { posts, cursor: batch.cursor };
+    cursor = batch.cursor;
+  }
+}
+
+export type CategoryCounts = {
+  all: number;
+  byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost }>;
+};
+
+const EMPTY_TILE: Record<PostTemplate, string> = {
+  walk_buddy: 'Plan the first walk',
+  free_lend: 'Give the first thing',
+  recommend: 'Ask the first one',
+  sitter_swap: 'Start a swap',
+  ask: 'Ask the first one',
+  heads_up: 'All quiet',
+  found_dog: 'None right now',
+};
+
+/** The line under a category tile. */
+export function tileDetail(template: PostTemplate, count: number, newCount: number, newest?: CityPost): string {
+  if (count <= 0) return EMPTY_TILE[template];
+  if (newest && template === 'heads_up') {
+    const chars = Array.from(newest.text); // by code point, so an emoji is never cut in half
+    return chars.length > 28 ? `${chars.slice(0, 28).join('')}…` : newest.text;
+  }
+  if (newest && template === 'found_dog') return `Near ${newest.place}`;
+  return newCount > 0 ? `${newCount} new` : 'Nothing new';
+}
+
+export function timeLeft(expiresAtMs: number, nowMs: number): string {
+  const hours = Math.floor((expiresAtMs - nowMs) / (60 * 60 * 1000));
+  if (hours < 1) return 'ends soon';
+  if (hours < 24) return `${hours}h left`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? 'day' : 'days'} left`;
+}
