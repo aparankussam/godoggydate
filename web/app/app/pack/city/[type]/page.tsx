@@ -14,10 +14,12 @@ import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
 import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../../../../lib/auth';
 import type { User } from '../../../../../lib/auth';
-import { loadLostAlerts, loadPostsPage, markCategorySeen, type CityLostAlert } from '../../../../../lib/cityFeed';
+import {
+  loadLostAlerts, loadPostsPage, markCategorySeen, onPostChanged, trackPostChanges, type CityLostAlert,
+} from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { POST_TEMPLATE_KEYS, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import { applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, sortForList } from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 
 interface Member { city: string | undefined; canPost: boolean; dogName: string }
@@ -54,7 +56,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [composing, setComposing] = useState(false);
   const [version, setVersion] = useState(0);
   const latest = useRef(0); // a reload makes older reads stale
-  const running = useRef<'all' | 'more' | null>(null); // no next page while any read is running
+  const busy = useRef(false); // no next page while any read is running
   const end = useRef<HTMLDivElement>(null);
   const reload = () => setVersion((v) => v + 1);
 
@@ -76,13 +78,19 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
   }, []);
 
+  // A card changed or lost its post.
+  useEffect(() => onPostChanged((id, post) => {
+    setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
+  }), []);
+
   useEffect(() => {
     if (!uid) return undefined;
     const run = ++latest.current;
-    running.current = 'all';
+    busy.current = true;
     setFailed(false);
     setMoreFailed(false);
     setLoadingMore(false);
+    const saved = trackPostChanges();
     (async () => {
       try {
         const profile = await getUserDogProfile(uid);
@@ -98,7 +106,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         }
         const page = await loadPostsPage({ city, template, blocked });
         const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
-        if (run === latest.current) setList({ ...page, blocked, dogs });
+        if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
       } catch (error) {
         console.warn('Failed to load posts:', error);
         if (run !== latest.current) return;
@@ -106,7 +114,8 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         setList(null);
         setFailed(true);
       } finally {
-        if (run === latest.current) running.current = null;
+        saved.stop();
+        if (run === latest.current) busy.current = false;
       }
     })();
     return () => { latest.current += 1; };
@@ -114,24 +123,27 @@ function CategoryList({ template }: { template?: PostTemplate }) {
 
   async function loadMore() {
     const city = member?.city;
-    if (!city || !list?.cursor || running.current) return;
+    if (!city || !list?.cursor || busy.current) return;
     const run = latest.current;
-    running.current = 'more';
+    busy.current = true;
     setLoadingMore(true);
     setMoreFailed(false);
+    const saved = trackPostChanges();
     try {
       const page = await loadPostsPage({ city, template, blocked: list.blocked, cursor: list.cursor });
       const known = new Set(list.dogs.map((d) => d.uid));
       const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
       if (run === latest.current) {
-        setList((l) => l && { ...l, posts: [...l.posts, ...page.posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
+        const posts = saved.apply(page.posts);
+        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
       }
     } catch (error) {
       console.warn('Failed to load more posts:', error);
       if (run === latest.current) setMoreFailed(true);
     } finally {
+      saved.stop();
       if (run === latest.current) {
-        running.current = null;
+        busy.current = false;
         setLoadingMore(false);
       }
     }
@@ -181,16 +193,13 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             </div>
           )}
           {!list && !failed && <Spinner />}
-          {list?.posts.map((post) => (
+          {/* shortcut: sorted across loaded pages only; fine while a category holds a few dozen live posts */}
+          {list && sortForList(template ?? 'all', list.posts, Date.now()).map((post) => (
             <PostCard
               key={post.id} post={post} uid={user.uid} blocked={list.blocked}
               dog={list.dogs.find((d) => d.uid === post.authorUid)}
-              onChanged={(updated) => {
-                if (!updated) { reload(); return; }
-                setList((l) => l && { ...l, posts: l.posts.map((p) => (p.id === updated.id ? updated : p)) });
-                // A full load already running may have read from before this change: start it again.
-                if (running.current === 'all') reload();
-              }}
+              // A changed post arrives through onPostChanged.
+              onChanged={(updated) => { if (!updated) reload(); }}
             />
           ))}
           {list && list.posts.length === 0 && (

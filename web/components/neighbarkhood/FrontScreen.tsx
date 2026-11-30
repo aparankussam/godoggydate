@@ -1,7 +1,7 @@
 'use client';
 // web/components/neighbarkhood/FrontScreen.tsx
 // The Neighbarkhood front screen: lost dogs, one tile per kind of post with its
-// live count, and the two newest posts from other members. The pinned "Bark"
+// live count, the way to Mine, and the latest from other members. The pinned "Bark"
 // button belongs to the page (app/app/pack/page.tsx).
 // Mirrors mobile/components/neighbarkhood/FrontScreen.tsx.
 
@@ -10,15 +10,22 @@ import Link from 'next/link';
 import { Icon, type IconName } from '../icons';
 import LostAlertCard from '../LostAlertCard';
 import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
-import { loadCategoryCounts, loadLatestActivity, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
+import {
+  loadCategoryCounts, loadLatestActivity, loadLostAlerts, loadMine, onTabVisible, readMineSeen, readSeen, type CityLostAlert,
+} from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
-import { POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
+import { activityLine, isMineNew, latestActivity, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
+
+const ROW = 'flex min-h-[50px] items-center gap-2 rounded-2xl border-2 border-brown bg-cream px-2.5 py-1 text-brown';
 
 export default function FrontScreen({ uid, city }: { uid: string; city: string | undefined }) {
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
-  const [latest, setLatest] = useState<{ posts: CityPost[]; dogs: Attendee[] }>({ posts: [], dogs: [] });
+  const [latest, setLatest] = useState<{ posts: CityPost[]; dogs: Attendee[]; blocked: Set<string> }>(
+    { posts: [], dogs: [], blocked: new Set() },
+  );
+  const [mine, setMine] = useState<{ total: number; fresh: number } | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -27,14 +34,18 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
   // reload can't leave a blocked member on screen.
   useEffect(() => {
     const reload = () => {
-      setLatest({ posts: [], dogs: [] });
+      setLatest({ posts: [], dogs: [], blocked: new Set() });
       setLost([]);
       setCounts(null);
+      setMine(null);
       setVersion((v) => v + 1);
     };
     window.addEventListener(BLOCKS_CHANGED_EVENT, reload);
     return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, reload);
   }, []);
+
+  // Answers and replies arrive while the tab is in the background.
+  useEffect(() => onTabVisible(() => setVersion((v) => v + 1)), []);
 
   useEffect(() => {
     if (!city) return undefined;
@@ -45,6 +56,18 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
         const blocked = await getBlockedUserIds(uid);
         // On its own, so a failed count never hides a lost dog.
         void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
+        // A block made in another tab hides its posts even if the reads below fail.
+        if (active) setLatest((l) => ({ ...l, blocked, posts: l.posts.filter((p) => !blocked.has(p.authorUid)) }));
+        // Also on its own: without it the row shows its plain wording, never an old count.
+        void Promise.all([loadMine(uid, blocked), readMineSeen()])
+          .then(([m, seenAt]) => {
+            const items = [...m.posts, ...m.joined.map((j) => j.post)];
+            if (active) setMine({ total: items.length, fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length });
+          })
+          .catch((error) => {
+            console.warn('Failed to load Mine:', error);
+            if (active) setMine(null);
+          });
         const [nextCounts, posts] = await Promise.all([
           readSeen().then((seen) => loadCategoryCounts(city, seen, blocked)),
           loadLatestActivity(city, uid, blocked),
@@ -52,7 +75,7 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
         const dogs = await loadDogCards(posts.map((p) => p.authorUid));
         if (!active) return;
         setCounts(nextCounts);
-        setLatest({ posts, dogs });
+        setLatest({ posts, dogs, blocked });
       } catch (error) {
         console.warn('Failed to load Neighbarkhood:', error);
         if (active) setFailed(true);
@@ -80,6 +103,8 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
     }),
   ];
 
+  const mineDetail = mine?.fresh ? `${mine.fresh} new` : mine?.total ? 'Nothing new' : 'Your posts and walks';
+
   return (
     <div className="space-y-3">
       {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact />)}
@@ -89,6 +114,14 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
           <button type="button" className="chip min-h-[44px] px-4" onClick={() => setVersion((v) => v + 1)}>Try again</button>
         </div>
       )}
+      <Link href="/app/pack/mine" aria-label={`Mine, ${mineDetail}`} className={ROW}>
+        <Icon name="account-circle" />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] font-black">Mine</span>
+          <span className="block truncate text-[13px] font-bold text-brown-mid">{mineDetail}</span>
+        </span>
+        <Icon name="chevron-right" />
+      </Link>
       <ul className="grid grid-cols-2 gap-2">
         {tiles.map((t) => (
           <li key={t.type} className="min-w-0">
@@ -112,19 +145,17 @@ export default function FrontScreen({ uid, city }: { uid: string; city: string |
         <section className="space-y-1.5">
           <h2 className="font-display text-[18px] leading-none text-brown">Latest from neighbors</h2>
           {latest.posts.map((p) => {
-            const name = latest.dogs.find((d) => d.uid === p.authorUid)?.name ?? p.authorDogName;
-            const label = POST_TEMPLATES[p.template].label;
+            const activity = latestActivity(p, latest.blocked);
+            if (!activity) return null;
+            // A replier's name comes with the reply; the author's from their dog card.
+            const name = (activity.kind !== 'replied' && latest.dogs.find((d) => d.uid === p.authorUid)?.name) || activity.actorName;
+            const line = `${activityLine(activity.kind, name)} · ${POST_TEMPLATES[p.template].label}`;
             return (
-              <Link
-                key={p.id}
-                href={`/app/pack/post/${p.id}`}
-                aria-label={`${name}, ${label}: ${p.text}`}
-                className="flex min-h-[50px] items-center gap-2 rounded-2xl border-2 border-brown bg-cream px-2.5 py-1 text-brown"
-              >
+              <Link key={p.id} href={`/app/pack/post/${p.id}`} aria-label={`${line}: ${activity.text}`} className={ROW}>
                 <Icon name={TEMPLATE_ICONS[p.template]} />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px] font-black">{name} · {label}</span>
-                  <span className="block truncate text-[13px] font-bold text-brown-mid">{p.text}</span>
+                  <span className="block truncate text-[14px] font-black">{line}</span>
+                  <span className="block truncate text-[13px] font-bold text-brown-mid">{activity.text}</span>
                 </span>
                 <Icon name="chevron-right" />
               </Link>

@@ -37,13 +37,16 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
           const blocked = await getBlockedUserIds(uid);
           // On its own, so a failed count never hides a lost dog.
           void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
-          // Also on its own: without it the row just keeps its last or plain wording.
+          // Also on its own: without it the row shows its plain wording, never an old count.
           void Promise.all([loadMine(uid, blocked), readMineSeen()])
             .then(([m, seenAt]) => {
               const items = [...m.posts, ...m.joined.map((j) => j.post)];
               if (active) setMine({ total: items.length, fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length });
             })
-            .catch((error) => console.warn('Failed to load Mine:', error));
+            .catch((error) => {
+              console.warn('Failed to load Mine:', error);
+              if (active) setMine(null);
+            });
           const [nextCounts, posts] = await Promise.all([
             readSeen().then((seen) => loadCategoryCounts(city, seen, blocked)),
             loadLatestActivity(city, uid, blocked),

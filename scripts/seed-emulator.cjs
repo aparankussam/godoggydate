@@ -135,7 +135,7 @@ async function main() {
     batch.set(db.doc(`cityPosts/seed_${String(i + 1).padStart(2, '0')}_${template}`), {
       authorUid: uid, authorDogName: dogName(uid), city: CITY, state: STATE, template, text, place,
       ...(category ? { category } : {}),
-      claimed: false, createdAtMs, expiresAtMs: createdAtMs + EXPIRY_HOURS[template] * HOUR_MS,
+      claimed: false, createdAtMs, activityAtMs: createdAtMs, expiresAtMs: createdAtMs + EXPIRY_HOURS[template] * HOUR_MS,
     });
   });
 

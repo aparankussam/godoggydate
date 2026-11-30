@@ -10,7 +10,7 @@ import type { QueryConstraint } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  fillPage, isPostLive, latestActivity, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked,
+  applyPostChanges, fillPage, isPostLive, latestActivity, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked,
   toCityPost, toCityReply, validatePostFields, validateReply, visibleAnswers,
 } from '../../shared/cityFeed';
 import type {
@@ -236,6 +236,21 @@ export function emitPostChanged(id: string, post: CityPost | null): void {
 export function onPostChanged(fn: PostListener): () => void {
   postListeners.add(fn);
   return () => { postListeners.delete(fn); };
+}
+
+/** Start before a read. `apply` puts any saves made since over what it returned,
+ *  so an overlapping read can't restore an older post. Call `stop` afterwards. */
+export function trackPostChanges(): { apply: (posts: CityPost[]) => CityPost[]; stop: () => void } {
+  const changes = new Map<string, CityPost | null>();
+  const stop = onPostChanged((id, post) => { changes.set(id, post); });
+  return { apply: (posts) => applyPostChanges(posts, changes), stop };
+}
+
+/** Calls `fn` each time the tab is shown again. Returns the unsubscribe function. */
+export function onTabVisible(fn: () => void): () => void {
+  const listener = () => { if (document.visibilityState === 'visible') fn(); };
+  document.addEventListener('visibilitychange', listener);
+  return () => document.removeEventListener('visibilitychange', listener);
 }
 
 /** This member's answer, plus the answers they are allowed to see by name.

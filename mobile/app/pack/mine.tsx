@@ -1,14 +1,14 @@
 // Mine: this member's live posts, and the neighbors' posts they answered.
 // /pack/mine
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { BackHeader, Gingham, Glyph, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../../components/pack/kit';
 import PostCard from '../../components/neighbarkhood/PostCard';
 import { useSession } from '../../lib/session';
-import { loadMine, markMineSeen, trackPostChanges } from '../../lib/cityFeed';
+import { loadMine, markMineSeen, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { CITY_FEED_LIMITS, isPostLive } from '../../../shared/cityFeed';
@@ -35,6 +35,8 @@ export default function MineScreen() {
     const saved = trackPostChanges();
     try {
       const blocked = await getBlockedUserIds(uid);
+      // A new block hides its posts even if the reads below fail.
+      if (run === latest.current) setData((d) => (d && [...blocked].some((id) => !d.blocked.has(id)) ? { ...d, blocked } : d));
       const mine = await loadMine(uid, blocked);
       const joined = mine.joined.map((j) => j.post);
       const dogs = await loadDogCards([...new Set([...mine.posts, ...joined].map((p) => p.authorUid))]);
@@ -46,6 +48,13 @@ export default function MineScreen() {
       saved.stop();
     }
   }, [uid]);
+
+  // A deleted or blocked post leaves at once, even if the re-read fails.
+  useEffect(() => onPostChanged((id, post) => {
+    if (post) return;
+    const drop = (posts: CityPost[]) => posts.filter((p) => p.id !== id);
+    setData((d) => d && { ...d, own: drop(d.own), joined: drop(d.joined) });
+  }), []);
 
   useFocusEffect(useCallback(() => {
     markMineSeen();
