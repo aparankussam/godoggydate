@@ -95,6 +95,8 @@ export default function PackDaysPage() {
       getBlockedUserIds(authUser.uid),
       // Groups are a bonus on this screen: if they can't load, the list still shows.
       listPackGroups(authUser.uid).catch(() => ({ mine: [], discover: [] })),
+      // Value unused: events must not show before the profile that groups them.
+      dogProfile,
     ])
       .then(([list, blockedIds, loadedGroups]) => {
         if (!active) return;
