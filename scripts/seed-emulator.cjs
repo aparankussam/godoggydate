@@ -44,7 +44,7 @@ const { Timestamp } = admin.firestore;
 // Test-only passwords. They exist only here and in the Auth emulator.
 const MEMBERS = [
   { uid: 'test_maple', email: 'maple@example.com', password: 'maple-emulator-pass', name: 'Maple', breed: 'Golden Retriever', sex: 'F', size: 'L', age: 'adult', energyLevel: 70, lat: 30.2672, lng: -97.7431, zip: '78701' },
-  { uid: 'test_biscuit', email: 'biscuit@example.com', password: 'biscuit-emulator-pass', name: 'Biscuit', breed: 'Corgi', sex: 'M', size: 'M', age: 'young', energyLevel: 80, lat: 30.2849, lng: -97.7341, zip: '78705' },
+  { uid: 'test_biscuit', email: 'biscuit@example.com', password: 'biscuit-emulator-pass', name: 'Biscuit', breed: 'Corgi', sex: 'M', size: 'M', age: 'puppy', energyLevel: 80, lat: 30.2849, lng: -97.7341, zip: '78705' },
   { uid: 'test_pepper', email: 'pepper@example.com', password: 'pepper-emulator-pass', name: 'Pepper', breed: 'Mini Schnauzer', sex: 'F', size: 'S', age: 'senior', energyLevel: 40, lat: 30.2500, lng: -97.7500, zip: '78704' },
 ];
 const CITY = 'Austin';
@@ -65,10 +65,9 @@ function walkStart(now, daysAhead, hour) {
   return { startsAtMs, localDate: localDateOf(startsAtMs), localTime: `${String(hour).padStart(2, '0')}:00` };
 }
 
-// [template, author, text, place, extra fields]
+// [template, author, text, place, extra fields]. At most 3 counted posts each (maxLivePerAuthor).
 const POSTS = (now) => [
   ['ask', 'test_biscuit', 'Any vets nearby open on Sundays?', ''],
-  ['ask', 'test_pepper', 'Where do you buy raw food in town?', ''],
   // Sniff Spots posts are place requests, made by askPlaceRec.
   ['recommend', 'test_maple', 'Looking for a good groomer in Austin — anyone have a rec?', '', { category: 'groomer', fromAsk: true }],
   ['recommend', 'test_biscuit', 'Looking for a good park in Austin — anyone have a rec? Somewhere with water.', '', { category: 'park', fromAsk: true }],
@@ -77,7 +76,6 @@ const POSTS = (now) => [
   ['walk_buddy', 'test_biscuit', 'Morning loop, all paces welcome.', 'Lady Bird Lake', walkStart(now, 1, 7)],
   ['walk_buddy', 'test_maple', 'Evening sniff walk, slow pace.', 'Zilker Park', walkStart(now, 0, 19)],
   ['found_dog', 'test_pepper', 'Small brown terrier, red collar, no tag. Safe with me.', 'East 6th St'],
-  ['heads_up', 'test_biscuit', 'Broken glass on the trail by the dog park entrance.', 'Shoal Creek Trail'],
   ['heads_up', 'test_maple', 'Coyote spotted at dusk near the creek.', 'Barton Creek'],
   ['sitter_swap', 'test_pepper', 'Need a sitter for Pepper next weekend, happy to swap.', '', { swap: 'need' }],
   ['sitter_swap', 'test_biscuit', 'Can watch a small dog on weekday evenings.', '', { swap: 'offer' }],
