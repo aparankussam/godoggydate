@@ -8,20 +8,23 @@
 import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore';
 import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
+import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
   applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
   subtractBlocked, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
-  visibleAnswers,
+  visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
   CategoryCounts, ChatMessage, CityChat, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts,
-  ResponseKind,
+  ResponseKind, SitterSwap,
 } from '../../shared/cityFeed';
 import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
 import { milesBetween } from './discover';
 import { loadDogCards, type Attendee } from './packDayAttendees';
+import { countCityPlaces } from './places';
+import { toMetadataFreeJpeg } from './storage';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -60,16 +63,37 @@ export async function loadLostAlerts(
 }
 
 /** Returns an error message to show, or null when the post was created. */
-export async function createCityPost(input: { template: PostTemplate; text: string; place: string; category?: RecommendCategory }): Promise<string | null> {
+export async function createCityPost(input: {
+  template: PostTemplate; text: string; place: string; category?: RecommendCategory;
+  /** Walkies: the start, with the poster's wall-clock day ('YYYY-MM-DD') and time ('HH:MM'). */
+  startsAtMs?: number; localDate?: string; localTime?: string;
+  swap?: SitterSwap;
+  /** From uploadPostPhoto; Up for Grabs and Found a Pup only. */
+  photoUrl?: string;
+}): Promise<string | null> {
   const fields = validatePostFields(input);
   if ('message' in fields) return fields.message; // web tsconfig isn't strict, so !fields.ok wouldn't narrow
+  // A time that passed while the form was open is refused, never moved to tomorrow.
+  const late = fields.value.startsAtMs ? walkStartProblem(fields.value.startsAtMs, Date.now()) : null;
+  if (late) return late;
   if (!checkContent(fields.value.text).ok || !checkContent(fields.value.place).ok) return CONTENT_FILTER_MESSAGE;
+  const payload = { ...fields.value, ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}) };
   try {
-    await callable<typeof fields.value, { postId: string }>('createCityPost')(fields.value);
+    await callable<typeof payload, { postId: string }>('createCityPost')(payload);
     return null;
   } catch (error) {
     return packDayErrorMessage(error, 'We couldn’t post that. Check your connection and try again.');
   }
+}
+
+/** Uploads a post photo to cityPosts/{uid}/, redrawn as a JPEG so no location or
+ *  other metadata goes with it, and returns its download URL. */
+export async function uploadPostPhoto(uid: string, file: File): Promise<string> {
+  const { storage } = getFirebase();
+  if (!storage) throw new Error('Firebase Storage not initialized');
+  const photo = await toMetadataFreeJpeg(file);
+  const snapshot = await uploadBytes(ref(storage, `cityPosts/${uid}/${Date.now()}.jpg`), photo, { contentType: 'image/jpeg' });
+  return getDownloadURL(snapshot.ref);
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */
@@ -91,6 +115,17 @@ export async function replyCityPost(postId: string, text: string): Promise<strin
   }
 }
 
+/** "We go to [place]": one of the member's own tagged places, as a public reply on
+ *  a Sniff Spots request. Returns an error message to show, or null when posted. */
+export async function replyWithSpot(postId: string, placeId: string): Promise<string | null> {
+  try {
+    await callable<{ postId: string; placeId: string }, unknown>('replyCityPost')({ postId, placeId });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send your answer. Check your connection and try again.');
+  }
+}
+
 /** Poster only. Returns an error message to show, or null on success. */
 export async function removeCityReply(postId: string, replyId: string): Promise<string | null> {
   try {
@@ -108,11 +143,24 @@ function postsQuery(city: string, ...rest: QueryConstraint[]) {
   return query(collection(db, 'cityPosts'), where('city', '==', city), ...rest);
 }
 
-/** Live and unseen post counts for the category tiles, without blocked authors. */
+/** The soonest open walk that hasn't started yet, for the Walkies tile. */
+async function loadNextWalk(city: string, blocked: ReadonlySet<string>): Promise<CityPost | undefined> {
+  const now = Date.now();
+  // A few, not one: the soonest may be cancelled or by a blocked member.
+  const snap = await getDocs(postsQuery(
+    city, where('template', '==', 'walk_buddy'), where('startsAtMs', '>=', now), orderBy('startsAtMs', 'asc'), limit(10),
+  ));
+  return snap.docs.map((d) => toCityPost(d.id, d.data()))
+    .find((p) => !p.closedAtMs && isPostLive(p, now) && !blocked.has(p.authorUid));
+}
+
+/** Live and unseen post counts for the category tiles, without blocked authors.
+ *  With `cityKey`, Sniff Spots also counts the city's places and new spots. */
 export async function loadCategoryCounts(
   city: string,
   seen: Partial<Record<PostTemplate, number>>,
   blocked: ReadonlySet<string>,
+  cityKey?: string,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
@@ -128,9 +176,10 @@ export async function loadCategoryCounts(
       // A page also holds recently closed posts; a tile only quotes a live one.
       const newest = showsNewest
         ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()) && !p.closedAtMs)
-        : undefined;
+        : template === 'walk_buddy' && liveCount > 0 ? await loadNextWalk(city, blocked) : undefined;
+      const places = template === 'recommend' && cityKey ? await countCityPlaces(cityKey) : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
-      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
+      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest, ...(places === undefined ? {} : { places }) }] as const;
     })),
   ]);
   const counts: CategoryCounts = { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] };
@@ -142,6 +191,17 @@ export async function loadCategoryCounts(
   const snaps = await Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))));
   const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())));
   return subtractBlocked(counts, hidden, seen, Date.now());
+}
+
+/** New posts across every category since each was last opened (the Pack Days
+ *  link to the Neighbarkhood); 0 when the counts can't be read. */
+export async function loadNewActivityCount(city: string, blocked: ReadonlySet<string>): Promise<number> {
+  try {
+    const counts = await loadCategoryCounts(city, await readSeen(), blocked);
+    return POST_TEMPLATE_KEYS.reduce((sum, template) => sum + counts.byTemplate[template].newCount, 0);
+  } catch {
+    return 0;
+  }
 }
 
 /** One page of a city's shown posts: a category newest first, all of them by

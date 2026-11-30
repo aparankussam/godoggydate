@@ -110,3 +110,26 @@ describe('Pack Day album: packDays/{eventId}/photos/{uid}/{file}', () => {
     await assertFails(getBytes(ref(signedOut(), 'packDays/e1/photos/u1/r.jpg')));
   });
 });
+
+describe('post photos: cityPosts/{uid}/{file}', () => {
+  it('a real account uploads a photo into its own folder, with the dog-photo limits', async () => {
+    await assertSucceeds(uploadBytes(ref(google('u1'), 'cityPosts/u1/1.jpg'), BYTES, jpeg));
+    await assertSucceeds(uploadBytes(ref(apple('u2'), 'cityPosts/u2/1.jpg'), BYTES, jpeg));
+    await assertFails(uploadBytes(ref(google('u1'), 'cityPosts/u2/1.jpg'), BYTES, jpeg));
+    await assertFails(uploadBytes(ref(google('u1'), 'cityPosts/u1/x.svg'), BYTES, { contentType: 'image/svg+xml' }));
+    await assertFails(uploadBytes(ref(google('u1'), 'cityPosts/u1/big.jpg'), new Uint8Array(11 * 1024 * 1024), jpeg));
+    await assertFails(uploadBytes(ref(guest('g1'), 'cityPosts/g1/1.jpg'), BYTES, jpeg));
+    await assertFails(uploadBytes(ref(signedOut(), 'cityPosts/g1/1.jpg'), BYTES, jpeg));
+  });
+
+  it('signed-in people read; only the owner deletes', async () => {
+    await testEnv.withSecurityRulesDisabled(async (ctx) => {
+      await uploadBytes(ref(ctx.storage(), 'cityPosts/u1/r.jpg'), BYTES, jpeg);
+      await uploadBytes(ref(ctx.storage(), 'cityPosts/u1/s.jpg'), BYTES, jpeg);
+    });
+    await assertSucceeds(getBytes(ref(google('u2'), 'cityPosts/u1/r.jpg')));
+    await assertFails(getBytes(ref(signedOut(), 'cityPosts/u1/r.jpg')));
+    await assertFails(deleteObject(ref(google('u2'), 'cityPosts/u1/s.jpg')));
+    await assertSucceeds(deleteObject(ref(google('u1'), 'cityPosts/u1/s.jpg')));
+  });
+});

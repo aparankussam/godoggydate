@@ -762,6 +762,12 @@ service cloud.firestore {
       allow read:  if isSignedIn();
       allow write: if false;
     }
+    // newSpots: the same place while only 1 or 2 owners use it (name, category,
+    // city; never a count, owner or map link). Written only by onPlaceTagWritten.
+    match /newSpots/{placeId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
     // placeAsks: "ask for a rec" records, readable so the city feed can show them.
     match /placeAsks/{askId} {
       allow read:  if isSignedIn();

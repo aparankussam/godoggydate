@@ -4,7 +4,7 @@
 // removed straight from Firestore (owner-delete rule); counts live in the
 // public places/ docs, which exist only once >= 3 owners use a place.
 
-import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from './firebase';
 import { submitReport } from './reports';
@@ -18,6 +18,14 @@ export interface MyPlaceTag {
   city: string;
   /** Distinct owners, or null while the place has fewer than 3 (count stays private). */
   ownerCount: number | null;
+}
+
+/** A place 1 or 2 owners use: listed as "New spot", never with a count or map link. */
+export interface NewSpot {
+  placeId: string;
+  category: PlaceCategory;
+  name: string;
+  city: string;
 }
 
 export interface PublicPlace {
@@ -43,8 +51,10 @@ export async function tagPlace(input: { category: PlaceCategory; name: string; m
   return (await call<typeof input, { placeId: string }>('tagPlace')(input)).data.placeId;
 }
 
-export async function askPlaceRec(category: PlaceCategory): Promise<void> {
-  await call<{ category: PlaceCategory }, { asked: boolean }>('askPlaceRec')({ category });
+/** Asks neighbors for a spot; `detail` needs posting eligibility. Returns the request post's id. */
+export async function askPlaceRec(category: PlaceCategory, detail?: string): Promise<string> {
+  const input = { category, ...(detail?.trim() ? { detail: detail.trim() } : {}) };
+  return (await call<typeof input, { asked: boolean; postId: string }>('askPlaceRec')(input)).data.postId;
 }
 
 export async function removePlaceTag(uid: string, placeId: string): Promise<void> {
@@ -85,6 +95,34 @@ export async function listPlaces(cityKey: string, category: PlaceCategory): Prom
     query(collection(getFirebase().db, 'places'), where('cityKey', '==', cityKey), where('category', '==', category), limit(100)),
   );
   return snap.docs.map((d) => toPublic(d.id, d.data())).sort((a, b) => b.ownerCount - a.ownerCount);
+}
+
+const inCity = (name: 'places' | 'newSpots', cityKey: string, category?: PlaceCategory) =>
+  query(collection(getFirebase().db, name), where('cityKey', '==', cityKey), ...(category ? [where('category', '==', category)] : []));
+
+/** A city's places with 3 or more owners (all categories when `category` is left out), most-used first. */
+export async function listCityPlaces(cityKey: string, category?: PlaceCategory): Promise<PublicPlace[]> {
+  const snap = await getDocs(query(inCity('places', cityKey, category), limit(200)));
+  return snap.docs.map((d) => toPublic(d.id, d.data())).sort((a, b) => b.ownerCount - a.ownerCount);
+}
+
+/** A city's new spots (1 or 2 owners), by name. */
+export async function listNewSpots(cityKey: string, category?: PlaceCategory): Promise<NewSpot[]> {
+  const snap = await getDocs(query(inCity('newSpots', cityKey, category), limit(200)));
+  return snap.docs
+    .map((d) => {
+      const s = d.data();
+      return { placeId: d.id, category: s.category as PlaceCategory, name: String(s.name ?? ''), city: String(s.city ?? '') };
+    })
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Places plus new spots in a city, for the Sniff Spots tile. */
+export async function countCityPlaces(cityKey: string): Promise<number> {
+  const [places, spots] = await Promise.all([
+    getCountFromServer(inCity('places', cityKey)), getCountFromServer(inCity('newSpots', cityKey)),
+  ]);
+  return places.data().count + spots.data().count;
 }
 
 /** Pack Days in a city, past and upcoming (members may read packDays/). Matches

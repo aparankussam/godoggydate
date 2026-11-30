@@ -67,6 +67,20 @@ service firebase.storage {
       allow delete: if isSignedIn() && request.auth.uid == userId;
     }
 
+    // ── NEIGHBARKHOOD POST PHOTOS ─────────────────────────────────────────────
+    // Path: cityPosts/{userId}/{filename}
+    // One photo on an Up for Grabs or Found a Pup post. Same limits as dog
+    // photos. createCityPost accepts only a URL in the caller's own folder, and
+    // the photo is deleted with its post and with the account.
+    match /cityPosts/{userId}/{filename} {
+      allow read:   if isSignedIn();
+      allow write:  if isRealAccount()
+                    && request.auth.uid == userId
+                    && isPhoto()
+                    && isUnder10MB();
+      allow delete: if isSignedIn() && request.auth.uid == userId;
+    }
+
     // ── USER AVATARS ──────────────────────────────────────────────────────────
     // Path: avatars/{userId}/{filename}
     match /avatars/{userId}/{filename} {

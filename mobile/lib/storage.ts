@@ -38,12 +38,16 @@ export async function uploadDogPhoto(
 
 /** Uploads a local photo to a Storage path (storage.rules decides who may) and returns its download URL. */
 export async function uploadPhotoAt(path: string, uri: string, mimeType = 'image/jpeg'): Promise<string> {
+  return uploadDataAt(path, await uriToBlob(uri), mimeType);
+}
+
+/** Uploads photo bytes to a Storage path and returns its download URL. */
+export function uploadDataAt(path: string, data: Blob | Uint8Array, mimeType: string): Promise<string> {
   const { storage } = getFirebase();
-  const blob = await uriToBlob(uri);
   const fileRef = ref(storage, path);
 
   return new Promise<string>((resolve, reject) => {
-    const task = uploadBytesResumable(fileRef, blob, { contentType: mimeType });
+    const task = uploadBytesResumable(fileRef, data, { contentType: mimeType });
     task.on(
       'state_changed',
       null, // no progress tracking needed for Phase 1

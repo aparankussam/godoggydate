@@ -542,7 +542,7 @@ describe('reports', () => {
   });
 });
 
-describe('where we go (placeTags, places, placeAsks)', () => {
+describe('where we go (placeTags, places, newSpots, placeAsks)', () => {
   const tag = { ownerId: 'a', placeId: 'austin-tx__vet__dr-patel', category: 'vet', name: 'Dr. Patel', cityKey: 'austin-tx' };
 
   it('an owner reads and removes only their own tag; nobody creates or edits one', async () => {
@@ -569,6 +569,17 @@ describe('where we go (placeTags, places, placeAsks)', () => {
     }
     await assertFails(setDoc(doc(google('a'), 'places/p2'), { name: 'X', ownerCount: 50 }));
     await assertFails(setDoc(doc(google('a'), 'placeAsks/a__groomer'), { askerUid: 'a' }));
+  });
+
+  it('newSpots are readable by members, queryable by city, and never writable', async () => {
+    await seed((db) => setDoc(doc(db, 'newSpots/x'), { name: 'Suds', category: 'groomer', city: 'Austin', state: 'TX', cityKey: 'austin-tx' }));
+    await assertSucceeds(getDoc(doc(google('b'), 'newSpots/x')));
+    await assertSucceeds(getDocs(query(collection(google('b'), 'newSpots'), where('cityKey', '==', 'austin-tx'))));
+    await assertFails(getDoc(doc(signedOut(), 'newSpots/x')));
+    await assertFails(getDocs(query(collection(signedOut(), 'newSpots'), where('cityKey', '==', 'austin-tx'))));
+    await assertFails(setDoc(doc(google('a'), 'newSpots/y'), { name: 'Mine', cityKey: 'austin-tx' }));
+    await assertFails(updateDoc(doc(google('a'), 'newSpots/x'), { name: 'Other' }));
+    await assertFails(deleteDoc(doc(google('a'), 'newSpots/x')));
   });
 });
 
