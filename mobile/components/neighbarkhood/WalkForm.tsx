@@ -1,7 +1,7 @@
 // Plan a walk: day, start time, place and an optional note, with a preview of
 // how it will list. Rules live in shared/cityFeed.ts.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors } from '../../constants/theme';
 import { Heading, Label, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
@@ -38,6 +38,7 @@ export default function WalkForm({ onPosted, onCancel }: { onPosted: () => void;
   const [parks, setParks] = useState<MyPlaceTag[]>([]);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const postingRef = useRef(false); // state alone lets a same-frame double tap through
 
   useEffect(() => {
     if (!uid) return undefined;
@@ -55,15 +56,18 @@ export default function WalkForm({ onPosted, onCancel }: { onPosted: () => void;
     : '';
 
   async function submit() {
+    if (postingRef.current) return;
     const problem = !startsAtMs ? 'Pick a day and a time.'
       : walkStartProblem(startsAtMs, Date.now())
         ?? (place.trim() ? null : 'Add where, so neighbors know if it’s near them.');
     if (problem || !startsAtMs) { setError(problem); return; }
+    postingRef.current = true;
     setPosting(true);
     setError(null);
     const err = await createCityPost({
       template: 'walk_buddy', text: note, place, startsAtMs, localDate: date, localTime: time,
     });
+    postingRef.current = false;
     setPosting(false);
     if (err) { setError(err); return; }
     onPosted();

@@ -91,14 +91,6 @@ export async function getPublicPlace(placeId: string): Promise<PublicPlace | nul
   return snap.exists() ? toPublic(snap.id, snap.data()) : null;
 }
 
-/** Places in a city for one category, most-used first. Equality filters only, so no composite index. */
-export async function listPlaces(cityKey: string, category: PlaceCategory): Promise<PublicPlace[]> {
-  const snap = await getDocs(
-    query(collection(getFirebase().db, 'places'), where('cityKey', '==', cityKey), where('category', '==', category), limit(100)),
-  );
-  return snap.docs.map((d) => toPublic(d.id, d.data())).sort((a, b) => b.ownerCount - a.ownerCount);
-}
-
 const inCity = (name: 'places' | 'newSpots', cityKey: string, category?: PlaceCategory) =>
   query(collection(getFirebase().db, name), where('cityKey', '==', cityKey), ...(category ? [where('category', '==', category)] : []));
 
@@ -141,7 +133,7 @@ export async function listCityPackDays(city: string): Promise<Array<Pick<PackDay
   });
 }
 
-/** Reports go to the same ops queue as profile reports (source 'place'; targetUserId is the place id). */
+/** Reports go to the same ops queue as profile reports. The id has its own field: it can outgrow targetUserId's cap. */
 export function reportPlace(reporterId: string, placeId: string) {
-  return submitReport({ reporterId, targetUserId: placeId, source: 'place' }, 'inappropriate');
+  return submitReport({ reporterId, targetUserId: 'place', placeId, source: 'place' }, 'inappropriate');
 }

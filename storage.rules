@@ -71,8 +71,9 @@ service firebase.storage {
     // Path: cityPosts/{userId}/{filename}
     // One photo on an Up for Grabs or Found a Pup post. Same limits as dog
     // photos. createCityPost accepts only a URL in the caller's own folder, and
-    // the photo is deleted with its post and with the account. Create only: a
-    // photo already on a post can't be swapped in place for another picture.
+    // the server deletes the photo with its post and with the account. Create
+    // only, with no client delete: a photo already on a post can't be swapped
+    // for another picture, in place or by deleting and uploading again.
     // (reportEvidence/ has no rule, so only the server reads reported photos.)
     match /cityPosts/{userId}/{filename} {
       allow read:   if isSignedIn();
@@ -81,7 +82,6 @@ service firebase.storage {
                     && request.auth.uid == userId
                     && isPhoto()
                     && isUnder10MB();
-      allow delete: if isSignedIn() && request.auth.uid == userId;
     }
 
     // ── USER AVATARS ──────────────────────────────────────────────────────────

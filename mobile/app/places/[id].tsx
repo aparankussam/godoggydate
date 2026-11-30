@@ -58,7 +58,7 @@ export default function PlaceScreen() {
   return (
     <SafeAreaView style={styles.safe}>
       <Gingham />
-      <BackHeader title={category ? PLACE_CATEGORIES[category].label : 'Place'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/places'))} />
+      <BackHeader title={category ? PLACE_CATEGORIES[category].label : 'Place'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/pack/city/recommend'))} />
       <ScrollView contentContainerStyle={styles.scroll}>
         {!loaded && <ActivityIndicator color={colors.ink} />}
         {error && <Slip tone="error">We couldn’t load this place. Check your connection and try again.</Slip>}

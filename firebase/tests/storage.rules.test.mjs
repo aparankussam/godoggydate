@@ -124,7 +124,7 @@ describe('post photos: cityPosts/{uid}/{file}', () => {
     await assertFails(uploadBytes(ref(signedOut(), 'cityPosts/g1/1.jpg'), BYTES, jpeg));
   });
 
-  it('signed-in people read; only the owner deletes', async () => {
+  it('signed-in people read; no client deletes, so a photo cannot be deleted and re-created', async () => {
     await testEnv.withSecurityRulesDisabled(async (ctx) => {
       await uploadBytes(ref(ctx.storage(), 'cityPosts/u1/r.jpg'), BYTES, jpeg);
       await uploadBytes(ref(ctx.storage(), 'cityPosts/u1/s.jpg'), BYTES, jpeg);
@@ -132,7 +132,8 @@ describe('post photos: cityPosts/{uid}/{file}', () => {
     await assertSucceeds(getBytes(ref(google('u2'), 'cityPosts/u1/r.jpg')));
     await assertFails(getBytes(ref(signedOut(), 'cityPosts/u1/r.jpg')));
     await assertFails(deleteObject(ref(google('u2'), 'cityPosts/u1/s.jpg')));
-    await assertSucceeds(deleteObject(ref(google('u1'), 'cityPosts/u1/s.jpg')));
+    await assertFails(deleteObject(ref(google('u1'), 'cityPosts/u1/s.jpg')));
+    await assertFails(uploadBytes(ref(google('u1'), 'cityPosts/u1/s.jpg'), BYTES, jpeg));
   });
 
   it('a posted photo cannot be overwritten in place', async () => {

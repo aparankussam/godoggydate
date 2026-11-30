@@ -534,6 +534,14 @@ describe('reports', () => {
     await assertFails(setDoc(doc(google('a'), 'reports/r7'), { reporterId: 'a', reason: 'spam' })); // no target
   });
 
+  it('a place report carries a long id in placeId; the old shape still works', async () => {
+    const place = (over) => report({ targetUserId: 'place', source: 'place', ...over });
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/p1'), place({ placeId: text(300) })));
+    await assertFails(setDoc(doc(google('a'), 'reports/p2'), place({ placeId: text(301) })));
+    await assertFails(setDoc(doc(google('a'), 'reports/p3'), place({ placeId: 7 })));
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/p4'), report({ targetUserId: 'austin-tx__vet__patel', source: 'place' })));
+  });
+
   it('reports are never readable, editable or deletable from a client', async () => {
     await seed((db) => setDoc(doc(db, 'reports/r1'), report()));
     await assertFails(getDoc(doc(google('a'), 'reports/r1')));

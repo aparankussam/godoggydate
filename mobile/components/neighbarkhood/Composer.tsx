@@ -3,7 +3,7 @@
 // is, with the way into the lost-dog flow. Walkies and Sniff Spots have their own
 // forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
@@ -43,6 +43,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   const [photo, setPhoto] = useState<string | null>(null); // the picked file, uploaded on Post
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
+  const postingRef = useRef(false); // state alone lets a same-frame double tap through
   const [lost, setLost] = useState<CityLostAlert[]>([]);
 
   // A found dog may already have a family looking: show their alerts first.
@@ -74,12 +75,13 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   }
 
   async function submit() {
-    if (!template) return;
+    if (!template || postingRef.current) return;
     if (template === 'sitter_swap' && !swap) { setPostError('Choose Need a sitter or Can help.'); return; }
     const input = { template, text, place, ...(swap ? { swap } : {}) };
     // Checked before the upload, so a missing field doesn't leave a photo behind.
     const fields = validatePostFields(input);
     if (!fields.ok) { setPostError(fields.message); return; }
+    postingRef.current = true;
     setPosting(true);
     setPostError(null);
     let photoUrl: string | undefined;
@@ -92,11 +94,13 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
         setPostError(message.startsWith('This photo format')
           ? message
           : 'The photo didn’t upload. Try again or post without it.');
+        postingRef.current = false;
         setPosting(false);
         return;
       }
     }
     const err = await createCityPost({ ...input, photoUrl });
+    postingRef.current = false;
     setPosting(false);
     if (err) { setPostError(err); return; }
     onPosted();

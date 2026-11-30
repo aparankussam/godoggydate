@@ -79,19 +79,29 @@ export interface CityFeedDeps {
 }
 
 export type PhotoBucket = {
-  file(path: string): { delete(opts?: { ignoreNotFound?: boolean }): Promise<unknown>; copy(destination: string): Promise<unknown> };
+  file(path: string): {
+    delete(opts?: { ignoreNotFound?: boolean }): Promise<unknown>;
+    copy(destination: string): Promise<unknown>;
+    exists(): Promise<[boolean]>;
+    setMetadata(metadata: { metadata: Record<string, null> }): Promise<unknown>;
+  };
 };
 
-/** Copies a reported post's photo to reportEvidence/{reportId}/ (no client may
+/** Copies a reported post's photo to reportEvidence/{postId}/ (no client may
  *  read it: storage.rules has no rule there), so deleting the post doesn't
- *  destroy the evidence. Returns the copy's path, or null when there is no photo. */
+ *  destroy the evidence. One copy per post photo, without the download token that
+ *  would let its old link work. Returns the copy's path, or null when there is no photo. */
 export async function keepPostPhotoEvidence(
-  bucket: PhotoBucket, post: FirebaseFirestore.DocumentData | undefined, reportId: string,
+  bucket: PhotoBucket, post: FirebaseFirestore.DocumentData | undefined, postId: string,
 ): Promise<string | null> {
   const path = post?.photoPath;
-  if (typeof path !== 'string' || !path.startsWith('cityPosts/') || !reportId || reportId.includes('/')) return null;
-  const evidencePath = `reportEvidence/${reportId}/${path.split('/').pop()}`;
-  await bucket.file(path).copy(evidencePath);
+  if (typeof path !== 'string' || !path.startsWith('cityPosts/') || !postId || postId.includes('/')) return null;
+  // Keyed by post, not path: a path freed by a deleted post can be uploaded to again.
+  const evidencePath = `reportEvidence/${postId}/${path.split('/').pop()}`;
+  const copy = bucket.file(evidencePath);
+  if (!(await copy.exists())[0]) await bucket.file(path).copy(evidencePath);
+  // Outside the check, so a later report finishes a copy whose token removal failed.
+  await copy.setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
   return evidencePath;
 }
 
@@ -532,7 +542,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     if (picked.post) {
       const label = POST_TEMPLATES[picked.post.template as PostTemplate].label;
       await pushChat(target, picked.chatId, 'You’ve been picked',
-        `${picked.post.authorDogName}’s human picked you for their ${label} post. Say hi in your private chat.`)
+        `${picked.post.authorDogName}’s human picked you for their ${label} post. Say hi in your private chat. You can also open godoggydate.com.`)
         .catch((error) => console.warn('cityFeed: pick push failed', { postId, error })); // the pick stands
     }
     return { chatId: picked.chatId };

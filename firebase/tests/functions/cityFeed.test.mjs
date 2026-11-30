@@ -28,13 +28,12 @@ const serverApp = adminSdk.initializeApp({ projectId });
 const serverDb = serverApp.firestore();
 const pushes = [];
 const deletedFiles = [];
-const copiedFiles = [];
 const bucketName = 'demo-godoggydate.appspot.com';
 const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
   db: serverDb,
   sendLimitedPush: async (uid, payload, kind) => { pushes.push({ uid, ...payload, kind }); return true; },
   photoUrlPolicy: () => ({ buckets: [bucketName], allowEmulator: true }),
-  bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); }, copy: async (to) => { copiedFiles.push([path, to]); } }) },
+  bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); } }) },
 });
 const placePushes = [];
 const places = fromFunctions('./lib/places.js').makePlaceFunctions({
@@ -400,6 +399,25 @@ describe('city feed endings and cleanup', () => {
   });
 });
 
+describe('place reports', () => {
+  const longId = `austin-tx__park__${'a'.repeat(180)}`;
+  for (const [shape, fields] of [
+    ['with placeId', { targetUserId: 'place', placeId: longId }],
+    ['from an older build', { targetUserId: 'austin-tx__vet__patel' }],
+  ]) {
+    test(`a place report ${shape} logs the place`, async () => {
+      const reportId = randomUUID();
+      await seed(`reports/${reportId}`, { reporterId: randomUUID(), reason: 'inappropriate', source: 'place', ...fields });
+      let logged;
+      for (let i = 0; i < 100 && !logged; i += 1) {
+        await new Promise((r) => setTimeout(r, 200));
+        logged = await read(`moderationLog/report_${reportId}`);
+      }
+      assert.equal(logged?.placeId, fields.placeId ?? fields.targetUserId);
+    });
+  }
+});
+
 describe('picks and private chats', () => {
   const chatData = (chatId) => ({ type: 'cityChat', chatId, link: `https://godoggydate.com/app/pack/chats/${chatId}` });
 
@@ -418,7 +436,7 @@ describe('picks and private chats', () => {
     assert.equal(JSON.stringify(post).includes(asker), false);
     assert.deepEqual(pushes, [{
       uid: asker, kind: 'direct', title: 'You’ve been picked',
-      body: 'Otis’s human picked you for their Up for Grabs post. Say hi in your private chat.', data: chatData(chatId),
+      body: 'Otis’s human picked you for their Up for Grabs post. Say hi in your private chat. You can also open godoggydate.com.', data: chatData(chatId),
     }]);
   });
 
@@ -797,11 +815,22 @@ describe('stage 5 posting', () => {
     await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(uid, 'other.appspot.com') }), 'invalid-argument', bad);
     await refuses(create(uid, { template: 'found_dog', text: 'Brown dog', place: 'Elm Park', photoUrl: photoUrl(uid) }),
       'invalid-argument', 'That photo is already on another post. Add it again to use it here.');
-    copiedFiles.length = 0;
-    assert.equal(await keepPostPhotoEvidence({ file: (path) => ({ copy: async (to) => { copiedFiles.push([path, to]); } }) }, post, 'rep1'),
-      'reportEvidence/rep1/1.jpg');
-    assert.deepEqual(copiedFiles, [[`cityPosts/${uid}/1.jpg`, 'reportEvidence/rep1/1.jpg']]);
-    assert.equal(await keepPostPhotoEvidence({ file: () => assert.fail('no photo, no copy') }, { template: 'ask' }, 'rep2'), null);
+    const copies = [];
+    const stripped = [];
+    const stored = new Set();
+    const bucket = {
+      file: (path) => ({
+        exists: async () => [stored.has(path)],
+        copy: async (to) => { copies.push([path, to]); stored.add(to); },
+        setMetadata: async (m) => { stripped.push([path, m]); },
+      }),
+    };
+    const evidencePath = `reportEvidence/${postId}/1.jpg`;
+    assert.equal(await keepPostPhotoEvidence(bucket, post, postId), evidencePath);
+    assert.equal(await keepPostPhotoEvidence(bucket, post, postId), evidencePath);
+    assert.deepEqual(copies, [[`cityPosts/${uid}/1.jpg`, evidencePath]]);
+    assert.deepEqual(stripped[0], [evidencePath, { metadata: { firebaseStorageDownloadTokens: null } }]);
+    assert.equal(await keepPostPhotoEvidence({ file: () => assert.fail('no photo, no copy') }, { template: 'ask' }, 'p2'), null);
     deletedFiles.length = 0;
     await server.updateCityPost.run({ postId, action: 'delete' }, as(uid));
     assert.deepEqual(deletedFiles, [`cityPosts/${uid}/1.jpg`]);

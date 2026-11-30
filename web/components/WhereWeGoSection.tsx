@@ -19,6 +19,11 @@ export function spotsSharingCopy(city?: string): string {
   return `Places you add show to neighbors${city ? ` in ${city}` : ''} as a New spot. Once 3 or more owners use one, others see how many. Who goes where stays private.`;
 }
 
+/** Asked before a tag is removed, here and from a Sniff Spots row. */
+export function removeSpotQuestion(name: string): string {
+  return `Remove ${name}? It stops counting toward this place.`;
+}
+
 export default function WhereWeGoSection({ uid, city, onChanged, refreshOn }: {
   uid: string; city?: string;
   /** After a tag is added or removed. */
@@ -56,7 +61,7 @@ export default function WhereWeGoSection({ uid, city, onChanged, refreshOn }: {
   }
 
   async function remove(tag: MyPlaceTag) {
-    if (!window.confirm(`Remove ${tag.name}? It stops counting toward this place.`)) return;
+    if (!window.confirm(removeSpotQuestion(tag.name))) return;
     try { await removePlaceTag(uid, tag.placeId); load(); onChanged?.(); }
     catch { setError('We couldn’t remove it. Please try again.'); }
   }

@@ -19,6 +19,14 @@ export function spotsSharingCopy(city?: string): string {
   return `Places you add show to neighbors${city ? ` in ${city}` : ''} as a New spot. Once 3 or more owners use one, others see how many. Who goes where stays private.`;
 }
 
+/** Asks before a tag is removed, here and from a Sniff Spots row. */
+export function confirmRemoveSpot(name: string, onRemove: () => void) {
+  Alert.alert(`Remove ${name}?`, 'It stops counting toward this place.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Remove', style: 'destructive', onPress: onRemove },
+  ]);
+}
+
 export default function WhereWeGoSection({ uid, city, onChanged, refreshOn }: {
   uid: string; city?: string;
   /** After a tag is added or removed. */
@@ -56,10 +64,10 @@ export default function WhereWeGoSection({ uid, city, onChanged, refreshOn }: {
   }
 
   function remove(tag: MyPlaceTag) {
-    Alert.alert(`Remove ${tag.name}?`, 'It stops counting toward this place.', [
-      { text: 'Cancel', style: 'cancel' },
-      { text: 'Remove', style: 'destructive', onPress: () => removePlaceTag(uid, tag.placeId).then(() => { load(); onChanged?.(); }).catch(() => Alert.alert('Couldn’t remove it', 'Please try again.')) },
-    ]);
+    confirmRemoveSpot(tag.name, () => {
+      removePlaceTag(uid, tag.placeId).then(() => { load(); onChanged?.(); })
+        .catch(() => Alert.alert('Couldn’t remove it', 'Please try again.'));
+    });
   }
 
   return (

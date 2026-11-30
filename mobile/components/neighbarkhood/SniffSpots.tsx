@@ -7,7 +7,7 @@ import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'rea
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Heading, Paper, PaperButton, Slip, type } from '../pack/kit';
-import WhereWeGoSection, { spotsSharingCopy } from '../WhereWeGoSection';
+import WhereWeGoSection, { confirmRemoveSpot, spotsSharingCopy } from '../WhereWeGoSection';
 import { formStyles } from './templates';
 import {
   listCityPackDays, listCityPlaces, listMyPlaceTags, listNewSpots, placeErrorMessage, removePlaceTag, tagPlace,
@@ -117,7 +117,8 @@ export default function SniffSpots({ uid, reloadToken }: { uid: string; reloadTo
                 <PaperButton
                   small label={own ? 'You go here' : 'We go here'} selected={own} icon={own ? 'check' : undefined}
                   accessibilityLabel={own ? `You go here, ${row.name}. Tap to remove.` : `We go here, ${row.name}`}
-                  busy={saving === row.placeId} disabled={saving !== null} onPress={() => void toggle(row, own)}
+                  busy={saving === row.placeId} disabled={saving !== null}
+                  onPress={() => (own ? confirmRemoveSpot(row.name, () => void toggle(row, true)) : void toggle(row, false))}
                 />
               </Paper>
             );

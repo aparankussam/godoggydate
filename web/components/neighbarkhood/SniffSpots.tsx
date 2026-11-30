@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '../icons';
-import WhereWeGoSection, { spotsSharingCopy } from '../WhereWeGoSection';
+import WhereWeGoSection, { removeSpotQuestion, spotsSharingCopy } from '../WhereWeGoSection';
 import { FormError } from './formParts';
 import {
   listCityPackDays, listCityPlaces, listMyPlaceTags, listNewSpots, placeErrorMessage, removePlaceTag, tagPlace, type MyPlaceTag,
@@ -72,6 +72,7 @@ export default function SniffSpots({ uid, city, state, reloadToken }: {
 
   async function toggle(row: Row, own: boolean, button: HTMLButtonElement) {
     if (savingRef.current) return;
+    if (own && !window.confirm(removeSpotQuestion(row.name))) return;
     savingRef.current = true;
     setSaving(row.placeId);
     setError(null);

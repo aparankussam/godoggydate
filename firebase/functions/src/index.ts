@@ -1591,6 +1591,7 @@ export const onReportCreated = functions
       messageId?: string;
       postId?: string;
       chatId?: string;
+      placeId?: string;
       reason?: string;
       source?: string;
     };
@@ -1599,6 +1600,8 @@ export const onReportCreated = functions
     const eventId = isSafeDocId(report.eventId) ? report.eventId : null;
     const postId = isSafeDocId(report.postId) ? report.postId : null;
     const chatId = isSafeDocId(report.chatId) ? report.chatId : null;
+    // Never a document path here. Older builds sent the place id as targetUserId.
+    const placeId = report.source === 'place' ? String(report.placeId ?? report.targetUserId ?? '').slice(0, 300) : null;
 
     // Decide the alert first. The same reporter reporting the same person
     // again within the hour is a duplicate and gets no alert of its own. The
@@ -1607,7 +1610,7 @@ export const onReportCreated = functions
     // is exactly what a moderator may need.
     const reporterKey = throttleKey('reporter', String(report.reporterId ?? ''));
     const pairClaim = await claimThrottleSlot(
-      `reportpair_${throttleKey('pair', String(report.reporterId ?? ''), String(report.targetUserId ?? ''))}`,
+      `reportpair_${throttleKey('pair', String(report.reporterId ?? ''), String(placeId ?? report.targetUserId ?? ''))}`,
       1,
     );
     const reporterClaim = pairClaim.allowed
@@ -1632,6 +1635,7 @@ export const onReportCreated = functions
         matchId,
         eventId,
         chatId,
+        placeId,
         reason: shorten(report.reason),
         source: shorten(report.source),
         alert: alertDecision,
@@ -1678,7 +1682,7 @@ export const onReportCreated = functions
         evidence.cityPost = postSnap.exists ? { id: postSnap.id, ...postSnap.data() } : null;
         // The photo too, kept apart from the post so deleting the post doesn't remove it.
         try {
-          evidence.cityPostPhoto = await keepPostPhotoEvidence(admin.storage().bucket(), postSnap.data(), reportId);
+          evidence.cityPostPhoto = await keepPostPhotoEvidence(admin.storage().bucket(), postSnap.data(), postId);
         } catch (error) {
           console.error('onReportCreated: post photo copy failed', { reportId, postId, error });
         }
@@ -1730,6 +1734,7 @@ export const onReportCreated = functions
       ? `Pack Day ${eventId}${eventFound ? (eventCancelled ? ' (already cancelled)' : '') : ' (event not found)'}`
       : postId ? `city post ${postId}`
         : chatId ? `private chat ${chatId}`
+        : placeId ? `place ${placeId}`
           : `match ${matchId ?? 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless
