@@ -102,7 +102,7 @@ function postsQuery(city: string, ...rest: QueryConstraint[]) {
 export async function loadCategoryCounts(
   city: string,
   seen: Partial<Record<PostTemplate, number>>,
-  blocked: ReadonlySet<string> = new Set(),
+  blocked: ReadonlySet<string>,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());

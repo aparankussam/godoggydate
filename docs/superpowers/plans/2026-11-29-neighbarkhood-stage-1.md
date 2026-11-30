@@ -175,7 +175,7 @@ export function tileDetail(template: PostTemplate, count: number, newCount: numb
 export function timeLeft(expiresAtMs: number, nowMs: number): string; // "6 days left", "5h left", "ends soon" under 1h
 
 // each lib
-loadCategoryCounts(city: string, seen: Partial<Record<PostTemplate, number>>): Promise<{ all: number; byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost }> }>
+loadCategoryCounts(city: string, seen: Partial<Record<PostTemplate, number>>, blocked: ReadonlySet<string>): Promise<{ all: number; byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost }> }>
 loadPostsPage(input: { city: string; template?: PostTemplate; blocked: ReadonlySet<string>; cursor?: unknown }): Promise<{ posts: CityPost[]; cursor: unknown | null }>
 loadPost(postId: string): Promise<CityPost | null>
 loadResponses(post: CityPost, uid: string, blocked: ReadonlySet<string>): Promise<{ mine: ResponseKind | null; names: Array<{ uid: string; kind: ResponseKind }> }>
