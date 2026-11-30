@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, StyleSheet, Text,
+  ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, SafeAreaView, StyleSheet, Text,
   TextInput, View,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
@@ -51,6 +51,14 @@ export default function CityChatScreen() {
   const sendingRef = useRef(false); // state alone lets a same-frame double tap through
   const endingRef = useRef(false);
   const listRef = useRef<FlatList<ChatMessage>>(null);
+  const [typing, setTyping] = useState(false);
+  const toEnd = () => listRef.current?.scrollToEnd({ animated: false });
+
+  useEffect(() => {
+    const show = Keyboard.addListener('keyboardDidShow', () => setTyping(true));
+    const hide = Keyboard.addListener('keyboardDidHide', () => setTyping(false));
+    return () => { show.remove(); hide.remove(); };
+  }, []);
 
   const refreshBlocked = useCallback(() => {
     if (uid) void getBlockedUserIds(uid).then(setBlocked);
@@ -131,7 +139,8 @@ export default function CityChatScreen() {
     const label = POST_TEMPLATES[chat.template]?.label ?? 'Post';
     body = (
       <KeyboardAvoidingView style={styles.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <View style={styles.top}>
+        {/* Hidden while typing: on a small phone it leaves the messages no room above the keyboard. */}
+        <View style={[styles.top, typing && styles.hidden]}>
           <InkLink
             label={`${label}: ${shorten(chat.postText, 60)}`}
             onPress={() => router.push({ pathname: '/pack/post/[id]', params: { id: chat.postId } })}
@@ -158,8 +167,10 @@ export default function CityChatScreen() {
           data={messages}
           keyExtractor={(m) => m.id}
           contentContainerStyle={styles.list}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: false })}
+          onContentSizeChange={toEnd}
+          onLayout={toEnd}
           keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
           ListEmptyComponent={<Text style={[type.body, styles.centerText]}>Say hi and sort out the details here.</Text>}
           renderItem={({ item }) => {
             const mine = item.uid === uid;
@@ -240,6 +251,7 @@ const styles = StyleSheet.create({
   centerText: { textAlign: 'center' },
   top: { paddingHorizontal: 16, gap: 8 },
   endings: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  hidden: { display: 'none' },
   tipButton: { alignSelf: 'flex-start', marginTop: 10 },
   list: { paddingHorizontal: 16, paddingVertical: 12, flexGrow: 1 },
   composer: { backgroundColor: colors.paper, borderTopWidth: 2.5, borderColor: colors.ink, padding: 12, gap: 8 },
