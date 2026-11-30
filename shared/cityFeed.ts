@@ -37,6 +37,11 @@ export const CITY_FEED_LIMITS = {
   cleanupGraceHours: 24,
   /** Account must be at least this old to post, unless they attended a Pack Day. */
   minAccountAgeDays: 3,
+  maxRepliesPerDay: 20,
+  /** One-tap answer changes a day, cheers included. */
+  maxAnswersPerDay: 60,
+  /** Least time between two pushes about answers on one post. */
+  postPushGapMs: 60 * 60 * 1000,
 } as const;
 
 /** When a post stops showing: the template's lifetime from creation. */
@@ -105,9 +110,84 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
   return { ok: true, value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}) } };
 }
 
+// ── Endings ────────────────────────────────────────────────────────────────────
+
+export type PostOutcome = 'answered' | 'all_clear' | 'closed' | 'cancelled'; // stage 4 adds gifted, sorted, reunited
+export type CloseAction = 'close' | 'answered' | 'all_clear' | 'cancel' | 'claim'; // 'claim' = older builds
+export type EndingAction = Exclude<CloseAction, 'claim'> | 'delete';
+
+/** How long a closed post keeps showing. */
+export const CLOSED_SHOWN_MS = 24 * 60 * 60 * 1000;
+
+/** The ending that counts as success for this kind of post, if it has one. */
+export function mainEnding(template: PostTemplate): 'answered' | 'all_clear' | null {
+  if (template === 'ask' || template === 'recommend') return 'answered';
+  return template === 'heads_up' ? 'all_clear' : null;
+}
+
+/** The outcome of closing a post this way, or null when it doesn't fit the post. */
+export function closeOutcome(template: PostTemplate, action: CloseAction): PostOutcome | null {
+  if (action === 'close' || action === 'claim') return 'closed';
+  if (action === 'cancel') return template === 'walk_buddy' ? 'cancelled' : null;
+  return mainEnding(template) === action ? action : null;
+}
+
+export function outcomeLine(outcome: PostOutcome): string {
+  switch (outcome) {
+    case 'answered': return 'Answered';
+    case 'all_clear': return 'All clear';
+    case 'closed': return 'Closed';
+    case 'cancelled': return 'Cancelled';
+  }
+}
+
+/** The endings offered besides the main one. */
+export function moreEndings(template: PostTemplate): EndingAction[] {
+  return template === 'walk_buddy' ? ['close', 'cancel', 'delete'] : ['close', 'delete'];
+}
+
+/** Button and confirm-dialog copy; the dialog's other button is "Not now". */
+export const ENDINGS: Record<EndingAction, { label: string; title: string; body: string; confirm: string }> = {
+  answered: { label: 'Got my answer', title: 'Got your answer?', body: 'The post closes and shows as Answered for a day.', confirm: 'Close it' },
+  all_clear: { label: 'All clear', title: 'All clear?', body: 'The post closes and shows as All clear for a day.', confirm: 'Close it' },
+  close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day, then it’s gone.', confirm: 'Close it' },
+  cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'Everyone who’s in will be told.', confirm: 'Cancel walk' },
+  delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies go with it. This can’t be undone.', confirm: 'Delete' },
+};
+
+/** Live, or closed less than a day ago. */
+export function isPostShown(post: { expiresAtMs: number; closedAtMs?: number }, nowMs: number): boolean {
+  return post.closedAtMs ? nowMs - post.closedAtMs < CLOSED_SHOWN_MS : isPostLive(post, nowMs);
+}
+
+// ── Replies ────────────────────────────────────────────────────────────────────
+
+export const QUICK_REPLIES = ['On my way', 'Running late', 'Next time!'] as const;
+
+/** Shape check only, like validatePostFields. */
+export function validateReply(text: unknown): { ok: true; value: string } | { ok: false; message: string } {
+  const value = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!value) return { ok: false, message: 'Write a few words first.' };
+  if (value.length > CITY_FEED_LIMITS.maxTextLength) {
+    return { ok: false, message: `Keep it to ${CITY_FEED_LIMITS.maxTextLength} characters.` };
+  }
+  return { ok: true, value };
+}
+
+export function replyGate(input: {
+  expiresAtMs: number; closedAtMs: number; claimed: boolean; nowMs: number; profileComplete: boolean; blocked: boolean;
+}): { ok: true } | { ok: false; message: string } {
+  // Blocked either way: the message must not reveal who blocked whom.
+  if (input.blocked) return { ok: false, message: 'You can’t reply to this post.' };
+  if (input.closedAtMs > 0 || input.claimed) return { ok: false, message: 'This post has ended.' };
+  if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
+  if (!input.profileComplete) return { ok: false, message: 'Finish your dog’s profile to reply.' };
+  return { ok: true };
+}
+
 // ── One-tap answers ────────────────────────────────────────────────────────────
 
-export type ResponseKind = 'in' | 'want' | 'help' | 'same' | 'seen' | 'all_clear' | 'mine';
+export type ResponseKind = 'in' | 'want' | 'help' | 'same' | 'seen' | 'all_clear' | 'mine' | 'cheer';
 /** Who may see who answered: everyone, only the post's author, or nobody. */
 export type ResponseVisibility = 'everyone' | 'author' | 'none';
 export type ResponseCounts = Partial<Record<ResponseKind, number>>;
@@ -131,11 +211,18 @@ export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: Response
 /** Whether this member may give this answer to this post, and who will see it. */
 export function responseGate(input: {
   template: PostTemplate; kind: ResponseKind; authorUid: string; uid: string;
-  expiresAtMs: number; claimed: boolean; nowMs: number; profileComplete: boolean; blocked: boolean;
+  expiresAtMs: number; closedAtMs: number; claimed: boolean; nowMs: number; profileComplete: boolean; blocked: boolean;
 }): { ok: true; visibility: ResponseVisibility } | { ok: false; message: string } {
   if (input.uid === input.authorUid) return { ok: false, message: 'This is your own post.' };
   // Blocked either way: the message must not reveal who blocked whom.
   if (input.blocked) return { ok: false, message: 'You can’t answer this post.' };
+  // Cheer is the one answer a closed post takes, so it isn't listed in POST_RESPONSES.
+  if (input.kind === 'cheer') {
+    return input.closedAtMs > 0 && isPostShown(input, input.nowMs)
+      ? { ok: true, visibility: 'none' }
+      : { ok: false, message: 'You can cheer once a post has ended.' };
+  }
+  if (input.closedAtMs > 0) return { ok: false, message: 'This post has ended.' };
   if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
   if (input.claimed) return { ok: false, message: 'This one is already taken care of.' };
   if (!input.profileComplete) return { ok: false, message: 'Finish your dog’s profile to answer posts.' };
@@ -174,19 +261,42 @@ export function responseLine(kind: ResponseKind, count: number, names: string[])
     case 'seen': return `Seen by ${count} ${one ? 'neighbor' : 'neighbors'}`;
     case 'all_clear': return `${count} ${one ? 'says' : 'say'} all clear`;
     case 'mine': return `${count} ${one ? 'says' : 'say'} it might be theirs`;
+    case 'cheer': return `${count} ${one ? 'cheer' : 'cheers'}`;
   }
 }
 
 // ── Client reads ───────────────────────────────────────────────────────────────
 
+export interface LastReply { id: string; uid: string; dogName: string; text: string; createdAtMs: number }
+export type CityReply = LastReply;
+
+/** A cityPosts/{postId}/cityReplies/ document, or a post's lastReply. */
+export function toCityReply(id: string, data: Record<string, unknown>): CityReply {
+  return {
+    id,
+    uid: String(data.uid ?? ''),
+    dogName: String(data.dogName || 'A dog'),
+    text: String(data.text ?? ''),
+    createdAtMs: Number(data.createdAtMs ?? 0),
+  };
+}
+
 export interface CityPost {
   id: string; authorUid: string; authorDogName: string; template: PostTemplate;
   text: string; place: string; claimed: boolean; category?: RecommendCategory;
   createdAtMs: number; expiresAtMs: number; responseCounts: ResponseCounts;
+  /** Last post, reply or close. */
+  activityAtMs: number;
+  /** Last one-tap answer; 0 when none. */
+  answeredAtMs: number;
+  /** 0 while open. */
+  closedAtMs: number;
+  outcome?: PostOutcome; replyCount: number; lastReply?: LastReply;
 }
 
 /** A cityPosts/ document as read by the apps; older posts lack some fields. */
 export function toCityPost(id: string, data: Record<string, unknown>): CityPost {
+  const lastReply = data.lastReply as Record<string, unknown> | null | undefined;
   return {
     id,
     authorUid: String(data.authorUid ?? ''),
@@ -199,11 +309,17 @@ export function toCityPost(id: string, data: Record<string, unknown>): CityPost 
     createdAtMs: Number(data.createdAtMs ?? 0),
     expiresAtMs: Number(data.expiresAtMs ?? 0),
     responseCounts: (data.responseCounts ?? {}) as ResponseCounts,
+    activityAtMs: Number(data.activityAtMs ?? data.createdAtMs ?? 0),
+    answeredAtMs: Number(data.answeredAtMs ?? 0),
+    closedAtMs: Number(data.closedAtMs ?? 0),
+    ...(typeof data.outcome === 'string' ? { outcome: data.outcome as PostOutcome } : {}),
+    replyCount: Number(data.replyCount ?? 0),
+    ...(lastReply ? { lastReply: toCityReply(String(lastReply.id ?? ''), lastReply) } : {}),
   };
 }
 
 export function visiblePosts(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
-  return posts.filter((p) => isPostLive(p, nowMs) && !blocked.has(p.authorUid));
+  return posts.filter((p) => isPostShown(p, nowMs) && !blocked.has(p.authorUid));
 }
 
 export function visibleAnswers<T extends { uid: string }>(answers: T[], blocked: ReadonlySet<string>): T[] {
@@ -233,6 +349,63 @@ export type CategoryCounts = {
   byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost }>;
 };
 
+/** Tile counts without the live posts of blocked authors, which count queries can't leave out. */
+export function subtractBlocked(
+  counts: CategoryCounts, blockedPosts: CityPost[], seen: Partial<Record<PostTemplate, number>>, nowMs: number,
+): CategoryCounts {
+  let all = counts.all;
+  const byTemplate = { ...counts.byTemplate };
+  for (const post of blockedPosts) {
+    const tile = byTemplate[post.template];
+    if (!tile || !isPostLive(post, nowMs)) continue;
+    all = Math.max(0, all - 1);
+    const count = Math.max(0, tile.count - 1);
+    const unseen = post.createdAtMs > (seen[post.template] ?? 0) ? 1 : 0;
+    byTemplate[post.template] = { ...tile, count, newCount: Math.max(0, Math.min(count, tile.newCount - unseen)) };
+  }
+  return { all, byTemplate };
+}
+
+// ── Activity and Mine ──────────────────────────────────────────────────────────
+
+type ActivityKind = 'posted' | 'replied' | 'closed';
+
+/** The newest thing that happened to a post, or null when a blocked member did it. */
+export function latestActivity(post: CityPost, blocked: ReadonlySet<string>):
+  { kind: ActivityKind; actorUid: string; actorName: string; text: string } | null {
+  const reply = post.lastReply;
+  const byAuthor = { actorUid: post.authorUid, actorName: post.authorDogName };
+  const latest = post.closedAtMs > 0 && post.closedAtMs >= post.activityAtMs
+    ? { kind: 'closed' as const, ...byAuthor, text: outcomeLine(post.outcome ?? 'closed') }
+    : reply && reply.createdAtMs >= post.activityAtMs
+      ? { kind: 'replied' as const, actorUid: reply.uid, actorName: reply.dogName, text: reply.text }
+      : { kind: 'posted' as const, ...byAuthor, text: post.text };
+  return blocked.has(latest.actorUid) ? null : latest;
+}
+
+export function activityLine(kind: ActivityKind, name: string): string {
+  if (kind === 'closed') return `${name} closed it`;
+  return `${name} ${kind}`;
+}
+
+/** Whether Mine marks a post new: someone else acted on it, or (for its author) answered it. */
+export function isMineNew(post: CityPost, uid: string, seenAtMs: number): boolean {
+  const actor = latestActivity(post, new Set())?.actorUid;
+  return (post.activityAtMs > seenAtMs && actor !== uid) || (post.authorUid === uid && post.answeredAtMs > seenAtMs);
+}
+
+/** A list's order. Outside All, closed posts go last; Ask puts unanswered live posts first. */
+export function sortForList(template: PostTemplate | 'all', posts: CityPost[], nowMs: number): CityPost[] {
+  const byActivity = template === 'all' || template === 'ask';
+  const rank = (p: CityPost) => {
+    if (template === 'all') return 0;
+    if (p.closedAtMs > 0) return 2;
+    return template === 'ask' && p.replyCount === 0 && isPostLive(p, nowMs) ? 0 : 1;
+  };
+  return [...posts].sort((a, b) => rank(a) - rank(b)
+    || (byActivity ? b.activityAtMs - a.activityAtMs : b.createdAtMs - a.createdAtMs));
+}
+
 const EMPTY_TILE: Record<PostTemplate, string> = {
   walk_buddy: 'Plan the first walk',
   free_lend: 'Give the first thing',
@@ -243,13 +416,16 @@ const EMPTY_TILE: Record<PostTemplate, string> = {
   found_dog: 'None right now',
 };
 
+/** `text` cut to `max` characters with "…", by code point, so an emoji is never cut in half. */
+export function shorten(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
+}
+
 /** The line under a category tile. */
 export function tileDetail(template: PostTemplate, count: number, newCount: number, newest?: CityPost): string {
   if (count <= 0) return EMPTY_TILE[template];
-  if (newest && template === 'heads_up') {
-    const chars = Array.from(newest.text); // by code point, so an emoji is never cut in half
-    return chars.length > 28 ? `${chars.slice(0, 28).join('')}…` : newest.text;
-  }
+  if (newest && template === 'heads_up') return shorten(newest.text, 28);
   if (newest && template === 'found_dog') return `Near ${newest.place}`;
   return newCount > 0 ? `${newCount} new` : 'Nothing new';
 }

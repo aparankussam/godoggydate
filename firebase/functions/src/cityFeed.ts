@@ -190,6 +190,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
           authorUid: post.authorUid,
           uid,
           expiresAtMs: post.expiresAtMs,
+          closedAtMs: Number(post.closedAtMs ?? 0),
           claimed: post.claimed === true,
           nowMs: Date.now(),
           profileComplete: isCompleteDog(dog?.data()),

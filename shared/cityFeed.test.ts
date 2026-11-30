@@ -17,7 +17,21 @@ import {
   tileDetail,
   timeLeft,
   fillPage,
+  POST_TEMPLATE_KEYS,
+  closeOutcome,
+  mainEnding,
+  moreEndings,
+  outcomeLine,
+  isPostShown,
+  validateReply,
+  replyGate,
+  latestActivity,
+  activityLine,
+  isMineNew,
+  sortForList,
+  subtractBlocked,
 } from './cityFeed.ts';
+import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
 
 const H = 60 * 60 * 1000;
 const DAY = 24 * H;
@@ -54,7 +68,7 @@ test('functions mirror matches shared/cityFeed.ts', () => {
 });
 
 const base = { template: 'walk_buddy' as const, kind: 'in' as const, authorUid: 'a', uid: 'b',
-  expiresAtMs: 10, claimed: false, nowMs: 5, profileComplete: true, blocked: false };
+  expiresAtMs: 10, claimed: false, closedAtMs: 0, nowMs: 5, profileComplete: true, blocked: false };
 
 test('answer gate', () => {
   assert.deepEqual(responseGate(base), { ok: true, visibility: 'everyone' });
@@ -173,4 +187,105 @@ test('a page stops at the end of the list, and resumes from a cursor', async () 
   const fetch = async (cursor: number | null) => { asked.push(cursor); return { posts: [mk('old', 'a', 1)], cursor: null }; };
   assert.deepEqual(await fillPage(fetch, new Set(), 5, 7), { posts: [], cursor: null });
   assert.deepEqual(asked, [7]);
+});
+
+const post = (over: Record<string, unknown> = {}, id = 'p') =>
+  toCityPost(id, { authorUid: 'a', authorDogName: 'Otis', template: 'ask', text: 'Vet?', createdAtMs: 100, expiresAtMs: 1_000_000, ...over });
+const reply = { id: 'r', uid: 'm', dogName: 'Mochi', text: 'See you there', createdAtMs: 300 };
+
+test('old posts read without the new fields', () => {
+  const p = post();
+  assert.equal(p.activityAtMs, 100); assert.equal(p.answeredAtMs, 0); assert.equal(p.closedAtMs, 0);
+  assert.equal(p.replyCount, 0); assert.equal(p.outcome, undefined); assert.equal(p.lastReply, undefined);
+});
+
+test('which ending fits which post', () => {
+  assert.equal(closeOutcome('ask', 'answered'), 'answered');
+  assert.equal(closeOutcome('recommend', 'answered'), 'answered');
+  assert.equal(closeOutcome('heads_up', 'all_clear'), 'all_clear');
+  assert.equal(closeOutcome('walk_buddy', 'cancel'), 'cancelled');
+  assert.equal(closeOutcome('free_lend', 'claim'), 'closed');
+  for (const t of POST_TEMPLATE_KEYS) assert.equal(closeOutcome(t, 'close'), 'closed');
+  assert.equal(closeOutcome('walk_buddy', 'answered'), null);
+  assert.equal(closeOutcome('ask', 'all_clear'), null);
+  assert.equal(closeOutcome('ask', 'cancel'), null);
+  assert.equal(mainEnding('ask'), 'answered'); assert.equal(mainEnding('heads_up'), 'all_clear');
+  assert.equal(mainEnding('free_lend'), null);
+  assert.deepEqual(moreEndings('walk_buddy'), ['close', 'cancel', 'delete']);
+  assert.deepEqual(moreEndings('ask'), ['close', 'delete']);
+  assert.deepEqual(['answered', 'all_clear', 'closed', 'cancelled'].map((o) => outcomeLine(o as PostOutcome)),
+    ['Answered', 'All clear', 'Closed', 'Cancelled']);
+});
+
+test('closed posts stay shown for a day', () => {
+  assert.equal(isPostShown({ expiresAtMs: 50, closedAtMs: 50 }, 50 + DAY - 1), true);
+  assert.equal(isPostShown({ expiresAtMs: 50, closedAtMs: 50 }, 50 + DAY), false);
+  assert.equal(isPostShown({ expiresAtMs: 50 }, 60), false);
+  assert.equal(visiblePosts([post({ closedAtMs: 10, expiresAtMs: 10 })], new Set(), 20).length, 1);
+});
+
+test('reply text and reply gate', () => {
+  assert.deepEqual(validateReply('  hi   there '), { ok: true, value: 'hi there' });
+  assert.deepEqual(validateReply('   '), { ok: false, message: 'Write a few words first.' });
+  assert.deepEqual(validateReply('x'.repeat(281)), { ok: false, message: 'Keep it to 280 characters.' });
+  assert.equal(validateReply(42).ok, false);
+  const g = { expiresAtMs: 10, closedAtMs: 0, claimed: false, nowMs: 5, profileComplete: true, blocked: false };
+  assert.deepEqual(replyGate(g), { ok: true });
+  assert.deepEqual(replyGate({ ...g, blocked: true }), { ok: false, message: 'You can’t reply to this post.' });
+  assert.deepEqual(replyGate({ ...g, closedAtMs: 4 }), { ok: false, message: 'This post has ended.' });
+  assert.deepEqual(replyGate({ ...g, claimed: true }), { ok: false, message: 'This post has ended.' });
+  assert.deepEqual(replyGate({ ...g, nowMs: 10 }), { ok: false, message: 'This post has expired.' });
+  assert.deepEqual(replyGate({ ...g, profileComplete: false }), { ok: false, message: 'Finish your dog’s profile to reply.' });
+});
+
+test('cheer only on a closed post', () => {
+  const c = { ...base, kind: 'cheer' as const };
+  assert.deepEqual(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4 }), { ok: true, visibility: 'none' });
+  assert.deepEqual(responseGate(c), { ok: false, message: 'You can cheer once a post has ended.' });
+  assert.equal(responseGate({ ...c, closedAtMs: 4, uid: 'a' }).ok, false);
+  assert.deepEqual(responseGate({ ...base, closedAtMs: 4 }), { ok: false, message: 'This post has ended.' });
+  assert.equal(responseLine('cheer', 1, []), '1 cheer');
+  assert.equal(responseLine('cheer', 3, []), '3 cheers');
+});
+
+test('latest activity', () => {
+  assert.deepEqual(latestActivity(post(), new Set()), { kind: 'posted', actorUid: 'a', actorName: 'Otis', text: 'Vet?' });
+  assert.deepEqual(latestActivity(post({ activityAtMs: 300, lastReply: reply, replyCount: 1 }), new Set()),
+    { kind: 'replied', actorUid: 'm', actorName: 'Mochi', text: 'See you there' });
+  assert.deepEqual(latestActivity(post({ activityAtMs: 400, closedAtMs: 400, outcome: 'answered', lastReply: reply }), new Set()),
+    { kind: 'closed', actorUid: 'a', actorName: 'Otis', text: 'Answered' });
+  assert.equal(latestActivity(post({ activityAtMs: 300, lastReply: reply }), new Set(['m'])), null);
+  assert.equal(activityLine('posted', 'Otis'), 'Otis posted');
+  assert.equal(activityLine('replied', 'Mochi'), 'Mochi replied');
+  assert.equal(activityLine('closed', 'Otis'), 'Otis closed it');
+});
+
+test('mine: what counts as new', () => {
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 200), true);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: reply }), 'a', 300), false);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'a' } }), 'a', 200), false);
+  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'a', 200), true);
+  assert.equal(isMineNew(post({ answeredAtMs: 250 }), 'm', 200), false);
+  assert.equal(isMineNew(post({ activityAtMs: 300, lastReply: { ...reply, uid: 'z' } }), 'm', 200), true);
+});
+
+test('list order', () => {
+  const answered = post({ createdAtMs: 100, activityAtMs: 500, replyCount: 2 }, 'answered');
+  const open = post({ createdAtMs: 200 }, 'unanswered');
+  const closed = post({ createdAtMs: 300, closedAtMs: 900, expiresAtMs: 900, activityAtMs: 900 }, 'closed');
+  const ids = (t: PostTemplate | 'all') => sortForList(t, [answered, open, closed], 1000).map((p) => p.id);
+  assert.deepEqual(ids('ask'), ['unanswered', 'answered', 'closed']);
+  assert.deepEqual(ids('free_lend'), ['unanswered', 'answered', 'closed']);
+  assert.deepEqual(ids('all'), ['closed', 'answered', 'unanswered']);
+});
+
+test('blocked authors are taken out of tile counts', () => {
+  const byTemplate = Object.fromEntries(POST_TEMPLATE_KEYS.map((k) => [k, { count: 0, newCount: 0 }])) as CategoryCounts['byTemplate'];
+  byTemplate.ask = { count: 2, newCount: 2 }; byTemplate.heads_up = { count: 1, newCount: 0 };
+  const blockedPosts = [post({ authorUid: 'x', createdAtMs: 500 }), post({ authorUid: 'x', template: 'heads_up', createdAtMs: 50 }),
+    post({ authorUid: 'x', expiresAtMs: 10 })];
+  const out = subtractBlocked({ all: 3, byTemplate }, blockedPosts, { ask: 100, heads_up: 100 }, 20);
+  assert.equal(out.all, 1);
+  assert.deepEqual(out.byTemplate.ask, { count: 1, newCount: 1 });
+  assert.deepEqual(out.byTemplate.heads_up, { count: 0, newCount: 0 });
 });
