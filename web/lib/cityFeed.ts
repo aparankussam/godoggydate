@@ -12,7 +12,7 @@ import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
   applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
-  subtractBlocked, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
+  subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
   visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
@@ -158,14 +158,16 @@ async function loadNextWalk(city: string, blocked: ReadonlySet<string>): Promise
  *  With `cityKey`, Sniff Spots also counts the city's places and new spots. */
 export async function loadCategoryCounts(
   city: string,
+  uid: string,
   seen: Partial<Record<PostTemplate, number>>,
   blocked: ReadonlySet<string>,
   cityKey?: string,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
-  const [all, rows] = await Promise.all([
+  const [all, own, rows] = await Promise.all([
     count(live),
+    getDocs(postsQuery(city, where('authorUid', '==', uid))),
     Promise.all(POST_TEMPLATE_KEYS.map(async (template) => {
       const mine = where('template', '==', template);
       const [liveCount, unseen] = await Promise.all([
@@ -182,7 +184,10 @@ export async function loadCategoryCounts(
       return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest, ...(places === undefined ? {} : { places }) }] as const;
     })),
   ]);
-  const counts: CategoryCounts = { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] };
+  const counts = subtractOwnUnseen(
+    { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
+    own.docs.map((d) => toCityPost(d.id, d.data())), seen, Date.now(),
+  );
   if (blocked.size === 0) return counts;
   // Count queries can't exclude authors, so fetch blocked members' posts (30 per `in`) and subtract.
   const ids = [...blocked];
@@ -195,9 +200,9 @@ export async function loadCategoryCounts(
 
 /** New posts across every category since each was last opened (the Pack Days
  *  link to the Neighbarkhood); 0 when the counts can't be read. */
-export async function loadNewActivityCount(city: string, blocked: ReadonlySet<string>): Promise<number> {
+export async function loadNewActivityCount(city: string, uid: string, blocked: ReadonlySet<string>): Promise<number> {
   try {
-    const counts = await loadCategoryCounts(city, await readSeen(), blocked);
+    const counts = await loadCategoryCounts(city, uid, await readSeen(), blocked);
     return POST_TEMPLATE_KEYS.reduce((sum, template) => sum + counts.byTemplate[template].newCount, 0);
   } catch {
     return 0;

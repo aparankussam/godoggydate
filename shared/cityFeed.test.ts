@@ -31,6 +31,7 @@ import {
   applyPostChanges,
   sortForList,
   subtractBlocked,
+  subtractOwnUnseen,
   pickEnding,
   pickLabel,
   postOutcomeLine,
@@ -333,6 +334,16 @@ test('blocked authors are taken out of tile counts', () => {
   assert.equal(out.all, 1);
   assert.deepEqual(out.byTemplate.ask, { count: 1, newCount: 1 });
   assert.deepEqual(out.byTemplate.heads_up, { count: 0, newCount: 0 });
+});
+
+test('own posts are never new to their author', () => {
+  const byTemplate = Object.fromEntries(POST_TEMPLATE_KEYS.map((k) => [k, { count: 0, newCount: 0 }])) as CategoryCounts['byTemplate'];
+  byTemplate.ask = { count: 3, newCount: 2 }; byTemplate.heads_up = { count: 1, newCount: 1 };
+  const own = [post({ createdAtMs: 500 }), post({ createdAtMs: 50 }), post({ template: 'heads_up', createdAtMs: 500, expiresAtMs: 10 })];
+  const out = subtractOwnUnseen({ all: 4, byTemplate }, own, { ask: 100, heads_up: 100 }, 20);
+  assert.equal(out.all, 4);
+  assert.deepEqual(out.byTemplate.ask, { count: 3, newCount: 1 }); // the seen one and the expired one don't count
+  assert.deepEqual(out.byTemplate.heads_up, { count: 1, newCount: 1 });
 });
 
 const chatData = { postId: 'p', template: 'free_lend', postText: 'Crate', posterUid: 'a', posterDogName: 'Otis',

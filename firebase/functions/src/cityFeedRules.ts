@@ -564,6 +564,19 @@ export function subtractBlocked(
   return { all, byTemplate };
 }
 
+/** The member's own posts are never new to them: takes their unseen live posts off the new counts. */
+export function subtractOwnUnseen(
+  counts: CategoryCounts, ownPosts: CityPost[], seen: Partial<Record<PostTemplate, number>>, nowMs: number,
+): CategoryCounts {
+  const byTemplate = { ...counts.byTemplate };
+  for (const post of ownPosts) {
+    const tile = byTemplate[post.template];
+    if (!tile || !isPostLive(post, nowMs) || post.createdAtMs <= (seen[post.template] ?? 0)) continue;
+    byTemplate[post.template] = { ...tile, newCount: Math.max(0, tile.newCount - 1) };
+  }
+  return { ...counts, byTemplate };
+}
+
 // ── Activity and Mine ──────────────────────────────────────────────────────────
 
 type ActivityKind = 'posted' | 'replied' | 'closed';

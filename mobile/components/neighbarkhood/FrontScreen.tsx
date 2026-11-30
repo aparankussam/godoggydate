@@ -61,7 +61,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
               if (active) setMine(null);
             });
           const [nextCounts, posts] = await Promise.all([
-            readSeen().then((seen) => loadCategoryCounts(city, seen, blocked, cityKey)),
+            readSeen().then((seen) => loadCategoryCounts(city, uid, seen, blocked, cityKey)),
             loadLatestActivity(city, uid, blocked),
           ]);
           const dogs = await loadDogCards(posts.map((p) => p.authorUid));

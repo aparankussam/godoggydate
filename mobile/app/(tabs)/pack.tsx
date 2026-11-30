@@ -113,7 +113,7 @@ export default function PackDaysTab() {
       if (!user || !myCity || view !== 'days') return undefined;
       let active = true;
       void getBlockedUserIds(user.uid)
-        .then((ids) => loadNewActivityCount(myCity, ids))
+        .then((ids) => loadNewActivityCount(myCity, user.uid, ids))
         .catch(() => 0)
         .then((n) => { if (active) setNewCount(n); });
       return () => { active = false; };
