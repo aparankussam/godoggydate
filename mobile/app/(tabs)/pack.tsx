@@ -21,20 +21,19 @@ import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton
 import { useSession } from '../../lib/session';
 import { listUpcomingPackDays } from '../../lib/packDay';
 import { listPackGroups } from '../../lib/packGroup';
+import { loadNewActivityCount } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
 import Composer from '../../components/neighbarkhood/Composer';
 import LostDogButton from '../../components/LostDogButton';
-import WhereWeGoSection from '../../components/WhereWeGoSection';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
 
-const VIEWS: { id: 'days' | 'feed' | 'spots'; label: string; blurb: string }[] = [
+const VIEWS: { id: 'days' | 'feed'; label: string; blurb: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
   { id: 'feed', label: 'Neighbarkhood', blurb: 'Barks from dog people nearby: ask the Pack, give something away, find a walk buddy.' },
-  { id: 'spots', label: 'Sniff Spots', blurb: 'The vets, groomers and parks your Pack uses. Tag yours; no reviews, just a count.' },
 ];
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
@@ -42,12 +41,6 @@ const HOST_BENEFITS: { icon: GlyphName; text: string }[] = [
   { icon: 'check-circle-outline', text: 'Free to host' },
   { icon: 'calendar-outline', text: 'Pick a park and a time' },
   { icon: 'bell-outline', text: 'We tell nearby dog owners for you' },
-];
-
-// While Pack Days is quiet, two ways in to the other tabs on this screen.
-const nudgeRows = (city?: string): { icon: GlyphName; title: string; view: 'feed' | 'spots' }[] => [
-  { icon: 'chat-outline', title: 'Say hi in the Neighbarkhood', view: 'feed' },
-  { icon: 'map-marker-outline', title: city ? `See where other dogs in ${city} go` : 'See where other dogs go', view: 'spots' },
 ];
 
 export default function PackDaysTab() {
@@ -58,17 +51,20 @@ export default function PackDaysTab() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
-  const [view, setView] = useState<'days' | 'feed' | 'spots'>('days');
+  const [view, setView] = useState<'days' | 'feed'>('days');
   const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
   useEffect(() => setBarking(false), [view]);
 
   // Notification taps open a view with ?view=; cleared so the same link works again.
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
   useEffect(() => {
-    const target = VIEWS.find((v) => v.id === viewParam)?.id;
+    // Sniff Spots was a view here; its old links open the Neighbarkhood category.
+    const spots = viewParam === 'spots';
+    const target = spots ? 'feed' : VIEWS.find((v) => v.id === viewParam)?.id;
     if (!target) return;
     setView(target);
     router.setParams({ view: undefined });
+    if (spots) router.push('/pack/city/recommend');
   }, [viewParam]);
 
   useFocusEffect(
@@ -107,6 +103,21 @@ export default function PackDaysTab() {
         active = false;
       };
     }, [user, reloadToken]),
+  );
+
+  // The one-line link to the Neighbarkhood; again on focus, so it goes once a category is opened.
+  const [newCount, setNewCount] = useState(0);
+  const myCity = profile?.city?.trim();
+  useFocusEffect(
+    useCallback(() => {
+      if (!user || !myCity || view !== 'days') return undefined;
+      let active = true;
+      void getBlockedUserIds(user.uid)
+        .then((ids) => loadNewActivityCount(myCity, ids))
+        .catch(() => 0)
+        .then((n) => { if (active) setNewCount(n); });
+      return () => { active = false; };
+    }, [user, myCity, view, reloadToken]),
   );
 
   const { mine, nearby, elsewhere } = useMemo(() => {
@@ -166,6 +177,7 @@ export default function PackDaysTab() {
       <ScrollView
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
+        automaticallyAdjustKeyboardInsets
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={colors.ink} />}
       >
         <View style={styles.headerRow}>
@@ -203,8 +215,6 @@ export default function PackDaysTab() {
           ? <Composer onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
           : <FrontScreen uid={user.uid} city={profile?.city?.trim()} reloadToken={reloadToken} />
         )}
-
-        {view === 'spots' && <WhereWeGoSection uid={user.uid} city={profile?.city} />}
 
         {view === 'days' && !canHost && events && (
           <Paper style={styles.setupCard}>
@@ -264,24 +274,19 @@ export default function PackDaysTab() {
             ) : (
               nearby.map((e) => <PackDayCard key={e.id} event={e} />)
             )}
-
-            {nearby.length === 0 && (
-              <View style={styles.nudgeList}>
-                {nudgeRows(profile?.city?.trim()).map((n) => (
-                  <Pressable
-                    key={n.view}
-                    onPress={() => setView(n.view)}
-                    accessibilityRole="button"
-                    style={styles.nudgeRow}
-                  >
-                    <View style={styles.nudgeIcon}><Glyph name={n.icon} size={18} /></View>
-                    <Text style={styles.nudgeTitle}>{n.title}</Text>
-                    <Glyph name="chevron-right" size={18} />
-                  </Pressable>
-                ))}
-              </View>
-            )}
           </View>
+        )}
+
+        {newCount > 0 && !!myCity && (
+          <Pressable
+            onPress={() => setView('feed')}
+            accessibilityRole="button"
+            style={styles.newRow}
+          >
+            <View style={styles.newIcon}><Glyph name="chat-outline" size={18} /></View>
+            <Text style={styles.newText}>{newCount} new in the Neighbarkhood</Text>
+            <Glyph name="chevron-right" size={18} />
+          </Pressable>
         )}
 
         {events && (groups.mine.length > 0 || nearbyGroups.length > 0 || canHost) && (
@@ -360,13 +365,13 @@ const styles = StyleSheet.create({
   setupBody: { marginBottom: 12 },
   block: { marginBottom: 20 },
   retryBtn: { alignSelf: 'flex-start', marginTop: 10 },
-  // One bordered track holding all three, so it reads as "pick one of these"
+  // One bordered track holding both, so it reads as "pick one of these"
   // rather than three separate buttons.
   switchRow: {
     flexDirection: 'row', alignSelf: 'flex-start', gap: 2, padding: 3, marginBottom: 16,
     borderWidth: 2, borderColor: colors.ink, borderRadius: 999, backgroundColor: colors.cream,
   },
-  chip: { minHeight: 38, paddingHorizontal: 14, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  chip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: colors.ink },
   chipText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   loadingBox: { paddingVertical: 64, alignItems: 'center' },
@@ -389,16 +394,15 @@ const styles = StyleSheet.create({
   benefitList: { alignSelf: 'stretch', gap: 6, marginTop: 10 },
   benefitRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   benefitText: { fontFamily: fonts.bold, fontSize: 13.5, color: colors.ink },
-  nudgeList: { marginTop: 10, gap: 8 },
-  nudgeRow: {
-    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14,
+  newRow: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 48, paddingHorizontal: 14, marginBottom: 14,
     borderWidth: 2, borderColor: colors.ink, borderRadius: 16, backgroundColor: colors.cream,
   },
-  nudgeIcon: {
+  newIcon: {
     width: 34, height: 34, borderRadius: 17, borderWidth: 2, borderColor: colors.ink,
     backgroundColor: colors.note, alignItems: 'center', justifyContent: 'center',
   },
-  nudgeTitle: { flex: 1, fontFamily: fonts.bold, fontSize: 14, color: colors.ink },
+  newText: { flex: 1, fontFamily: fonts.bold, fontSize: 14, color: colors.ink },
   gateIcon: {
     width: 76,
     height: 76,

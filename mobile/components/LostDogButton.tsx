@@ -14,6 +14,7 @@ import { colors, fonts } from '../constants/theme';
 import { onMyActiveAlert, type LostAlert } from '../lib/lostDog';
 import { trackEvent } from '../lib/analytics';
 import SirenIcon from './SirenIcon';
+import { PaperButton } from './pack/kit';
 
 // The tip shows until it is dismissed or the siren is tapped once.
 const HINT_KEY = 'lost_siren_hint_seen';
@@ -41,7 +42,11 @@ export function LostSirenHint({ dogName }: { dogName: string }) {
   );
 }
 
-export default function LostDogButton({ uid, dogName, compact }: { uid: string; dogName: string; compact?: boolean }) {
+export default function LostDogButton({ uid, dogName, compact, row }: {
+  uid: string; dogName: string; compact?: boolean;
+  /** A plain row, for the post type chooser. */
+  row?: boolean;
+}) {
   const [active, setActive] = useState<LostAlert | null>(null);
   useEffect(() => onMyActiveAlert(uid, setActive), [uid]);
 
@@ -50,6 +55,10 @@ export default function LostDogButton({ uid, dogName, compact }: { uid: string; 
     if (compact) markHintSeen();
     router.push(active ? '/lost' : '/lost/now');
   };
+
+  if (row) {
+    return <PaperButton small label={active ? `${dogName} is missing` : 'My dog is lost'} icon="alarm-light" onPress={open} />;
+  }
 
   if (compact) {
     return (

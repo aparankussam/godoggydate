@@ -1,7 +1,8 @@
 // mobile/components/WhereWeGoSection.tsx
 // Profile → "Where we go": tag the vet, groomer, daycare, trainer and park you
-// use. One tap, no reviews or stars. Your tags are visible only to you; other
-// owners see a count once 3+ use the same place (see lib/places.ts).
+// use. One tap, no reviews or stars. A place you add shows to neighbors as a New
+// spot, and with a count once 3+ owners use it; who goes where stays private
+// (see lib/places.ts).
 
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -13,6 +14,11 @@ import { CONTENT_FILTER_MESSAGE, checkContent } from '../../shared/contentFilter
 import { nearbyLine, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, PLACE_NAME_MAX, type PlaceCategory } from '../../shared/places';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PLACE_ICONS } from '../../shared/placeIcons';
+
+/** Shown wherever a place can be added or "We go here" tapped (tagPlace with shareNew). */
+export function spotsSharingCopy(city?: string): string {
+  return `Places you add show to neighbors${city ? ` in ${city}` : ''} as a New spot. Once 3 or more owners use one, others see how many. Who goes where stays private.`;
+}
 
 export default function WhereWeGoSection({ uid, city }: { uid: string; city?: string }) {
   const [tags, setTags] = useState<MyPlaceTag[] | null>(null);
@@ -33,7 +39,7 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
     setBusy(true);
     setError(null);
     try {
-      await tagPlace({ category, name: trimmed });
+      await tagPlace({ category, name: trimmed, shareNew: true });
       setName('');
       load();
     } catch (err) {
@@ -54,7 +60,7 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
     <View style={styles.wrap}>
       <Heading size={22}>Your spots</Heading>
       <Text style={type.soft}>
-        Once 3 or more owners{city ? ` in ${city}` : ''} use a place, others see how many. Your tags stay private.
+        {spotsSharingCopy(city)}
       </Text>
       <Paper>
         {tags?.map((tag) => (
