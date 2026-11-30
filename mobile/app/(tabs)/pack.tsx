@@ -182,7 +182,7 @@ export default function PackDaysTab() {
       >
         <View style={styles.headerRow}>
           <View style={styles.titleRow}>
-            <Text style={styles.title} accessibilityRole="header">{VIEWS.find((v) => v.id === view)?.label}</Text>
+            <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{VIEWS.find((v) => v.id === view)?.label}</Text>
           </View>
           {canHost && anyEvents && (
             <PaperButton small label="Host one" icon="plus" onPress={handleHost} accessibilityLabel="Host a Pack Day" />
