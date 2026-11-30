@@ -11,7 +11,7 @@ import { ageLabel } from '../../../components/discover/DiscoverBits';
 import { useSession } from '../../../lib/session';
 import { emitPostChanged, loadChat, loadPickCandidates, loadPost, pickCityPost } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
-import { isPostLive, pickConfirm, pickEnding, shorten } from '../../../../shared/cityFeed';
+import { isPostLive, pickConfirm, pickEnding, pickLabel, shorten } from '../../../../shared/cityFeed';
 import type { CityChat, CityPost, PostTemplate } from '../../../../shared/cityFeed';
 
 const HEADINGS: Partial<Record<PostTemplate, string>> = {
@@ -145,7 +145,7 @@ export default function PickScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <Gingham />
-      <BackHeader title="Pick who gets it" onBack={goBack} />
+      <BackHeader title={data ? pickLabel(data.post.template) : 'Pick who gets it'} onBack={goBack} />
       {body}
     </SafeAreaView>
   );

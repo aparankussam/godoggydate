@@ -145,7 +145,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
   const picks = own && !closed ? pickEnding(post.template) : null;
-  const claimed = post.claimed || post.pickedAtMs > 0;
+  // A picked Found a Pup still takes "Might be mine", so it isn't shown as claimed.
+  const claimed = takesNoAnswers(post);
   // Hidden until read, and never names a blocked member.
   const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
   const pickAgain = () => router.push({ pathname: '/pack/pick/[id]', params: { id: post.id } });

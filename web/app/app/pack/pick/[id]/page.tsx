@@ -16,7 +16,7 @@ import type { User } from '../../../../../lib/auth';
 import { emitPostChanged, loadChat, loadPickCandidates, loadPost, onTabVisible, pickCityPost } from '../../../../../lib/cityFeed';
 import { ageLabel } from '../../../../../lib/discover';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { isPostLive, pickConfirm, pickEnding, shorten } from '../../../../../../shared/cityFeed';
+import { isPostLive, pickConfirm, pickEnding, pickLabel, shorten } from '../../../../../../shared/cityFeed';
 import type { CityChat, CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 
 const HEADINGS: Partial<Record<PostTemplate, string>> = {
@@ -200,7 +200,7 @@ export default function PickPage({ params }: { params: { id: string } }) {
         >
           <Icon name="chevron-left" size={24} />
         </Link>
-        <h1 className="font-display text-[26px] leading-none text-brown">Pick who gets it</h1>
+        <h1 className="font-display text-[26px] leading-none text-brown">{data ? pickLabel(data.post.template) : 'Pick who gets it'}</h1>
       </header>
       {body}
     </div>
