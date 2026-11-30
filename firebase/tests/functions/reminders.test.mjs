@@ -73,6 +73,15 @@ describe('correctOldAppReminderDone', () => {
   test('a change of repeat settings is left alone', () =>
     staysAt(monthly, { dueDate: plus(due, 30), lastCompletedAt: completed, time: '10:00' }));
 
+  // Due 09:00 New York. A new app computes from the tap, the server stamps lastCompletedAt at sync.
+  const daily = { ...monthly, dueDate: at('2027-01-10T14:00:00Z'), recurrenceDays: 1, repeat: { every: 1, unit: 'day' }, anchorDay: 10 };
+
+  test('a new-app Done synced after the next occurrence is left alone', () =>
+    staysAt(daily, { dueDate: at('2027-01-11T14:00:00Z'), lastCompletedAt: at('2027-01-11T15:00:00Z') }));
+
+  test('a new-app Done from a clock running ahead is left alone', () =>
+    staysAt(daily, { dueDate: at('2027-01-12T14:00:00Z'), lastCompletedAt: at('2027-01-11T13:59:00Z') }));
+
   test('bad stored values are left alone', async () => {
     await Promise.all([
       staysAt(monthly, { dueDate: plus(due, 30), lastCompletedAt: 'yesterday' }),

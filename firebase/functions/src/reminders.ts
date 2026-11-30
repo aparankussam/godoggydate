@@ -39,6 +39,9 @@ export function makeReminderFunctions({ db }: { db: FirebaseFirestore.Firestore 
       // A missing or non-finite recurrenceDays never divides `moved` evenly.
       if (moved <= 0 || moved % (before.recurrenceDays * DAY_MS) !== 0) return;
 
+      // A date already on the calendar is a new app's: `done` is its sync time, which can differ from the tap.
+      if (nextDueTimestamp(before, newDue.toMillis() - 1)?.isEqual(newDue)) return;
+
       const expected = nextDueTimestamp(before, done.toMillis());
       if (!expected || expected.toMillis() === newDue.toMillis()) return;
       await db.runTransaction(async (tx) => {
