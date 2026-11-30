@@ -83,6 +83,8 @@ interface ButtonProps {
   accessibilityHint?: string;
   /** Smaller paper button (min 44pt tall). */
   small?: boolean;
+  /** For a paper toggle: filled in, and announced as selected. */
+  selected?: boolean;
 }
 
 /** The ONE pink action of a screen. Ink text on pink, hard darker bottom edge. */
@@ -108,7 +110,7 @@ export function PinkButton({ label, onPress, icon, disabled, busy, style, access
 }
 
 /** Every other button: paper, ink outline, hard paper-edge bottom. */
-export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small }: ButtonProps) {
+export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -117,8 +119,8 @@ export function PaperButton({ label, onPress, icon, disabled, busy, style, acces
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      style={({ pressed }) => [styles.btn, styles.paperBtn, small && styles.btnSmall, pressed && styles.pressed, off && styles.disabled, style]}
+      accessibilityState={{ disabled: !!off, busy: !!busy, selected }}
+      style={({ pressed }) => [styles.btn, styles.paperBtn, small && styles.btnSmall, selected && styles.paperBtnSelected, pressed && styles.pressed, off && styles.disabled, style]}
     >
       <View pointerEvents="none" style={[styles.edge, styles.paperBtnEdge]} />
       <View style={styles.btnInner}>
@@ -268,6 +270,7 @@ const styles = StyleSheet.create({
   pinkEdge: { height: 6, backgroundColor: colors.primaryDark },
   pinkText: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: ink, textAlign: 'center', flexShrink: 1, letterSpacing: 0.3 },
   paperBtn: { backgroundColor: paper },
+  paperBtnSelected: { backgroundColor: colors.kraft },
   paperBtnEdge: { height: 5, backgroundColor: paperEdge },
   paperBtnText: { fontFamily: fonts.black, fontSize: 16, lineHeight: 21, color: ink, textAlign: 'center', flexShrink: 1 },
   paperBtnTextSmall: { fontSize: 15, lineHeight: 19 },
