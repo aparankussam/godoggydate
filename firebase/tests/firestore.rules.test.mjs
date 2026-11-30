@@ -611,6 +611,42 @@ describe('dog reminders (household)', () => {
     await assertFails(setDoc(doc(google('a'), 'dogs/a/reminders/r2'), { label: text(201), type: 'vet', dueDate: new Date() }));
     await assertFails(setDoc(doc(google('a'), 'dogs/a/reminders/r3'), { label: text(900 * 1024), type: 'vet', dueDate: new Date() }));
   });
+
+  const old = { label: 'Heartworm', type: 'heartworm', dueDate: new Date(), recurrenceDays: 30, createdAt: new Date() };
+  const full = {
+    ...old, time: '09:00', location: 'Vet', repeat: { every: 365, unit: 'week' }, recurrenceDays: 2555,
+    anchorDay: 31, timeZone: 'America/New_York',
+  };
+  /** Pads a reminder to exactly n keys. */
+  const keys = (n) => ({ ...old, ...Object.fromEntries(Array.from({ length: n - Object.keys(old).length }, (_, i) => [`k${i}`, 1])) });
+  const write = (data) => setDoc(doc(google('a'), 'dogs/a/reminders/r1'), data);
+
+  it('accepts the old and new reminder shapes, cleared fields and 20 keys', async () => {
+    await assertSucceeds(write(old));
+    await assertSucceeds(write(full));
+    await assertSucceeds(write({ ...old, repeat: null, recurrenceDays: null, anchorDay: null, location: null }));
+    await assertSucceeds(write(keys(20)));
+  });
+
+  it('an old app can mark a new-shape reminder done', async () => {
+    await assertSucceeds(write(full));
+    await assertSucceeds(updateDoc(doc(google('sitter'), 'dogs/a/reminders/r1'), {
+      dueDate: new Date(), lastCompletedAt: serverTimestamp(), notifiedAt: null, currentStreak: 1,
+    }));
+  });
+
+  it('refuses a malformed repeat, anchorDay or timeZone, and 21 keys', async () => {
+    const bad = [
+      ...[
+        { every: 0, unit: 'day' }, { every: 366, unit: 'day' }, { every: 1.5, unit: 'day' },
+        { every: 1, unit: 'hour' }, { every: 1 }, { every: 1, unit: 'day', x: 1 }, 'monthly',
+      ].map((repeat) => ({ ...full, repeat })),
+      ...[0, 32, '1'].map((anchorDay) => ({ ...full, anchorDay })),
+      { ...full, timeZone: text(65) },
+      keys(21),
+    ];
+    for (const data of bad) await assertFails(write(data));
+  });
 });
 
 // ── Pack Days are written by the server only ──────────────────────────────────
