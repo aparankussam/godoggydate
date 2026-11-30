@@ -15,6 +15,9 @@ function getFirebaseAdminApp() {
     if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST || !process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
       throw new Error('NEXT_PUBLIC_USE_EMULATORS=1 needs FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST.');
     }
+    if (process.env.VERCEL_ENV === 'production' || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== 'demo-godoggydate') {
+      throw new Error('NEXT_PUBLIC_USE_EMULATORS=1 is for local use with NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-godoggydate.');
+    }
     return initializeApp({ projectId: 'demo-godoggydate' });
   }
 

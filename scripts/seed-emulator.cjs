@@ -11,7 +11,8 @@
 // It WIPES the emulators' Auth accounts and Firestore documents first, so every
 // run starts from the same state. It refuses to run unless all three emulator
 // hosts are set and the project is demo-godoggydate (a "demo-" project can't
-// reach real Google services), so it can never write to the live project.
+// reach real Google services) and every host is loopback, so it can never write
+// to the live project.
 
 const fs = require('fs');
 const path = require('path');
@@ -22,9 +23,10 @@ const BUCKET = `${PROJECT_ID}.appspot.com`;
 const projectId = process.env.GCLOUD_PROJECT || process.env.FIREBASE_PROJECT_ID || PROJECT_ID;
 const { FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST, FIREBASE_STORAGE_EMULATOR_HOST } = process.env;
 
-if (!FIRESTORE_EMULATOR_HOST || !FIREBASE_AUTH_EMULATOR_HOST || !FIREBASE_STORAGE_EMULATOR_HOST || projectId !== PROJECT_ID) {
+const isLoopback = (host) => /^(127\.0\.0\.1|localhost|\[::1\]):\d+$/.test(host || '');
+if (![FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST, FIREBASE_STORAGE_EMULATOR_HOST].every(isLoopback) || projectId !== PROJECT_ID) {
   console.error(
-    `Refusing to seed: set FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST, and use project ${PROJECT_ID} (got "${projectId}").`,
+    `Refusing to seed: set FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST to loopback host:port, and use project ${PROJECT_ID} (got "${projectId}").`,
   );
   process.exit(1);
 }

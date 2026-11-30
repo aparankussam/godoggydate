@@ -205,6 +205,15 @@ describe('city feed replies and answers', () => {
     assert.ok(post.pushedAtMs >= before);
   });
 
+  test('the push for an answer nobody may see names no one', async () => {
+    const [author, answerer] = [randomUUID(), randomUUID()];
+    await seed(`dogs/${answerer}`, completeDog('Testville'));
+    const postId = await livePost(author, { template: 'ask' });
+    pushes.length = 0;
+    await server.respondCityPost.run({ postId, kind: 'same' }, { auth: { uid: answerer } });
+    assert.deepEqual(pushes.map((p) => p.body), ['A neighbor: Same question']);
+  });
+
   test('a closed post takes a cheer, which pushes nobody', async () => {
     const [author, fan] = [await member(), await member()];
     const postId = await livePost(author.uid, { claimed: true, closedAtMs: Date.now(), expiresAtMs: Date.now() });
@@ -299,6 +308,8 @@ describe('city feed endings and cleanup', () => {
     const later = await livePost(author, { template: 'free_lend', expiresAtMs: Date.now() + 30 * HOUR });
     const unfilled = randomUUID();
     await seed(`cityPosts/${unfilled}`, { authorUid: author, template: 'ask', createdAtMs: 5, expiresAtMs: Date.now() + HOUR });
+    const undated = randomUUID();
+    await seed(`cityPosts/${undated}`, { authorUid: author, template: 'ask', expiresAtMs: Date.now() + HOUR });
     const oldDay = new Date(Date.now() - 3 * 24 * HOUR).toISOString().slice(0, 10);
     await seed(`cityQuotas/${author}_${oldDay}`, { uid: author, day: oldDay, replies: 1 });
     await seed(`cityQuotas/${author}_${day()}`, { uid: author, day: day(), replies: 1 });
@@ -313,6 +324,7 @@ describe('city feed endings and cleanup', () => {
     assert.ok((await read(`cityPosts/${ending}`)).endingPushedAtMs > 0);
     for (const id of [wrongKind, closed, later]) assert.equal((await read(`cityPosts/${id}`)).endingPushedAtMs, undefined);
     assert.equal((await read(`cityPosts/${unfilled}`)).activityAtMs, 5);
+    assert.equal((await read(`cityPosts/${undated}`)).activityAtMs, undefined);
     assert.equal(await read(`cityQuotas/${author}_${oldDay}`), undefined);
     assert.ok(await read(`cityQuotas/${author}_${day()}`));
   });

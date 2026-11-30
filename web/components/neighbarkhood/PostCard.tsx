@@ -216,7 +216,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         {closed && (
           <>
             <p className="rounded-xl bg-cream-dark px-3 py-2 text-[16px] font-black text-brown">{outcomeLine(post.outcome ?? 'closed')}</p>
-            <p aria-live="polite" className="text-[16px] font-black text-brown">{cheers}</p>
+            {/* Mounted while empty so the first cheer is announced; sr-only leaves no gap. */}
+            <p aria-live="polite" className={cheers ? 'text-[16px] font-black text-brown' : 'sr-only'}>{cheers}</p>
             {text}
           </>
         )}

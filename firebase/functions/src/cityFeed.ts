@@ -261,11 +261,12 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       tx.set(quota.ref, { uid, day: quota.day, answers: used + 1 }, { merge: true });
       tx.update(postRef, { responseCounts: next, answeredAtMs: now, ...(pushPoster ? { pushedAtMs: now } : {}) });
       const label = POST_RESPONSES[post.template as PostTemplate]?.find((r) => r.kind === kind)?.label;
-      return { counts: next, notify: { authorUid: post.authorUid as string, pushPoster, label } };
+      return { counts: next, notify: { authorUid: post.authorUid as string, pushPoster, label, visibility } };
     });
     if (done.notify) {
-      const { authorUid, pushPoster, label } = done.notify;
-      const name = dogName(dog?.data());
+      const { authorUid, pushPoster, label, visibility } = done.notify;
+      // An answer nobody may see stays nameless in the push too.
+      const name = visibility === 'none' ? 'A neighbor' : dogName(dog?.data());
       try {
         if (pushPoster) {
           await pushPost(authorUid, postId, 'New answer on your post', `${name}: ${label}`, 'direct');
@@ -298,7 +299,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const now = Date.now();
     const quota = quotaFor(uid, now);
     // Known before the transaction, so an empty audience doesn't use up the hour's follower push.
-    const followers = await followersOf(postRef, uid, blocked)
+    const followers = await postRef.get()
+      .then((snap) => (pushDue(snap.get('followersPushedAtMs'), now) ? followersOf(snap, uid, blocked) : []))
       .catch((error) => { console.warn('cityFeed: follower lookup failed', { postId, error }); return [] as string[]; });
     const claimed = await db.runTransaction(async (tx) => {
       const [postSnap, quotaSnap] = await tx.getAll(postRef, quota.ref);
@@ -391,7 +393,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
 
     // shortcut: fills posts made before stage 3; delete 14 days after release.
     const live = await db.collection('cityPosts').where('expiresAtMs', '>', now).get();
-    await Promise.all(live.docs.filter((d) => d.get('activityAtMs') === undefined).map((d) =>
+    const unfilled = live.docs.filter((d) => d.get('activityAtMs') === undefined && d.get('createdAtMs') !== undefined);
+    await Promise.all(unfilled.map((d) =>
       d.ref.update({ activityAtMs: d.get('createdAtMs') })
         .catch((error) => console.warn('cityFeed: activity backfill failed', { postId: d.id, error }))));
   });
@@ -460,12 +463,11 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
 
   /** Who else answered or replied to a post: not the replier, the author or
    *  anyone blocked either way with the replier. */
-  async function followersOf(postRef: FirebaseFirestore.DocumentReference, uid: string, blocked: ReadonlySet<string>) {
+  async function followersOf(post: FirebaseFirestore.DocumentSnapshot, uid: string, blocked: ReadonlySet<string>) {
     // shortcut: reads the first 50 answers and newest 200 replies; page them if a post ever gets that busy.
-    const [post, answers, replies] = await Promise.all([
-      postRef.get(),
-      postRef.collection('cityResponses').limit(MAX_FOLLOWERS_PUSHED).get(),
-      postRef.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(200).get(),
+    const [answers, replies] = await Promise.all([
+      post.ref.collection('cityResponses').limit(MAX_FOLLOWERS_PUSHED).get(),
+      post.ref.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(200).get(),
     ]);
     return [...new Set([...replies.docs, ...answers.docs].map((d) => d.get('uid') as string))]
       .filter((f) => f !== uid && f !== post.get('authorUid') && !blocked.has(f))

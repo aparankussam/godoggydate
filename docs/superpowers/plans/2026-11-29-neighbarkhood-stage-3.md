@@ -401,4 +401,5 @@ Same as Task 7, plus: the front screen and Mine reload when the tab becomes visi
 1. Indexes (`cityPosts` city + `activityAtMs`, `cityReplies.uid` collection group); wait until built.
 2. Rules.
 3. Functions. Older builds keep working: their payloads are unchanged, and closed posts are already expired for them.
-4. Web, then the iPhone build.
+4. After deploying functions, run the cleanupCityFeed job once (Cloud Scheduler → Run now), or wait an hour, before releasing web; until then All and Latest omit posts made before this release.
+5. Web, then the iPhone build.
