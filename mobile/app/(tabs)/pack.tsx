@@ -26,6 +26,7 @@ import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
 import Composer from '../../components/neighbarkhood/Composer';
+import LostDogButton from '../../components/LostDogButton';
 import WhereWeGoSection from '../../components/WhereWeGoSection';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
@@ -191,6 +192,11 @@ export default function PackDaysTab() {
             </Pressable>
           ))}
         </View>
+
+        {/* The Bark chooser holds this button; without Bark it has to show here. */}
+        {view === 'feed' && (!canHost || !profile?.city?.trim()) && (
+          <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} />
+        )}
 
         {view === 'feed' && (barking
           // Closing the form remounts the front screen, which reloads its counts.
