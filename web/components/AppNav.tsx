@@ -41,7 +41,7 @@ type TabIcon = 'paw' | 'tree' | 'heart' | 'puzzle' | 'dog';
 
 const TABS = [
   { href: '/app',           label: 'Discover',  icon: 'paw'   as TabIcon },
-  { href: '/app/pack',      label: 'Pack Days', icon: 'tree'  as TabIcon },
+  { href: '/app/pack',      label: 'Pack',      icon: 'tree'  as TabIcon },
   { href: '/app/matches',  label: 'Matches',   icon: 'heart' as TabIcon, badge: 'unreadMatches'  as const },
   { href: '/app/fun',       label: 'Playroom',  icon: 'puzzle' as TabIcon },
   { href: '/app/profile',   label: 'Pupfile',   icon: 'dog'   as TabIcon },

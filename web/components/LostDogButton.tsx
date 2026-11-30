@@ -9,14 +9,27 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { onMyActiveAlert, type LostAlert } from '../lib/lostDog';
 import { trackEvent } from '../lib/analytics';
-import { SirenIcon } from './icons';
+import { Icon, SirenIcon } from './icons';
 
-export default function LostDogButton({ uid, dogName, compact }: { uid: string; dogName: string; compact?: boolean }) {
+export default function LostDogButton({ uid, dogName, compact, row }: {
+  uid: string; dogName: string; compact?: boolean;
+  /** A plain row, for the post type chooser. */
+  row?: boolean;
+}) {
   const [active, setActive] = useState<LostAlert | null>(null);
   useEffect(() => onMyActiveAlert(uid, setActive), [uid]);
 
   const href = active ? '/app/lost' : '/app/lost/now';
   const track = () => trackEvent('lost_button_click', { where: compact ? 'pupfile' : 'neighbarkhood', active: !!active });
+
+  if (row) {
+    return (
+      <Link href={href} onClick={track} className="chip min-h-[44px] justify-center gap-2">
+        <Icon name="alarm-light" />
+        {active ? `${dogName} is missing` : 'My dog is lost'}
+      </Link>
+    );
+  }
 
   if (compact) {
     return (

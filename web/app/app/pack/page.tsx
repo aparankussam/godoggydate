@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { getFirebase } from '../../../shared/utils/firebase';
 import { onAuthStateChanged, getUserDogProfile, isProfileComplete } from '../../../lib/auth';
 import type { User, SavedDogProfile } from '../../../lib/auth';
@@ -15,21 +16,20 @@ import { packGroupScheduleLabel } from '../../../../shared/packGroup';
 import type { PackGroup } from '../../../../shared/packGroup';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { trackEvent } from '../../../lib/analytics';
+import { loadNewActivityCount, onTabVisible } from '../../../lib/cityFeed';
 import PackDayCard from '../../../components/PackDayCard';
 import FrontScreen from '../../../components/neighbarkhood/FrontScreen';
 import Composer from '../../../components/neighbarkhood/Composer';
 import type { PackDay } from '../../../../shared/packDay';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
-import WhereWeGoSection from '../../../components/WhereWeGoSection';
 import LostDogButton from '../../../components/LostDogButton';
 import { Icon, type IconName } from '../../../components/icons';
 
-// Same three views, labels and blurbs as the iPhone Pack Days tab.
-const VIEWS: { id: 'days' | 'feed' | 'spots'; label: string; blurb: string }[] = [
+// Same two views, labels and blurbs as the iPhone Pack tab.
+const VIEWS: { id: 'days' | 'feed'; label: string; blurb: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
   { id: 'feed', label: 'Neighbarkhood', blurb: 'Barks from dog people nearby: ask the Pack, give something away, find a walk buddy.' },
-  { id: 'spots', label: 'Sniff Spots', blurb: 'The vets, groomers and parks your Pack uses. Tag yours; no reviews, just a count.' },
 ];
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
@@ -46,12 +46,6 @@ const HOST_STEPS: { icon: IconName; text: string }[] = [
   { icon: 'heart', text: 'Show up, meet dogs, and maybe find your next match.' },
 ];
 
-// While Pack Days is quiet, two ways in to the other tabs on this screen.
-const nudgeRows = (city?: string): { icon: IconName; title: string; view: 'feed' | 'spots' }[] => [
-  { icon: 'chat', title: 'Say hi in the Neighbarkhood', view: 'feed' },
-  { icon: 'map-marker', title: city ? `See where other dogs in ${city} go` : 'See where other dogs go', view: 'spots' },
-];
-
 export default function PackDaysPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
@@ -61,15 +55,18 @@ export default function PackDaysPage() {
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   const [groups, setGroups] = useState<{ mine: PackGroup[]; discover: PackGroup[] }>({ mine: [], discover: [] });
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<'days' | 'feed' | 'spots'>('days');
+  const [view, setView] = useState<'days' | 'feed'>('days');
   const [showHostSteps, setShowHostSteps] = useState(false);
 
-  // The tab lives in ?view= so a refresh, a shared link or the Places back link lands on it.
+  const router = useRouter();
+  // The tab lives in ?view= so a refresh or a shared link lands on it.
   useEffect(() => {
     const v = new URLSearchParams(window.location.search).get('view');
-    if (v === 'feed' || v === 'spots') setView(v);
-  }, []);
-  const pickView = (v: 'days' | 'feed' | 'spots') => {
+    if (v === 'feed') setView(v);
+    // Sniff Spots was a view here; its old links open the Neighbarkhood category.
+    if (v === 'spots') router.replace('/app/pack/city/recommend');
+  }, [router]);
+  const pickView = (v: 'days' | 'feed') => {
     setView(v);
     setBarking(false);
     window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
@@ -109,6 +106,21 @@ export default function PackDaysPage() {
       });
     return () => { active = false; };
   }, [authUser]);
+
+  // The one-line link to the Neighbarkhood; read again on return, so it goes once a category is opened.
+  const [newCount, setNewCount] = useState(0);
+  const newCity = profile?.city?.trim();
+  useEffect(() => {
+    if (!authUser || !newCity || view !== 'days') return undefined;
+    let active = true;
+    const load = () => void getBlockedUserIds(authUser.uid)
+      .then((ids) => loadNewActivityCount(newCity, ids))
+      .catch(() => 0)
+      .then((n) => { if (active) setNewCount(n); });
+    load();
+    const stop = onTabVisible(load);
+    return () => { active = false; stop(); };
+  }, [authUser, newCity, view]);
 
   const { mine, nearby, elsewhere } = useMemo(() => {
     const uid = authUser?.uid ?? '';
@@ -158,9 +170,9 @@ export default function PackDaysPage() {
       <div className="w-full flex-1 p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-6">
         <p className="text-[15px] font-extrabold text-brown leading-snug">{current.blurb}</p>
 
-        {/* One bordered track holding all three, so it reads as "pick one of
-            these" rather than three separate buttons. */}
-        <div role="tablist" aria-label="Pack Days sections" className="inline-flex gap-0.5 rounded-full border-2 border-brown bg-cream p-1">
+        {/* One bordered track holding both, so it reads as "pick one of
+            these" rather than separate buttons. */}
+        <div role="tablist" aria-label="Pack sections" className="inline-flex gap-0.5 rounded-full border-2 border-brown bg-cream p-1">
           {VIEWS.map((v) => (
             <button
               key={v.id}
@@ -187,8 +199,6 @@ export default function PackDaysPage() {
               : <FrontScreen uid={authUser.uid} city={myCity} />}
           </>
         )}
-
-        {view === 'spots' && <WhereWeGoSection uid={authUser.uid} city={profile?.city} />}
 
         {view === 'days' && !canHost && events && (
           <div className="card p-5 text-center">
@@ -221,65 +231,47 @@ export default function PackDaysPage() {
               {profile?.city ? `Coming up in ${profile.city}` : 'Coming up'}
             </h2>
             {nearby.length === 0 ? (
-              <>
-                <div className="card p-6 text-center">
-                  <span className="inline-flex text-brown" aria-hidden="true"><TreeIcon size={40} /></span>
-                  <p className="mt-2 font-display text-2xl text-brown">
-                    {profile?.city ? `Host ${profile.city}’s first Pack Day` : 'Nothing on the calendar yet'}
-                  </p>
-                  <p className="mt-1 text-[15px] font-extrabold text-brown-mid leading-snug">
-                    Pick your usual park and a Saturday morning, and host the first one. Six dogs is plenty.
-                  </p>
-                  <ul className="mt-3 space-y-1.5 text-left">
-                    {HOST_BENEFITS.map((b) => (
-                      <li key={b.text} className="flex items-center gap-2 text-[13.5px] font-bold text-brown">
-                        <Icon name={b.icon} size={16} />
-                        {b.text}
+              <div className="card p-6 text-center">
+                <span className="inline-flex text-brown" aria-hidden="true"><TreeIcon size={40} /></span>
+                <p className="mt-2 font-display text-2xl text-brown">
+                  {profile?.city ? `Host ${profile.city}’s first Pack Day` : 'Nothing on the calendar yet'}
+                </p>
+                <p className="mt-1 text-[15px] font-extrabold text-brown-mid leading-snug">
+                  Pick your usual park and a Saturday morning, and host the first one. Six dogs is plenty.
+                </p>
+                <ul className="mt-3 space-y-1.5 text-left">
+                  {HOST_BENEFITS.map((b) => (
+                    <li key={b.text} className="flex items-center gap-2 text-[13.5px] font-bold text-brown">
+                      <Icon name={b.icon} size={16} />
+                      {b.text}
+                    </li>
+                  ))}
+                </ul>
+                <button
+                  type="button"
+                  onClick={() => setShowHostSteps((v) => !v)}
+                  className="mt-2 block min-h-[36px] text-[13.5px] font-bold text-rose underline underline-offset-2"
+                >
+                  {showHostSteps ? 'Hide how it works' : 'How hosting works'}
+                </button>
+                {showHostSteps && (
+                  <ol className="mt-1 space-y-2.5 text-left">
+                    {HOST_STEPS.map((s, i) => (
+                      <li key={s.text} className="flex gap-2">
+                        <Icon name={s.icon} size={15} className="mt-0.5 shrink-0 text-brown" />
+                        <span className="text-[13px] font-semibold leading-snug text-brown-mid">
+                          <span className="font-black text-brown">{i + 1}. </span>{s.text}
+                        </span>
                       </li>
                     ))}
-                  </ul>
-                  <button
-                    type="button"
-                    onClick={() => setShowHostSteps((v) => !v)}
-                    className="mt-2 block min-h-[36px] text-[13.5px] font-bold text-rose underline underline-offset-2"
-                  >
-                    {showHostSteps ? 'Hide how it works' : 'How hosting works'}
-                  </button>
-                  {showHostSteps && (
-                    <ol className="mt-1 space-y-2.5 text-left">
-                      {HOST_STEPS.map((s, i) => (
-                        <li key={s.text} className="flex gap-2">
-                          <Icon name={s.icon} size={15} className="mt-0.5 shrink-0 text-brown" />
-                          <span className="text-[13px] font-semibold leading-snug text-brown-mid">
-                            <span className="font-black text-brown">{i + 1}. </span>{s.text}
-                          </span>
-                        </li>
-                      ))}
-                    </ol>
-                  )}
-                  {canHost && (
-                    <Link href="/app/pack/new" className="btn-primary inline-flex min-h-[52px] items-center mt-4 px-6 py-2.5">
-                      Host a Pack Day
-                    </Link>
-                  )}
-                </div>
-                <div className="space-y-2">
-                  {nudgeRows(profile?.city?.trim()).map((n) => (
-                    <button
-                      key={n.view}
-                      type="button"
-                      onClick={() => pickView(n.view)}
-                      className="flex min-h-[48px] w-full items-center gap-2.5 rounded-2xl border-2 border-brown bg-cream px-3.5 text-left"
-                    >
-                      <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-2 border-brown bg-note">
-                        <Icon name={n.icon} size={18} className="text-brown" />
-                      </span>
-                      <span className="min-w-0 flex-1 text-[14px] font-bold text-brown">{n.title}</span>
-                      <Icon name="chevron-right" size={18} className="text-brown" />
-                    </button>
-                  ))}
-                </div>
-              </>
+                  </ol>
+                )}
+                {canHost && (
+                  <Link href="/app/pack/new" className="btn-primary inline-flex min-h-[52px] items-center mt-4 px-6 py-2.5">
+                    Host a Pack Day
+                  </Link>
+                )}
+              </div>
             ) : (
               nearby.map((e) => <PackDayCard key={e.id} event={e} />)
             )}
@@ -291,6 +283,20 @@ export default function PackDaysPage() {
             <h2 className="font-display text-[22px] leading-none text-brown">{nearby.length === 0 ? 'Upcoming in nearby cities' : 'Other cities'}</h2>
             {elsewhere.map((e) => <PackDayCard key={e.id} event={e} />)}
           </section>
+        )}
+
+        {view === 'days' && newCount > 0 && !!newCity && (
+          <button
+            type="button"
+            onClick={() => pickView('feed')}
+            className="flex min-h-[48px] w-full items-center gap-2.5 rounded-2xl border-2 border-brown bg-cream px-3.5 text-left"
+          >
+            <span className="flex h-[34px] w-[34px] shrink-0 items-center justify-center rounded-full border-2 border-brown bg-note">
+              <Icon name="chat-outline" size={18} className="text-brown" />
+            </span>
+            <span className="min-w-0 flex-1 text-[14px] font-bold text-brown">{newCount} new in the Neighbarkhood</span>
+            <Icon name="chevron-right" size={18} className="text-brown" />
+          </button>
         )}
 
         {view === 'days' && events && (groups.mine.length > 0 || nearbyGroups.length > 0 || canHost) && (
