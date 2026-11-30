@@ -1,5 +1,8 @@
-// How the seven post types are ordered and drawn in the Neighbarkhood screens.
+// How the seven post types are ordered and drawn in the Neighbarkhood screens,
+// and the field styles their forms share.
 
+import { StyleSheet } from 'react-native';
+import { colors, fonts } from '../../constants/theme';
 import type { GlyphName } from '../pack/kit';
 import type { PostTemplate } from '../../../shared/cityFeed';
 
@@ -14,3 +17,13 @@ export const TEMPLATE_GLYPHS: Record<PostTemplate, GlyphName> = {
   heads_up: 'alert',
   found_dog: 'magnify',
 };
+
+export const formStyles = StyleSheet.create({
+  form: { gap: 10, marginBottom: 18 },
+  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  input: {
+    borderWidth: 2, borderColor: colors.ink, borderRadius: 12, backgroundColor: colors.cream,
+    minHeight: 48, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.bold, fontSize: 15, color: colors.ink,
+  },
+  multiline: { minHeight: 80, textAlignVertical: 'top' },
+});

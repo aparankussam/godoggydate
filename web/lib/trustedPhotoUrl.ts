@@ -7,8 +7,8 @@
 // Only two shapes are ever trusted, both for THIS project's bucket (see projectBuckets):
 //   https://firebasestorage.googleapis.com/v0/b/<bucket>/o/<object>...
 //   http://<emulator host>:9199/v0/b/<bucket>/o/<object>...   (local dev only:
-//     needs NEXT_PUBLIC_FIREBASE_EMULATOR_HOST and a "demo-" project id, the same
-//     guard the browser client uses, so a real deployment can't be pointed at it)
+//     needs NEXT_PUBLIC_USE_EMULATORS=1 and the demo-godoggydate project id, the
+//     same guard the browser client uses, so a real deployment can't be pointed at it)
 // Anything else yields null and the caller falls back to its branded card.
 
 const PROD_HOST = 'firebasestorage.googleapis.com';
@@ -53,11 +53,10 @@ export function trustedPhotoUrl(raw: unknown): string | null {
     return url.toString();
   }
 
-  const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim();
-  const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID ?? '';
+  const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim() || '127.0.0.1';
   if (
-    emulatorHost &&
-    projectId.startsWith('demo-') &&
+    process.env.NEXT_PUBLIC_USE_EMULATORS === '1' &&
+    process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID === 'demo-godoggydate' &&
     url.protocol === 'http:' &&
     url.hostname === emulatorHost &&
     url.port === EMULATOR_STORAGE_PORT

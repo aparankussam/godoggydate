@@ -8,6 +8,8 @@
     "start:expo-go": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "start:emulators": "EXPO_PUBLIC_USE_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-godoggydate EXPO_PUBLIC_FIREBASE_API_KEY=demo-api-key EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=localhost EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=demo-godoggydate.appspot.com EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=000000000000 EXPO_PUBLIC_FIREBASE_APP_ID=1:000000000000:ios:demo EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_emulator_placeholder EXPO_PUBLIC_WEB_URL=http://localhost:3002 EXPO_PUBLIC_PAYMENTS_API_URL=http://localhost:3002 expo start --dev-client --clear",
+    "ios:emulators": "EXPO_PUBLIC_USE_EMULATORS=1 EXPO_PUBLIC_FIREBASE_PROJECT_ID=demo-godoggydate EXPO_PUBLIC_FIREBASE_API_KEY=demo-api-key EXPO_PUBLIC_FIREBASE_AUTH_DOMAIN=localhost EXPO_PUBLIC_FIREBASE_STORAGE_BUCKET=demo-godoggydate.appspot.com EXPO_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=000000000000 EXPO_PUBLIC_FIREBASE_APP_ID=1:000000000000:ios:demo EXPO_PUBLIC_STRIPE_PUBLISHABLE_KEY=pk_test_emulator_placeholder EXPO_PUBLIC_WEB_URL=http://localhost:3002 EXPO_PUBLIC_PAYMENTS_API_URL=http://localhost:3002 expo run:ios",
     "web": "expo start --web",
     "lint": "eslint . --ext .ts,.tsx",
     "typecheck": "tsc --noEmit",

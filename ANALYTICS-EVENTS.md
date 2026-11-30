@@ -60,6 +60,7 @@ Recommended GA4 setup: mark `sign_up`, `profile_completed`, `first_swipe`, `firs
 |------|----------|---------|
 | `swipe_action` | web + mobile | Like or pass |
 | `match_created` | web + mobile | Mutual match |
+| `dog_card_woof` | web + mobile | Woof from a Neighbarkhood dog card (`dog_id`, `matched`) |
 | `chat_view` | web + mobile | Unlocked chat opened |
 | `chat_unlock_prompt_view` | web + mobile | Locked chat opened |
 | `chat_unlock_payment_submitted` | web | $4.99 unlock payment submitted (before the webhook confirms it) |

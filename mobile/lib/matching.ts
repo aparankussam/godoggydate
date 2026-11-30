@@ -49,6 +49,7 @@ export async function recordSwipe(params: SwipeParams): Promise<SwipeResult> {
   if (action !== 'like') {
     return { isMatch: false };
   }
+  likedListeners.forEach((listener) => listener(targetDogId));
 
   // Rules only allow reading a reverse decision that targets us AND is a
   // 'like' — a missing doc or a 'pass' both surface as permission-denied.
@@ -94,6 +95,16 @@ export async function recordSwipe(params: SwipeParams): Promise<SwipeResult> {
 /** Takes back one pass. The rules refuse this for a like. */
 export async function undoPass(uid: string, targetDogId: string): Promise<void> {
   await deleteDoc(doc(getFirebase().db, 'swipes', uid, 'decisions', targetDogId));
+}
+
+const likedListeners = new Set<(targetDogId: string) => void>();
+
+/** Discover listens so a dog liked on another screen leaves its loaded deck. */
+export function onLiked(listener: (targetDogId: string) => void): () => void {
+  likedListeners.add(listener);
+  return () => {
+    likedListeners.delete(listener);
+  };
 }
 
 const passResetListeners = new Set<() => void>();

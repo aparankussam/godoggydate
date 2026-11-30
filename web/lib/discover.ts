@@ -1,7 +1,7 @@
 // web/lib/discover.ts
 // Feed helpers for real-user discovery with demo-profile fallback.
 
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
 import { SEED_DOGS, SEED_DISTANCES } from '../../shared/data/seedDogs';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
@@ -73,7 +73,7 @@ function isSeedUserId(id: string): boolean {
   return id.startsWith('user_seed_');
 }
 
-function milesBetween(a: DogProfile, b: DogProfile): number {
+export function milesBetween(a: Pick<DogProfile, 'lat' | 'lng'>, b: Pick<DogProfile, 'lat' | 'lng'>): number {
   // -1 sentinel: no coordinates — SwipeCard shows location string or "Nearby" instead.
   if (typeof a.lat !== 'number' || typeof a.lng !== 'number') return -1;
   if (typeof b.lat !== 'number' || typeof b.lng !== 'number') return -1;
@@ -300,12 +300,7 @@ function placeFromLocation(location: string | undefined): { city?: string; state
 function toCandidate(id: string, data: SavedDogProfile): Candidate | null {
   if (id.startsWith('UID_')) return null;
   if (isSeedUserId(id)) return null;
-  const normalized: SavedDogProfile = {
-    ...data,
-    playStyles: Array.isArray(data.playStyles) ? data.playStyles : [],
-    photos: Array.isArray(data.photos) ? data.photos : [],
-    temperament: Array.isArray(data.temperament) ? data.temperament : [],
-  };
+  const normalized = withArrays(data);
   // Strict completeness only. The previous looser fallback
   // (name + size + energyLevel) admitted photoless profiles, which
   // looked broken in the deck. Mobile already required strict
@@ -313,10 +308,53 @@ function toCandidate(id: string, data: SavedDogProfile): Candidate | null {
   // Note: isProfileComplete now treats lat/lng as a valid location,
   // so ZIP-only profiles that have granted geolocation still pass.
   if (!isProfileComplete(normalized)) return null;
+  return asCandidate(id, normalized);
+}
+
+function withArrays(data: SavedDogProfile): SavedDogProfile {
   return {
-    ...toFullProfile(normalized, id),
-    city: normalized.city?.trim() || undefined,
-    state: normalized.state?.trim().toUpperCase() || undefined,
+    ...data,
+    playStyles: Array.isArray(data.playStyles) ? data.playStyles : [],
+    photos: Array.isArray(data.photos) ? data.photos : [],
+    temperament: Array.isArray(data.temperament) ? data.temperament : [],
+  };
+}
+
+function asCandidate(id: string, saved: SavedDogProfile): Candidate {
+  return {
+    ...toFullProfile(saved, id),
+    city: saved.city?.trim() || undefined,
+    state: saved.state?.trim().toUpperCase() || undefined,
+  };
+}
+
+/** Same city or only same state, for a dog with no measured distance; null when neither is known to match. */
+function sharedPlace(
+  viewerCity: string | undefined,
+  viewerState: string | undefined,
+  dog: { city?: string; state?: string },
+): 'city' | 'state' | null {
+  if (!viewerState || normPlace(dog.state) !== normPlace(viewerState)) return null;
+  return viewerCity && normPlace(dog.city) === normPlace(viewerCity) ? 'city' : 'state';
+}
+
+/** One dog by id, scored against the viewer's; null when there is no profile. */
+export async function loadFeedDog(
+  baseDog: DogProfile,
+  dogId: string,
+  viewer: { city?: string; state?: string },
+): Promise<{ dog: DiscoverFeedDog; complete: boolean; memorial: boolean } | null> {
+  const snap = await getDoc(doc(getFirebase().db, 'dogs', dogId));
+  if (!snap.exists()) return null;
+  const saved = withArrays(snap.data() as SavedDogProfile);
+  const candidate = asCandidate(dogId, saved);
+  const fromLocation = placeFromLocation(baseDog.location);
+  // 'near' claims no shared city or state: the pop-up then shows only the dog's own place.
+  const locality = sharedPlace(viewer.city ?? fromLocation.city, viewer.state ?? fromLocation.state, candidate) ?? 'near';
+  return {
+    dog: toFeedDog(baseDog, candidate, false, locality),
+    complete: toCandidate(dogId, saved) !== null,
+    memorial: !!saved.memorialSince,
   };
 }
 
@@ -543,8 +581,8 @@ export async function loadDiscoverDeck(
     if (isKnown(miles)) {
       if (miles <= radiusMiles) locality = 'near';
       else beyondRadiusCount += 1;
-    } else if (viewerState && normPlace(dog.state) === normPlace(viewerState)) {
-      locality = viewerCity && normPlace(dog.city) === normPlace(viewerCity) ? 'city' : 'state';
+    } else {
+      locality = sharedPlace(viewerCity, viewerState, dog);
     }
     if (!locality) continue;
     if (swipedIds.has(dog.id)) {

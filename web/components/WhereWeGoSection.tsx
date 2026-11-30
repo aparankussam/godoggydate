@@ -1,11 +1,11 @@
 'use client';
 // web/components/WhereWeGoSection.tsx
-// Profile → "Where we go": tag the vet, groomer, daycare, trainer and park you
-// use. One tap, no reviews or stars. Your tags are visible only to you; other
-// owners see a count once 3+ use the same place (see lib/places.ts).
+// "Add a spot" in Sniff Spots: tag the vet, groomer, daycare, trainer or park
+// you use, and see your tags. One tap, no reviews or stars. A place you add shows
+// to neighbors as a New spot, and with a count once 3+ owners use it; who goes
+// where stays private (see lib/places.ts).
 
 import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
 import { listMyPlaceTags, placeErrorMessage, removePlaceTag, tagPlace } from '../lib/places';
 import type { MyPlaceTag } from '../lib/places';
 import { CONTENT_FILTER_MESSAGE, checkContent } from '../../shared/contentFilter';
@@ -14,7 +14,23 @@ import type { PlaceCategory } from '../../shared/places';
 import { Icon } from './icons';
 import { PLACE_ICONS } from '../../shared/placeIcons';
 
-export default function WhereWeGoSection({ uid, city }: { uid: string; city?: string }) {
+/** Shown wherever a place can be added or "We go here" tapped (tagPlace with shareNew). */
+export function spotsSharingCopy(city?: string): string {
+  return `Places you add show to neighbors${city ? ` in ${city}` : ''} as a New spot. Once 3 or more owners use one, others see how many. Who goes where stays private.`;
+}
+
+/** Asked before a tag is removed, here and from a Sniff Spots row. */
+export function removeSpotQuestion(name: string): string {
+  return `Remove ${name}? It stops counting toward this place.`;
+}
+
+export default function WhereWeGoSection({ uid, city, onChanged, refreshOn }: {
+  uid: string; city?: string;
+  /** After a tag is added or removed. */
+  onChanged?: () => void;
+  /** A new value reads the tags again: they changed elsewhere on the screen. */
+  refreshOn?: unknown;
+}) {
   const [tags, setTags] = useState<MyPlaceTag[] | null>(null);
   const [category, setCategory] = useState<PlaceCategory>('vet');
   const [name, setName] = useState('');
@@ -24,7 +40,7 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
   const load = useCallback(() => {
     listMyPlaceTags(uid).then(setTags).catch(() => setTags([]));
   }, [uid]);
-  useEffect(load, [load]);
+  useEffect(load, [load, refreshOn]);
 
   async function add() {
     const trimmed = name.trim();
@@ -33,9 +49,10 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
     setBusy(true);
     setError(null);
     try {
-      await tagPlace({ category, name: trimmed });
+      await tagPlace({ category, name: trimmed, shareNew: true });
       setName('');
       load();
+      onChanged?.();
     } catch (err) {
       setError(placeErrorMessage(err, 'We couldn’t save that. Please try again.'));
     } finally {
@@ -44,17 +61,15 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
   }
 
   async function remove(tag: MyPlaceTag) {
-    if (!window.confirm(`Remove ${tag.name}? It stops counting toward this place.`)) return;
-    try { await removePlaceTag(uid, tag.placeId); load(); }
+    if (!window.confirm(removeSpotQuestion(tag.name))) return;
+    try { await removePlaceTag(uid, tag.placeId); load(); onChanged?.(); }
     catch { setError('We couldn’t remove it. Please try again.'); }
   }
 
   return (
     <section className="space-y-3" aria-labelledby="where-we-go-h">
       <h3 id="where-we-go-h" className="font-display text-[22px] leading-none text-brown">Your spots</h3>
-      <p className="text-[15px] font-extrabold text-brown-mid">
-        Once 3 or more owners{city ? ` in ${city}` : ''} use a place, others see how many. Your tags stay private.
-      </p>
+      <p className="text-[15px] font-extrabold text-brown-mid">{spotsSharingCopy(city)}</p>
       <div className="card space-y-3 p-4">
         {tags?.map((tag) => (
           <div key={tag.placeId} className="flex items-center gap-2">
@@ -84,11 +99,10 @@ export default function WhereWeGoSection({ uid, city }: { uid: string; city?: st
           className="w-full rounded-xl border-2 border-brown bg-white px-3 py-2 text-[15px] font-bold text-brown"
         />
         {error && <p role="alert" className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-[15px] font-black text-brown">{error}</p>}
-        <button type="button" onClick={() => void add()} disabled={busy || !name.trim()} className="btn-primary min-h-[44px] px-5 py-2 disabled:opacity-50">
+        <button type="button" onClick={() => void add()} disabled={busy || !name.trim()} className="btn-secondary min-h-[44px] px-5 py-2 disabled:opacity-50">
           {busy ? 'Saving…' : 'We go here'}
         </button>
       </div>
-      <Link href="/app/places" className="btn-secondary inline-flex min-h-[44px] items-center px-4 py-1.5 text-[15px]">See places near you</Link>
     </section>
   );
 }

@@ -72,7 +72,7 @@ function PlaceInner() {
   return (
     <div className="min-h-screen">
       <header className="flex h-14 items-center gap-3 px-4">
-        <Link href="/app/places" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Places</Link>
+        <Link href="/app/pack/city/recommend" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
         <h1 className="font-display text-[26px] leading-none text-brown">{category ? PLACE_CATEGORIES[category].label : 'Place'}</h1>
       </header>
       <div className="space-y-4 p-4 lg:mx-auto lg:max-w-2xl lg:px-8 lg:py-8">
@@ -104,9 +104,8 @@ function PlaceInner() {
               </div>
             )}
 
-            {place && (
-              <button type="button" onClick={() => void handleReport()} className="btn-secondary min-h-[44px] px-4 py-1.5 text-[15px]">Report this place</button>
-            )}
+            {/* Any named place, so a New spot's name can be reported too. */}
+            <button type="button" onClick={() => void handleReport()} className="btn-secondary min-h-[44px] px-4 py-1.5 text-[15px]">Report this place</button>
             {notice && <p role="status" className="text-[15px] font-extrabold text-brown-mid">{notice}</p>}
           </>
         )}

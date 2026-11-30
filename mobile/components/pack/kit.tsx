@@ -85,6 +85,8 @@ interface ButtonProps {
   small?: boolean;
   /** For a paper toggle: filled in, and announced as selected. */
   selected?: boolean;
+  /** For a paper button that shows and hides more. */
+  expanded?: boolean;
 }
 
 /** The ONE pink action of a screen. Ink text on pink, hard darker bottom edge. */
@@ -110,7 +112,7 @@ export function PinkButton({ label, onPress, icon, disabled, busy, style, access
 }
 
 /** Every other button: paper, ink outline, hard paper-edge bottom. */
-export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected }: ButtonProps) {
+export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, expanded }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -119,7 +121,7 @@ export function PaperButton({ label, onPress, icon, disabled, busy, style, acces
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!off, busy: !!busy, selected }}
+      accessibilityState={{ disabled: !!off, busy: !!busy, selected, expanded }}
       style={({ pressed }) => [styles.btn, styles.paperBtn, small && styles.btnSmall, selected && styles.paperBtnSelected, pressed && styles.pressed, off && styles.disabled, style]}
     >
       <View pointerEvents="none" style={[styles.edge, styles.paperBtnEdge]} />

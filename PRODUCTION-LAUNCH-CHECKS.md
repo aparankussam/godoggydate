@@ -157,3 +157,28 @@ Push notifications + mobile analytics (added 2026-07-06):
 12. Create a GA4 Measurement Protocol API secret and set `GA4_API_SECRET` on Vercel (server-only — never NEXT_PUBLIC)
 13. Redeploy Firebase Functions (`firebase deploy --only functions`) to activate onMatchCreatedNotify / onMessageCreatedNotify
 14. For Android push: add `mobile/android/app/google-services.json` (Firebase console → Android app) and upload the FCM service credentials to Expo (`eas credentials`); iOS APNs is EAS-managed automatically
+
+Neighbarkhood conversations release (replies, picks and private chats, Walkies, Sniff Spots):
+
+Order matters: the backend must be live before the merge, because merging deploys the website.
+
+1. Submit the iPhone build, wait for App Store approval and **hold** the release.
+2. `firebase deploy --only firestore:indexes`. If it asks to delete indexes that are not in the file, answer **No**. Wait until every index in the console shows READY.
+3. `firebase deploy --only firestore:rules,storage`
+4. Deploy these functions:
+
+   ```
+   firebase deploy --only functions:createCityPost,functions:updateCityPost,functions:respondCityPost,functions:replyCityPost,functions:removeCityReply,functions:pickCityPost,functions:sendCityChat,functions:cleanupCityFeed,functions:remindCityWalks,functions:tagPlace,functions:onPlaceTagWritten,functions:askPlaceRec,functions:onReportCreated,functions:deleteAccount
+   ```
+
+5. Run `cleanupCityFeed` once (Google Cloud console → Cloud Scheduler → its job → Force run). It gives older live posts the activity time the new All and Latest lists sort by; until then they are missing there.
+6. Smoke-test the old clients (the live website and the released iPhone build): post, answer, tag a place, report a post and a place.
+7. Only then merge (the merge auto-deploys the website).
+8. Release the held iPhone build the same day. Older builds have no private chat screen; the "You've been picked" push points them to godoggydate.com.
+9. 14 days after the release, remove the activity backfill at the end of `cleanupCityFeed` (`firebase/functions/src/cityFeed.ts`, marked `shortcut:`) and redeploy that function.
+
+New data in this release:
+
+- Firestore: `cityPosts/{id}/cityReplies`, `cityChats` (with `messages`), `cityQuotas` (server only), `newSpots`.
+- Storage: `cityPosts/{uid}/` (post photos: clients create only; the server deletes them with the post or the account) and `reportEvidence/{postId}/` (a reported post's photo; no client access, no download token).
+- Retention: nothing deletes `reportEvidence/` or `safetyEvidence/` automatically, including post deletion and account deletion. Remove them by hand once a report no longer needs them.

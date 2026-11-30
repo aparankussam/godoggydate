@@ -8,6 +8,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   signInWithCredential,
+  signInWithEmailAndPassword,
   getAdditionalUserInfo,
   browserPopupRedirectResolver,
   signOut as _signOut,
@@ -72,6 +73,23 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<SignInRe
   const { auth } = getFirebase();
   const credential = GoogleAuthProvider.credential(idToken);
   return toSignInResult(await signInWithCredential(auth, credential));
+}
+
+/** Local emulator testing only (TESTING-LOCAL.md): email/password against the
+ *  Auth emulator. Refuses outside emulator mode, which itself refuses any
+ *  project but demo-godoggydate, so this can never reach real accounts. */
+export async function signInWithTestAccount(email: string, password: string): Promise<SignInResult> {
+  const { auth } = getFirebase();
+  if (process.env.NEXT_PUBLIC_USE_EMULATORS !== '1' || !auth.emulatorConfig) {
+    throw new Error('Test sign-in is only available against the Firebase emulators.');
+  }
+  const signedIn = await signInWithEmailAndPassword(auth, email, password);
+  // Seeded members also have a fake Google login (scripts/seed-emulator.cjs). Signing
+  // in through it gives a google.com token, which storage.rules need for post photos.
+  const google = signedIn.user.providerData.find((p) => p.providerId === 'google.com');
+  if (!google) return toSignInResult(signedIn);
+  const fakeIdToken = JSON.stringify({ sub: google.uid, email: google.email, email_verified: true });
+  return toSignInResult(await signInWithCredential(auth, GoogleAuthProvider.credential(fakeIdToken)));
 }
 
 // ── Sign in with Apple ────────────────────────────────────────────────────────

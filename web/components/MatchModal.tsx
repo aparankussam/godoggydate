@@ -55,9 +55,11 @@ interface Props {
   /** The Dogtype reveal for this match, when both types are known. */
   reveal?: MatchReveal | null;
   onKeepSwiping: () => void;
+  /** The closing button's words, away from Discover. */
+  keepLabel?: string;
 }
 
-export default function MatchModal({ dog, matchId, reveal = null, onKeepSwiping }: Props) {
+export default function MatchModal({ dog, matchId, reveal = null, onKeepSwiping, keepLabel = 'Keep swiping' }: Props) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const overlayRef = useRef<HTMLDivElement>(null);
   const [showBreakdown, setShowBreakdown] = useState(false);
@@ -438,7 +440,7 @@ export default function MatchModal({ dog, matchId, reveal = null, onKeepSwiping 
             onClick={onKeepSwiping}
             className="btn-secondary flex h-[50px] w-full items-center justify-center px-4 pb-1 text-base font-black"
           >
-            Keep swiping
+            {keepLabel}
           </button>
         </div>
 

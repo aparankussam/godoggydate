@@ -6,7 +6,7 @@ import Stripe from 'stripe';
 import * as crypto from 'crypto';
 import { makePackDayFunctions } from './packDay';
 import { makeLimitedPush } from './notifyLimit';
-import { makeCityFeedFunctions } from './cityFeed';
+import { keepPostPhotoEvidence, makeCityFeedFunctions } from './cityFeed';
 import { makePackGroupFunctions } from './packGroups';
 import {
   MODERATED_MESSAGE_TEXT,
@@ -1589,12 +1589,19 @@ export const onReportCreated = functions
       matchId?: string;
       eventId?: string;
       messageId?: string;
+      postId?: string;
+      chatId?: string;
+      placeId?: string;
       reason?: string;
       source?: string;
     };
-    // Both ids are client-written and go into document paths.
+    // These ids are client-written and go into document paths.
     const matchId = isSafeDocId(report.matchId) ? report.matchId : null;
     const eventId = isSafeDocId(report.eventId) ? report.eventId : null;
+    const postId = isSafeDocId(report.postId) ? report.postId : null;
+    const chatId = isSafeDocId(report.chatId) ? report.chatId : null;
+    // Never a document path here. Older builds sent the place id as targetUserId.
+    const placeId = report.source === 'place' ? String(report.placeId ?? report.targetUserId ?? '').slice(0, 300) : null;
 
     // Decide the alert first. The same reporter reporting the same person
     // again within the hour is a duplicate and gets no alert of its own. The
@@ -1603,7 +1610,7 @@ export const onReportCreated = functions
     // is exactly what a moderator may need.
     const reporterKey = throttleKey('reporter', String(report.reporterId ?? ''));
     const pairClaim = await claimThrottleSlot(
-      `reportpair_${throttleKey('pair', String(report.reporterId ?? ''), String(report.targetUserId ?? ''))}`,
+      `reportpair_${throttleKey('pair', String(report.reporterId ?? ''), String(placeId ?? report.targetUserId ?? ''))}`,
       1,
     );
     const reporterClaim = pairClaim.allowed
@@ -1627,6 +1634,8 @@ export const onReportCreated = functions
         targetUserId: shorten(report.targetUserId),
         matchId,
         eventId,
+        chatId,
+        placeId,
         reason: shorten(report.reason),
         source: shorten(report.source),
         alert: alertDecision,
@@ -1667,6 +1676,46 @@ export const onReportCreated = functions
       }
     }
 
+    if (postId) {
+      try {
+        const postSnap = await db.doc(`cityPosts/${postId}`).get();
+        evidence.cityPost = postSnap.exists ? { id: postSnap.id, ...postSnap.data() } : null;
+        // The photo too, kept apart from the post so deleting the post doesn't remove it.
+        try {
+          evidence.cityPostPhoto = await keepPostPhotoEvidence(admin.storage().bucket(), postSnap.data(), postId);
+        } catch (error) {
+          console.error('onReportCreated: post photo copy failed', { reportId, postId, error });
+        }
+        // A single reply under the post being reported.
+        if (isSafeDocId(report.messageId)) {
+          const replySnap = await db.doc(`cityPosts/${postId}/cityReplies/${report.messageId}`).get();
+          evidence.cityReply = replySnap.exists ? { id: replySnap.id, ...replySnap.data() } : null;
+        }
+      } catch (error) {
+        console.error('onReportCreated: city post snapshot failed', { reportId, postId, error });
+      }
+    }
+
+    if (chatId) {
+      try {
+        const chatRef = db.doc(`cityChats/${chatId}`);
+        const chatSnap = await chatRef.get();
+        const members = chatSnap.get('memberUids');
+        // Only a member's report snapshots a chat; anyone else naming a chat id gets nothing.
+        if (Array.isArray(members) && members.includes(report.reporterId)) {
+          const messages = await chatRef.collection('messages').orderBy('createdAtMs', 'desc').limit(REPORT_EVIDENCE_MESSAGES).get();
+          evidence.cityChat = {
+            chat: { id: chatSnap.id, ...chatSnap.data() },
+            messages: messages.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
+          };
+        } else {
+          evidence.cityChat = null;
+        }
+      } catch (error) {
+        console.error('onReportCreated: private chat snapshot failed', { reportId, chatId, error });
+      }
+    }
+
     let evidenceSaved = false;
     if (Object.keys(evidence).length > 0) {
       try {
@@ -1683,7 +1732,10 @@ export const onReportCreated = functions
 
     const where = eventId
       ? `Pack Day ${eventId}${eventFound ? (eventCancelled ? ' (already cancelled)' : '') : ' (event not found)'}`
-      : `match ${matchId ?? 'none'}`;
+      : postId ? `city post ${postId}`
+        : chatId ? `private chat ${chatId}`
+        : placeId ? `place ${placeId}`
+          : `match ${matchId ?? 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless
     // --confirm is added. See PRODUCTION-LAUNCH-CHECKS.md.
@@ -2412,8 +2464,15 @@ export const rsvpPackDay = packDay.rsvpPackDay;
 export const cancelPackDay = packDay.cancelPackDay;
 export const onPackDayCancelled = packDay.onPackDayCancelled;
 export const sendPackDayReminders = packDay.sendPackDayReminders;
-// City feed (board posts, expiry cleanup, daily digest), see ./cityFeed.ts
-export const { createCityPost, updateCityPost, respondCityPost, cleanupCityFeed, sendCityFeedDigest } = makeCityFeedFunctions({ db, sendLimitedPush });
+// City feed (board posts, picks and private chats, expiry cleanup, daily digest), see ./cityFeed.ts
+export const {
+  createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, pickCityPost, sendCityChat,
+  cleanupCityFeed, sendCityFeedDigest, remindCityWalks,
+} = makeCityFeedFunctions({
+  db, sendLimitedPush, photoUrlPolicy,
+  // Looked up on use, so loading the functions doesn't need Storage configured.
+  bucket: { file: (path) => admin.storage().bucket().file(path) },
+});
 
 // Recurring Pack Day groups (./packGroups.ts). Writes to packGroups/ are callable-only.
 const packGroups = makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay });

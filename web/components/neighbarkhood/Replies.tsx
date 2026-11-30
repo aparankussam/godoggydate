@@ -1,0 +1,185 @@
+'use client';
+// web/components/neighbarkhood/Replies.tsx
+// The public replies under a Neighbarkhood post, and the box to add one. Mirrors
+// mobile/components/neighbarkhood/Replies.tsx. Rules live in shared/cityFeed.ts;
+// reads and writes in lib/cityFeed.ts.
+
+import { useEffect, useRef, useState } from 'react';
+import { emitPostChanged, loadPost, loadReplies, removeCityReply, replyCityPost } from '../../lib/cityFeed';
+import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
+import { CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
+import type { CityPost, CityReply } from '../../../shared/cityFeed';
+import ReportProfileMenu from '../ReportProfileMenu';
+import { Icon } from '../icons';
+import ConfirmDialog from './ConfirmDialog';
+import { ago, BUTTON, DogLink, DogPhoto } from './PostCard';
+
+export interface RepliesProps {
+  post: CityPost;
+  /** The signed-in member. */
+  uid: string;
+  /** Pass a state-held set: a new one reloads the replies. */
+  blocked: ReadonlySet<string>;
+  /** The member's dog profile is complete. */
+  canReply: boolean;
+  /** After a send, removal or block. With a post: as it reads now. Null: it is
+   *  gone for this member. Nothing: unread. Reload it and the blocked set. */
+  onChanged: (post?: CityPost | null) => void;
+}
+
+const SOFT = 'text-[15px] font-extrabold text-brown-mid';
+const SEND = 'btn-secondary min-h-[44px] disabled:cursor-default disabled:opacity-50';
+
+export default function Replies({ post, uid, blocked, canReply, onChanged }: RepliesProps) {
+  const [replies, setReplies] = useState<CityReply[] | null>(null); // null until read
+  const [failed, setFailed] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [cards, setCards] = useState<Attendee[]>([]);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [removing, setRemoving] = useState<string | null>(null); // the reply id being confirmed
+  const sendingRef = useRef(false); // state alone lets a same-frame double tap through
+
+  useEffect(() => {
+    let active = true; // a newer read, after a save, wins
+    setFailed(false);
+    loadReplies(post.id, blocked)
+      .then((rows) => { if (active) setReplies(rows); })
+      .catch((e) => { console.warn('Failed to load replies:', e); if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [post, blocked, version]);
+
+  const shown = visibleAnswers(replies ?? [], blocked);
+  const replierUids = Array.from(new Set(shown.map((r) => r.uid))).join(',');
+  useEffect(() => {
+    if (!replierUids) return undefined;
+    let active = true;
+    void loadDogCards(replierUids.split(',')).then((rows) => { if (active) setCards(rows); });
+    return () => { active = false; };
+  }, [replierUids]);
+
+  /** One send or removal at a time. Re-reads afterwards, also after a refusal:
+   *  the post may have ended, or the save may have landed. */
+  async function change(save: () => Promise<string | null>, onSaved?: () => void) {
+    if (sendingRef.current) return;
+    sendingRef.current = true;
+    setBusy(true);
+    setError(null);
+    const failure = await save();
+    if (failure) setError(failure);
+    else onSaved?.();
+    const fresh = await loadPost(post.id).catch(() => undefined);
+    sendingRef.current = false;
+    setBusy(false);
+    setVersion((v) => v + 1);
+    const now = fresh && !isPostShown(fresh, Date.now()) ? null : fresh;
+    if (now !== undefined) emitPostChanged(post.id, now);
+    onChanged(now);
+  }
+
+  function send(value: string) {
+    // Clears the box only if it still holds what was sent.
+    void change(() => replyCityPost(post.id, value), () => setText((now) => (now === value ? '' : now)));
+  }
+
+  const open = !post.closedAtMs && !post.claimed && isPostLive(post, Date.now());
+
+  return (
+    <section className="card space-y-3 p-4">
+      <h2 className="font-display text-[20px] leading-none text-brown">{shown.length > 0 ? `Replies (${shown.length})` : 'Replies'}</h2>
+      {failed && (
+        <div className="flex flex-wrap items-center gap-2">
+          <p role="alert" className="text-[14px] font-black text-brown">We couldn’t load the replies.</p>
+          <button type="button" className={BUTTON} onClick={() => setVersion((v) => v + 1)}>Try again</button>
+        </div>
+      )}
+      {!replies && !failed && (
+        <span className="block text-center text-brown animate-spin motion-reduce:animate-none" role="status" aria-label="Loading replies"><Icon name="paw" size={24} /></span>
+      )}
+      {replies && shown.length === 0 && <p className={SOFT}>No replies yet. Say something nice.</p>}
+      {shown.length > 0 && (
+        <ul className="space-y-3">
+          {shown.map((r) => {
+            const dog = cards.find((c) => c.uid === r.uid);
+            const name = dog?.name ?? r.dogName;
+            return (
+              <li key={r.id} className="space-y-1.5">
+                <div className="flex items-center gap-2.5">
+                  <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
+                    <DogPhoto dog={dog} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-[16px] font-black text-brown">{name}</p>
+                      <p className="text-[13px] font-bold text-brown-mid">{ago(r.createdAtMs)}</p>
+                    </div>
+                  </DogLink>
+                  {r.uid !== uid && (
+                    <ReportProfileMenu
+                      variant="dots"
+                      targetUserId={r.uid}
+                      targetName={`${name}’s human`}
+                      postId={post.id}
+                      messageId={r.id}
+                      onBlocked={() => {
+                        // Blocking the poster hides the whole post.
+                        const poster = r.uid === post.authorUid;
+                        if (poster) emitPostChanged(post.id, null);
+                        onChanged(poster ? null : undefined);
+                      }}
+                    />
+                  )}
+                </div>
+                <p className="break-words text-[16px] font-bold text-brown">{r.text}</p>
+                {r.uid !== uid && post.authorUid === uid && (
+                  <button type="button" className={BUTTON} disabled={busy} aria-label={`Remove ${name}’s reply`} onClick={() => setRemoving(r.id)}>
+                    Remove
+                  </button>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
+
+      {!open ? (
+        <p className={SOFT}>Replies are closed.</p>
+      ) : !canReply ? (
+        <p className={SOFT}>Finish your dog’s profile to reply.</p>
+      ) : (
+        <form className="space-y-2" onSubmit={(e) => { e.preventDefault(); if (text.trim()) send(text); }}>
+          {post.template === 'walk_buddy' && (
+            <div className="flex flex-wrap gap-2">
+              {QUICK_REPLIES.map((q) => <button key={q} type="button" className={SEND} disabled={busy} onClick={() => send(q)}>{q}</button>)}
+            </div>
+          )}
+          <textarea
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={CITY_FEED_LIMITS.maxTextLength}
+            rows={2}
+            placeholder="Write a reply"
+            aria-label="Write a reply"
+            className="block w-full rounded-xl border-2 border-brown bg-cream px-3 py-2.5 text-[16px] font-bold text-brown placeholder:text-brown-mid"
+          />
+          <p aria-live="polite" className="text-[13px] font-bold text-brown-mid">{text.length}/{CITY_FEED_LIMITS.maxTextLength}</p>
+          <button type="submit" className={SEND} disabled={busy || !text.trim()}>{busy ? 'Sending…' : 'Send'}</button>
+        </form>
+      )}
+
+      {removing && (
+        <ConfirmDialog
+          title="Remove this reply?"
+          confirm="Remove"
+          destructive
+          onClose={() => setRemoving(null)}
+          // Dropped here too, so a failed reload can't leave it listed.
+          onConfirm={() => void change(
+            () => removeCityReply(post.id, removing),
+            () => setReplies((rows) => rows && rows.filter((r) => r.id !== removing)),
+          )}
+        />
+      )}
+    </section>
+  );
+}

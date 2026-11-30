@@ -92,10 +92,10 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="pack"
         options={{
-          title: 'Pack Days',
-          tabBarAccessibilityLabel: 'Pack Days',
+          title: 'Pack',
+          tabBarAccessibilityLabel: 'Pack',
           tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.pack} label="Pack Days" focused={focused} />
+            <TabIcon glyph={GLYPHS.pack} label="Pack" focused={focused} />
           ),
         }}
       />

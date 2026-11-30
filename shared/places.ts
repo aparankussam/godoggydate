@@ -60,6 +60,13 @@ export function nearbyLine(ownerCount: number | undefined | null, name: string):
     : null;
 }
 
+export const NEW_SPOT_LABEL = 'New spot';
+
+/** A listed place's line: the count from 3 owners, else "New spot" with no count. */
+export function spotLine(ownerCount: number | null | undefined, name: string): string {
+  return nearbyLine(ownerCount, name) ?? NEW_SPOT_LABEL;
+}
+
 interface PackDayLike {
   id: string;
   placeName: string;

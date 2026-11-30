@@ -4,7 +4,8 @@
   "private": true,
   "description": "Security-rules tests for firestore.rules and storage.rules. Run against an already running Firebase emulator (see README in this folder).",
   "scripts": {
-    "test": "node --test --test-concurrency=1 ./*.test.mjs"
+    "test": "node --test --test-concurrency=1 ./*.test.mjs",
+    "test:functions": "node --test --test-concurrency=1 ./functions/*.test.mjs"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.2",

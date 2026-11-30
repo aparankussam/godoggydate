@@ -1,23 +1,24 @@
 'use client';
 // web/app/app/pack/post/[id]/page.tsx
-// One city post on its own page, with the list of who answered. Opened from the
-// Neighbarkhood lists and from a notification. Mirrors mobile/app/pack/post/[id].tsx.
+// One city post on its own page, with who answered and the replies. Opened from
+// the Neighbarkhood lists and from a notification. Mirrors mobile/app/pack/post/[id].tsx.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
+import Replies from '../../../../../components/neighbarkhood/Replies';
 import SignInGate from '../../../../../components/SignInGate';
 import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
-import { onAuthStateChanged } from '../../../../../lib/auth';
+import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../../../../lib/auth';
 import type { User } from '../../../../../lib/auth';
 import { loadPost } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { isPostLive, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import { isPostShown, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
 import type { CityPost } from '../../../../../../shared/cityFeed';
 
-interface Loaded { post: CityPost; dog?: Attendee; blocked: Set<string> }
+interface Loaded { post: CityPost; dog?: Attendee; blocked: Set<string>; canReply: boolean }
 
 function Spinner() {
   return (
@@ -36,56 +37,56 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
   const [data, setData] = useState<Loaded | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
-  const loading = useRef(false);
+  const latest = useRef(0);
+
+  // Replaces a running load, which may predate a save or a new block.
+  const reload = useCallback(() => {
+    latest.current += 1;
+    setVersion((v) => v + 1);
+  }, []);
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
 
-  // A block, or its Undo, changes what may be shown.
+  // A block, or its Undo, changes what may be shown. Clearing first means a
+  // failed reload can't leave blocked content up.
   useEffect(() => {
-    const reload = () => setVersion((v) => v + 1);
-    window.addEventListener(BLOCKS_CHANGED_EVENT, reload);
-    return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, reload);
-  }, []);
+    const onBlocks = () => {
+      setData(undefined);
+      reload();
+    };
+    window.addEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+    return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+  }, [reload]);
 
+  // Another post or member: nothing on screen carries over.
+  useEffect(() => setData(undefined), [uid, postId]);
+
+  // A failed reload keeps what's already on screen.
   useEffect(() => {
     if (!uid) return undefined;
-    let active = true;
-    loading.current = true;
-    // Clear first: a failed reload must not leave the old post up.
-    setData(undefined);
+    const run = ++latest.current;
     setFailed(false);
     (async () => {
       try {
-        const [blocked, post] = await Promise.all([getBlockedUserIds(uid), loadPost(postId)]);
+        const [blocked, post, profile] = await Promise.all([getBlockedUserIds(uid), loadPost(postId), getUserDogProfile(uid)]);
         // loadPost filters neither expiry nor blocks.
-        const shown = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !blocked.has(post.authorUid);
+        const shown = post && POST_TEMPLATES[post.template] && isPostShown(post, Date.now()) && !blocked.has(post.authorUid);
         const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
-        if (!active) return;
-        loading.current = false;
-        setData(shown ? { post, dog, blocked } : null);
+        if (run !== latest.current) return;
+        setData(shown ? { post, dog, blocked, canReply: isProfileComplete(profile) } : null);
       } catch (error) {
         console.warn('Failed to load post:', error);
-        if (!active) return;
-        loading.current = false;
-        setFailed(true);
+        if (run === latest.current) setFailed(true);
       }
     })();
-    return () => { active = false; };
+    return () => { latest.current += 1; };
   }, [uid, postId, version]);
 
   if (user === undefined) return <Spinner />;
   if (!user) return <SignInGate title="Sign in to see this post" />;
 
-  const reload = () => setVersion((v) => v + 1);
-
   let body;
-  if (failed) {
-    body = (
-      <Gate heading="We couldn’t load this post">
-        <button type="button" className="btn-secondary min-h-[44px]" onClick={reload}>Try again</button>
-      </Gate>
-    );
-  } else if (data === null) {
+  if (data === null) {
     body = (
       <Gate heading="That post is gone.">
         <Link href="/app/pack?view=feed" className="btn-secondary inline-flex min-h-[44px] items-center">Back to your neighbors</Link>
@@ -93,16 +94,28 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
     );
   } else if (data) {
     body = (
-      <div className="px-4 pb-10">
+      <div className="space-y-3 px-4 pb-10">
         <PostCard
           key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={user.uid} showWho
           onChanged={(updated) => {
-            // A load already running may have read from before this change: start it again.
-            if (!updated || loading.current) reload();
-            else setData((d) => d && { ...d, post: updated });
+            setData((d) => (updated ? d && { ...d, post: updated } : null));
+            reload();
+          }}
+        />
+        <Replies
+          key={`replies-${data.post.id}`} post={data.post} blocked={data.blocked} uid={user.uid} canReply={data.canReply}
+          onChanged={(updated) => {
+            if (updated !== undefined) setData((d) => updated && d && { ...d, post: updated });
+            reload(); // the post may have ended, or a replier may now be blocked
           }}
         />
       </div>
+    );
+  } else if (failed) {
+    body = (
+      <Gate heading="We couldn’t load this post">
+        <button type="button" className="btn-secondary min-h-[44px]" onClick={reload}>Try again</button>
+      </Gate>
     );
   } else {
     body = <Spinner />;

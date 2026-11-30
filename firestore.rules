@@ -721,6 +721,31 @@ service cloud.firestore {
                              && resource.data.postAuthorUid == request.auth.uid));
         allow write: if false;
       }
+
+      // Public text replies; written by replyCityPost / removeCityReply.
+      match /cityReplies/{replyId} {
+        allow read:  if isSignedIn();
+        allow write: if false;
+      }
+    }
+
+    // Mine: a member lists their own answers across posts with
+    // collectionGroup('cityResponses').where('uid', '==', me).
+    match /{path=**}/cityResponses/{uid} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
+    // Private chats opened by a pick (pickCityPost / sendCityChat in cityFeed.ts).
+    // Only the two members read; members list theirs with
+    // where('memberUids', 'array-contains', me).
+    match /cityChats/{chatId} {
+      allow read:  if isSignedIn() && request.auth.uid in resource.data.memberUids;
+      allow write: if false;
+      match /messages/{messageId} {
+        allow read:  if isSignedIn()
+                     && request.auth.uid in get(/databases/$(database)/documents/cityChats/$(chatId)).data.memberUids;
+        allow write: if false;
+      }
     }
 
     // ── Where we go (see firebase/functions/src/places.ts) ───────────────────
@@ -734,6 +759,12 @@ service cloud.firestore {
     // places: public counts, written only by onPlaceTagWritten and only while
     // >= 3 distinct owners use the place.
     match /places/{placeId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+    // newSpots: the same place while only 1 or 2 owners use it (name, category,
+    // city; never a count, owner or map link). Written only by onPlaceTagWritten.
+    match /newSpots/{placeId} {
       allow read:  if isSignedIn();
       allow write: if false;
     }
@@ -758,10 +789,14 @@ service cloud.firestore {
     // ── Notification limit + digest bookkeeping (server only) ─────────────────
     // pushCounters/{uid}_{day}: pushes sent today (notifyLimit.ts).
     // cityFeedDigests/{city}_{day}: marks a city's digest as sent.
+    // cityQuotas/{uid}_{day}: replies and answers used today (cityFeed.ts).
     match /pushCounters/{id} {
       allow read, write: if false;
     }
     match /cityFeedDigests/{id} {
+      allow read, write: if false;
+    }
+    match /cityQuotas/{id} {
       allow read, write: if false;
     }
 
@@ -807,6 +842,10 @@ service cloud.firestore {
                     // A single Pack Day chat message being reported (with eventId).
                     && okStr(request.resource.data.get('messageId', null), 128)
                     && okStr(request.resource.data.get('postId', null), 128)
+                    // A private chat being reported (cityChats/{chatId}).
+                    && okStr(request.resource.data.get('chatId', null), 128)
+                    // A place being reported (places/{placeId}): longer than a uid.
+                    && okStr(request.resource.data.get('placeId', null), 300)
                     && okStr(request.resource.data.get('text', null), 1000)
                     && okStr(request.resource.data.get('details', null), 1000)
                     && okStr(request.resource.data.get('note', null), 1000)

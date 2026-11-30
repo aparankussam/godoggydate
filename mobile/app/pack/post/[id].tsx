@@ -1,5 +1,5 @@
-// One city post on its own screen, with the list of who answered. Opened from
-// the Neighbarkhood lists and from a notification.
+// One city post on its own screen, with who answered and the replies. Opened
+// from the Neighbarkhood lists and from a notification.
 
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
@@ -7,11 +7,13 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../../constants/theme';
 import { BackHeader, Gingham, Glyph, Heading, PaperButton, PinkButton } from '../../../components/pack/kit';
 import PostCard from '../../../components/neighbarkhood/PostCard';
+import Replies from '../../../components/neighbarkhood/Replies';
 import { useSession } from '../../../lib/session';
 import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
-import { isPostLive, POST_TEMPLATES } from '../../../../shared/cityFeed';
+import { useKeyboardScroll } from '../../../lib/keyboards';
+import { isPostShown, POST_TEMPLATES } from '../../../../shared/cityFeed';
 import type { CityPost } from '../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: PackDayAttendee; blocked: Set<string> }
@@ -24,7 +26,7 @@ function goBack() {
 export default function CityPostScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const postId = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const { user, loading: sessionLoading } = useSession();
+  const { user, profileComplete, loading: sessionLoading } = useSession();
   const uid = user?.uid;
 
   // undefined while loading, null when the post is gone.
@@ -39,7 +41,7 @@ export default function CityPostScreen() {
     try {
       const [blocked, post] = await Promise.all([getBlockedUserIds(uid), loadPost(postId)]);
       // loadPost filters neither expiry nor blocks.
-      const shown = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !blocked.has(post.authorUid);
+      const shown = post && POST_TEMPLATES[post.template] && isPostShown(post, Date.now()) && !blocked.has(post.authorUid);
       const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
       if (run === latest.current) setData(shown ? { post, dog, blocked } : null);
     } catch (error) {
@@ -49,6 +51,9 @@ export default function CityPostScreen() {
   }, [uid, postId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
+
+  // The reply box is the only text field here and sits last, with Send under it.
+  const { ref: scrollRef, scrollProps } = useKeyboardScroll('end');
 
   const title = (data && POST_TEMPLATES[data.post.template].label) || 'Post';
 
@@ -60,12 +65,20 @@ export default function CityPostScreen() {
   } else if (data && uid) {
     // A failed refresh keeps what's already on screen.
     body = (
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView ref={scrollRef} {...scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <PostCard
           key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={uid} showWho
           onChanged={(updated) => {
             if (updated) setData((d) => d && { ...d, post: updated });
-            else void load();
+            void load(); // replaces a running load, which may predate this change or a new block
+          }}
+        />
+        <Replies
+          key={`replies-${data.post.id}`} post={data.post} blocked={data.blocked} uid={uid} canReply={profileComplete}
+          onChanged={(updated) => {
+            if (updated === null) setData(null);
+            else if (updated) setData((d) => d && { ...d, post: updated });
+            void load(); // the post may have ended, or a replier may now be blocked
           }}
         />
       </ScrollView>

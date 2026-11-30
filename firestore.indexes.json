@@ -21,6 +21,14 @@
       "queryScope": "COLLECTION",
       "fields": [
         { "fieldPath": "city", "order": "ASCENDING" },
+        { "fieldPath": "activityAtMs", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "cityPosts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "city", "order": "ASCENDING" },
         { "fieldPath": "template", "order": "ASCENDING" },
         { "fieldPath": "createdAtMs", "order": "ASCENDING" }
       ]
@@ -41,6 +49,15 @@
         { "fieldPath": "city", "order": "ASCENDING" },
         { "fieldPath": "template", "order": "ASCENDING" },
         { "fieldPath": "expiresAtMs", "order": "ASCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "cityPosts",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "city", "order": "ASCENDING" },
+        { "fieldPath": "template", "order": "ASCENDING" },
+        { "fieldPath": "startsAtMs", "order": "ASCENDING" }
       ]
     },
     {
@@ -94,6 +111,15 @@
     }
   ],
   "fieldOverrides": [
+    {
+      "collectionGroup": "cityReplies",
+      "fieldPath": "uid",
+      "indexes": [
+        { "queryScope": "COLLECTION", "order": "ASCENDING" },
+        { "queryScope": "COLLECTION", "order": "DESCENDING" },
+        { "queryScope": "COLLECTION_GROUP", "order": "ASCENDING" }
+      ]
+    },
     {
       "collectionGroup": "cityResponses",
       "fieldPath": "uid",

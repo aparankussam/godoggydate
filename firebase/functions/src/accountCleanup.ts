@@ -17,6 +17,8 @@
 // and moderationLog.
 
 import { applyResponse } from './cityFeedRules';
+import { deleteCityChat } from './cityChats';
+import { deleteCityReply } from './cityReplies';
 
 /** The slice of a Storage bucket this needs. */
 export interface BucketLike {
@@ -168,7 +170,7 @@ export async function deleteUserData(
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
   }
 
-  // Their city feed posts, with the answers under each.
+  // Their city feed posts, with the answers and replies under each.
   const posts = await db.collection('cityPosts').where('authorUid', '==', uid).get();
   if (!dryRun) {
     for (const d of posts.docs) {
@@ -197,6 +199,45 @@ export async function deleteUserData(
     }
   } catch (error) {
     warn('could not delete city post answers', error);
+  }
+
+  // Their replies on other people's posts, with each post's count and preview
+  // fallen back (collection group; needs the cityReplies.uid COLLECTION_GROUP index).
+  try {
+    const replies = await db.collectionGroup('cityReplies').where('uid', '==', uid).get();
+    if (!dryRun) {
+      for (const d of replies.docs) await deleteCityReply(db, d.ref.parent.parent!.id, d.id);
+    }
+  } catch (error) {
+    warn('could not delete city post replies', error);
+  }
+
+  // Their private chats from picks, either side; a pick on someone else's post is freed.
+  try {
+    const chats = await db.collection('cityChats').where('memberUids', 'array-contains', uid).get();
+    if (!dryRun) {
+      for (const d of chats.docs) await deleteCityChat(db, d.id);
+    }
+  } catch (error) {
+    warn('could not delete private chats', error);
+  }
+
+  // "Gifted to {their dog}" on other people's closed posts. A whole-document
+  // set drops giftedTo without a delete sentinel; the post then reads "Gifted".
+  try {
+    const gifted = await db.collection('cityPosts').where('giftedTo.uid', '==', uid).get();
+    if (!dryRun) {
+      for (const d of gifted.docs) {
+        await db.runTransaction(async (tx) => {
+          const post = await tx.get(d.ref);
+          if (post.get('giftedTo.uid') !== uid) return;
+          const { giftedTo: _, ...rest } = post.data()!;
+          tx.set(d.ref, rest);
+        });
+      }
+    }
+  } catch (error) {
+    warn('could not remove gifted names', error);
   }
 
   if (!dryRun) {
@@ -297,6 +338,7 @@ export async function deleteUserData(
     for (const prefix of [
       `dogs/${uid}/`,
       `avatars/${uid}/`,
+      `cityPosts/${uid}/`,
       ...[...hostedIds].map((id) => `packDays/${id}/`),
       ...[...otherIds].filter((id) => !hostedIds.has(id)).map((id) => `packDays/${id}/photos/${uid}/`),
     ]) {

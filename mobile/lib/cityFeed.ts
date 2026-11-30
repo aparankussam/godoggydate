@@ -1,23 +1,31 @@
 // mobile/lib/cityFeed.ts
 // Client wiring for the city feed. Reads come straight from Firestore (page
-// queries order by createdAtMs and filter expiry on the client; counts filter
-// expiry in the query); posting and closing a post go through callables, which
+// queries order by createdAtMs (All: activityAtMs) and filter expiry on the client; counts filter
+// expiry in the query); posting, replying and closing go through callables, which
 // run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
-import type { QueryConstraint } from 'firebase/firestore';
+import { File, Paths } from 'expo-file-system';
+import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore';
+import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  fillPage, POST_TEMPLATE_KEYS, POSTS_PAGE_SIZE, toCityPost, validatePostFields, visibleAnswers,
+  applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
+  subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
+  visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, CityPost, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
+  CategoryCounts, ChatMessage, CityChat, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts,
+  ResponseKind, SitterSwap,
 } from '../../shared/cityFeed';
+import { stripJpegMetadata } from '../../shared/photoMetadata';
 import { getFirebase } from './firebase';
-import { packDayErrorMessage } from './packDay';
+import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
+import { milesBetween } from './discover';
+import { countCityPlaces } from './places';
+import { uploadPhotoAt } from './storage';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -56,21 +64,84 @@ export async function loadLostAlerts(
 }
 
 /** Returns an error message to show, or null when the post was created. */
-export async function createCityPost(input: { template: PostTemplate; text: string; place: string; category?: RecommendCategory }): Promise<string | null> {
+export async function createCityPost(input: {
+  template: PostTemplate; text: string; place: string; category?: RecommendCategory;
+  /** Walkies: the start, with the poster's wall-clock day ('YYYY-MM-DD') and time ('HH:MM'). */
+  startsAtMs?: number; localDate?: string; localTime?: string;
+  swap?: SitterSwap;
+  /** From uploadPostPhoto; Up for Grabs and Found a Pup only. */
+  photoUrl?: string;
+}): Promise<string | null> {
   const fields = validatePostFields(input);
   if (!fields.ok) return fields.message;
+  // A time that passed while the form was open is refused, never moved to tomorrow.
+  const late = fields.value.startsAtMs ? walkStartProblem(fields.value.startsAtMs, Date.now()) : null;
+  if (late) return late;
   if (!checkContent(fields.value.text).ok || !checkContent(fields.value.place).ok) return CONTENT_FILTER_MESSAGE;
+  const payload = { ...fields.value, ...(input.photoUrl ? { photoUrl: input.photoUrl } : {}) };
   try {
-    await callable<typeof fields.value, { postId: string }>('createCityPost')(fields.value);
+    await callable<typeof payload, { postId: string }>('createCityPost')(payload);
     return null;
   } catch (error) {
     return packDayErrorMessage(error, 'We couldn’t post that. Check your connection and try again.');
   }
 }
 
-/** Author only: 'claim' marks a Free/Lend post as gone (it expires now), 'delete' removes it. */
-export async function updateCityPost(postId: string, action: 'claim' | 'delete'): Promise<void> {
-  await callable<{ postId: string; action: string }, { ok: boolean }>('updateCityPost')({ postId, action });
+/** Uploads a post photo to cityPosts/{uid}/ with its location and other metadata
+ *  removed (only the orientation stays) and returns its download URL. JPEG only:
+ *  pick with preferredAssetRepresentationMode Compatible and a quality below 1,
+ *  which makes the picker hand back a JPEG even for HEIC photos. */
+export async function uploadPostPhoto(uid: string, uri: string): Promise<string> {
+  const clean = stripJpegMetadata(await new File(uri).bytes());
+  if (!clean) throw new Error('This photo format isn’t supported here. Please pick another photo.');
+  // React Native can't make a Blob from bytes, so the clean copy goes up from a temp file.
+  const tmp = new File(Paths.cache, `post-photo-${Date.now()}.jpg`);
+  tmp.write(clean);
+  try {
+    return await uploadPhotoAt(`cityPosts/${uid}/${Date.now()}.jpg`, tmp.uri, 'image/jpeg');
+  } finally {
+    try { tmp.delete(); } catch { /* cache is cleared by the system anyway */ }
+  }
+}
+
+/** Author only: closes the post with an outcome, or deletes it. */
+export async function updateCityPost(postId: string, action: EndingAction, chatId?: string): Promise<void> {
+  await callable<{ postId: string; action: string; chatId?: string }, { ok: boolean }>('updateCityPost')(
+    { postId, action, ...(chatId ? { chatId } : {}) });
+}
+
+/** Returns an error message to show, or null when the reply was posted. */
+export async function replyCityPost(postId: string, text: string): Promise<string | null> {
+  const checked = validateReply(text);
+  if (!checked.ok) return checked.message;
+  if (!checkContent(checked.value).ok) return CONTENT_FILTER_MESSAGE;
+  try {
+    await callable<{ postId: string; text: string }, unknown>('replyCityPost')({ postId, text: checked.value });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send your reply. Check your connection and try again.');
+  }
+}
+
+/** "We go to [place]": one of the member's own tagged places, as a public reply on
+ *  a Sniff Spots request. Returns an error message to show, or null when posted. */
+export async function replyWithSpot(postId: string, placeId: string): Promise<string | null> {
+  try {
+    await callable<{ postId: string; placeId: string }, unknown>('replyCityPost')({ postId, placeId });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send your answer. Check your connection and try again.');
+  }
+}
+
+/** Poster only. Returns an error message to show, or null on success. */
+export async function removeCityReply(postId: string, replyId: string): Promise<string | null> {
+  try {
+    await callable<{ postId: string; replyId: string }, { ok: boolean }>('removeCityReply')({ postId, replyId });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t remove that reply. Check your connection and try again.');
+  }
 }
 
 // ── Category pages (names match the web/iPhone twin of this file) ───────────────
@@ -80,17 +151,31 @@ function postsQuery(city: string, ...rest: QueryConstraint[]) {
   return query(collection(db, 'cityPosts'), where('city', '==', city), ...rest);
 }
 
-/** Live and unseen post counts for the category tiles. Counts can't leave out
- *  blocked authors; `newest` (the text a tile shows) does. */
+/** The soonest open walk that hasn't started yet, for the Walkies tile. */
+async function loadNextWalk(city: string, blocked: ReadonlySet<string>): Promise<CityPost | undefined> {
+  const now = Date.now();
+  // A few, not one: the soonest may be cancelled or by a blocked member.
+  const snap = await getDocs(postsQuery(
+    city, where('template', '==', 'walk_buddy'), where('startsAtMs', '>=', now), orderBy('startsAtMs', 'asc'), limit(10),
+  ));
+  return snap.docs.map((d) => toCityPost(d.id, d.data()))
+    .find((p) => !p.closedAtMs && isPostLive(p, now) && !blocked.has(p.authorUid));
+}
+
+/** Live and unseen post counts for the category tiles, without blocked authors.
+ *  With `cityKey`, Sniff Spots also counts the city's places and new spots. */
 export async function loadCategoryCounts(
   city: string,
+  uid: string,
   seen: Partial<Record<PostTemplate, number>>,
   blocked: ReadonlySet<string>,
+  cityKey?: string,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
-  const [all, rows] = await Promise.all([
+  const [all, own, rows] = await Promise.all([
     count(live),
+    getDocs(postsQuery(city, where('authorUid', '==', uid))),
     Promise.all(POST_TEMPLATE_KEYS.map(async (template) => {
       const mine = where('template', '==', template);
       const [liveCount, unseen] = await Promise.all([
@@ -98,16 +183,42 @@ export async function loadCategoryCounts(
         count(mine, where('createdAtMs', '>', seen[template] ?? 0)),
       ]);
       const showsNewest = liveCount > 0 && (template === 'heads_up' || template === 'found_dog');
-      const newest = showsNewest ? (await loadPostsPage({ city, template, blocked })).posts[0] : undefined;
+      // A page also holds recently closed posts; a tile only quotes a live one.
+      const newest = showsNewest
+        ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()) && !p.closedAtMs)
+        : template === 'walk_buddy' && liveCount > 0 ? await loadNextWalk(city, blocked) : undefined;
+      const places = template === 'recommend' && cityKey ? await countCityPlaces(cityKey) : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
-      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
+      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest, ...(places === undefined ? {} : { places }) }] as const;
     })),
   ]);
-  return { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] };
+  const counts = subtractOwnUnseen(
+    { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
+    own.docs.map((d) => toCityPost(d.id, d.data())), seen, Date.now(),
+  );
+  if (blocked.size === 0) return counts;
+  // Count queries can't exclude authors, so fetch blocked members' posts (30 per `in`) and subtract.
+  const ids = [...blocked];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
+  const snaps = await Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))));
+  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())));
+  return subtractBlocked(counts, hidden, seen, Date.now());
 }
 
-/** One page of a city's live posts, newest first. Pass `cursor` back for the
- *  next page; null means there is none. */
+/** New posts across every category since each was last opened (the Pack Days
+ *  link to the Neighbarkhood); 0 when the counts can't be read. */
+export async function loadNewActivityCount(city: string, uid: string, blocked: ReadonlySet<string>): Promise<number> {
+  try {
+    const counts = await loadCategoryCounts(city, uid, await readSeen(), blocked);
+    return POST_TEMPLATE_KEYS.reduce((sum, template) => sum + counts.byTemplate[template].newCount, 0);
+  } catch {
+    return 0;
+  }
+}
+
+/** One page of a city's shown posts: a category newest first, all of them by
+ *  latest activity. Pass `cursor` back for the next page; null means there is none. */
 export async function loadPostsPage(input: {
   city: string; template?: PostTemplate; blocked: ReadonlySet<string>; cursor?: unknown;
 }): Promise<{ posts: CityPost[]; cursor: unknown | null }> {
@@ -116,7 +227,7 @@ export async function loadPostsPage(input: {
       const snap = await getDocs(postsQuery(
         input.city,
         ...(input.template ? [where('template', '==', input.template)] : []),
-        orderBy('createdAtMs', 'desc'),
+        orderBy(input.template ? 'createdAtMs' : 'activityAtMs', 'desc'),
         ...(after ? [startAfter(after)] : []),
         limit(POSTS_PAGE_SIZE),
       ));
@@ -137,6 +248,85 @@ export async function loadPost(postId: string): Promise<CityPost | null> {
   const { db } = getFirebase();
   const snap = await getDoc(doc(db, 'cityPosts', postId));
   return snap.exists() ? toCityPost(snap.id, snap.data()) : null;
+}
+
+/** A post's replies, oldest first, without blocked members. */
+export async function loadReplies(postId: string, blocked: ReadonlySet<string>): Promise<CityReply[]> {
+  const { db } = getFirebase();
+  const snap = await getDocs(query(collection(db, 'cityPosts', postId, 'cityReplies'), orderBy('createdAtMs', 'asc'), limit(100)));
+  return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked);
+}
+
+/** This member's live posts, and other members' open posts they answered (cheers
+ *  aside), latest activity first; and their private chats, latest message first. */
+export async function loadMine(
+  uid: string,
+  blocked: ReadonlySet<string>,
+): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }>; chats: CityChat[] }> {
+  const { db } = getFirebase();
+  const [own, answers, chats] = await Promise.all([
+    getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
+    // Must match the collection-group rule in firestore.rules exactly.
+    // shortcut: reads 50 answers, unordered, ended posts included; page them once a member can pass 50.
+    getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
+    // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
+    getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
+  ]);
+  const joined = await Promise.all(answers.docs.map(async (d) => {
+    const kind = d.data().kind as ResponseKind;
+    const postId = d.ref.parent.parent?.id;
+    if (kind === 'cheer' || !postId) return null;
+    const post = await loadPost(postId);
+    const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
+    return open && !blocked.has(post.authorUid) ? { post, kind } : null;
+  }));
+  return {
+    posts: own.docs.map((d) => toCityPost(d.id, d.data()))
+      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
+      .sort((a, b) => b.activityAtMs - a.activityAtMs),
+    joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
+    chats: chats.docs.map((d) => toCityChat(d.id, d.data()))
+      .filter((c) => POST_TEMPLATES[c.template] && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
+      .sort((a, b) => (b.lastMessage?.createdAtMs ?? b.pickedAtMs) - (a.lastMessage?.createdAtMs ?? a.pickedAtMs)),
+  };
+}
+
+/** The two posts where another member acted most recently, paging as far as needed. */
+export async function loadLatestActivity(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
+  const found: CityPost[] = [];
+  let cursor: unknown | null = null;
+  do {
+    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
+    found.push(...page.posts.filter((p) => {
+      const latest = latestActivity(p, blocked);
+      return latest !== null && latest.actorUid !== uid && POST_TEMPLATES[p.template];
+    }));
+    cursor = page.cursor;
+  } while (found.length < 2 && cursor);
+  return found.slice(0, 2);
+}
+
+// Lets a screen that changed a post update the lists already on screen.
+type PostListener = (id: string, post: CityPost | null) => void;
+const postListeners = new Set<PostListener>();
+
+/** `post` null means it is gone. */
+export function emitPostChanged(id: string, post: CityPost | null): void {
+  postListeners.forEach((fn) => fn(id, post));
+}
+
+/** Returns the unsubscribe function. */
+export function onPostChanged(fn: PostListener): () => void {
+  postListeners.add(fn);
+  return () => { postListeners.delete(fn); };
+}
+
+/** Start before a read. `apply` puts any saves made since over what it returned,
+ *  so an overlapping read can't restore an older post. Call `stop` afterwards. */
+export function trackPostChanges(): { apply: (posts: CityPost[]) => CityPost[]; stop: () => void } {
+  const changes = new Map<string, CityPost | null>();
+  const stop = onPostChanged((id, post) => { changes.set(id, post); });
+  return { apply: (posts) => applyPostChanges(posts, changes), stop };
 }
 
 /** This member's answer, plus the answers they are allowed to see by name.
@@ -189,4 +379,131 @@ export function markCategorySeen(template: PostTemplate): void {
   seenWrite = seenWrite
     .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await readSeen()), [template]: Date.now() })))
     .catch(() => {});
+}
+
+// When this device last opened Mine, for its "new" count.
+const MINE_SEEN_KEY = 'neighbarkhood.mineSeen';
+
+export async function readMineSeen(): Promise<number> {
+  try {
+    return Number(await AsyncStorage.getItem(MINE_SEEN_KEY)) || 0;
+  } catch {
+    return 0; // unreadable storage: everything counts as new
+  }
+}
+
+export function markMineSeen(): void {
+  // setItem can reject (full storage): the count just stays "new".
+  void AsyncStorage.setItem(MINE_SEEN_KEY, String(Date.now())).catch(() => {});
+}
+
+// ── Picks and private chats ─────────────────────────────────────────────────────
+
+/** Poster only: picks who gets the post, which opens (or returns) their private chat. */
+export async function pickCityPost(postId: string, pickedUid: string): Promise<{ chatId: string } | { error: string }> {
+  try {
+    const result = await callable<{ postId: string; uid: string }, { chatId: string }>('pickCityPost')({ postId, uid: pickedUid });
+    return { chatId: result.data.chatId };
+  } catch (error) {
+    return { error: packDayErrorMessage(error, 'We couldn’t make that pick. Check your connection and try again.') };
+  }
+}
+
+/** Returns an error message to show, or null when the message was sent. */
+export async function sendCityChat(chatId: string, text: string): Promise<string | null> {
+  const checked = validateChatMessage(text);
+  if (!checked.ok) return checked.message;
+  if (!checkContent(checked.value).ok) return CONTENT_FILTER_MESSAGE;
+  try {
+    await callable<{ chatId: string; text: string }, unknown>('sendCityChat')({ chatId, text: checked.value });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send that. Check your connection and try again.');
+  }
+}
+
+/** Who the poster can pick: everyone asking, newest reply first, then by name. */
+export async function loadPickCandidates(
+  post: CityPost,
+  uid: string,
+  blocked: ReadonlySet<string>,
+): Promise<Array<{ uid: string; dog?: PackDayAttendee; miles: number | null; reply?: CityReply }>> {
+  const kind = PICK_KINDS[post.template];
+  if (!kind) return [];
+  const [{ names }, replies] = await Promise.all([loadResponses(post, uid, blocked), loadReplies(post.id, blocked)]);
+  const asking = names.filter((n) => n.kind === kind).map((n) => n.uid);
+  const dogs = await loadDogCards([uid, ...asking]);
+  const own = dogs.find((d) => d.uid === uid);
+  return asking
+    .map((id) => {
+      const dog = dogs.find((d) => d.uid === id);
+      const miles = own && dog ? milesBetween(own.profile, dog.profile) : -1;
+      // Replies come oldest first.
+      const reply = replies.filter((r) => r.uid === id).pop();
+      return { uid: id, dog, miles: miles < 0 ? null : miles, reply };
+    })
+    .sort((a, b) => (b.reply?.createdAtMs ?? 0) - (a.reply?.createdAtMs ?? 0)
+      || (a.dog?.name ?? '').localeCompare(b.dog?.name ?? ''));
+}
+
+/** One chat, or null when it is gone or unreadable. */
+export async function loadChat(chatId: string): Promise<CityChat | null> {
+  if (!chatId || chatId.includes('/')) return null; // ids arrive from links
+  const { db } = getFirebase();
+  const snap = await getDoc(doc(db, 'cityChats', chatId)).catch(() => null);
+  return snap?.exists() ? toCityChat(snap.id, snap.data()) : null;
+}
+
+/** Live chat doc; null when it is gone or not this member's. */
+export function subscribeChat(
+  chatId: string,
+  onChat: (chat: CityChat | null) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  if (!chatId || chatId.includes('/')) {
+    onChat(null);
+    return () => {};
+  }
+  const { db } = getFirebase();
+  return onSnapshot(
+    doc(db, 'cityChats', chatId),
+    // So the server confirming a doc the cache lacked still reaches us.
+    { includeMetadataChanges: true },
+    (snap) => {
+      if (snap.metadata.fromCache && !snap.exists()) return; // missing from the cache alone isn't gone
+      onChat(snap.exists() ? toCityChat(snap.id, snap.data()) : null);
+    },
+    // The rules deny a read of a chat that was deleted, the same as someone else's.
+    (error) => (error.code === 'permission-denied' ? onChat(null) : onError(error)),
+  );
+}
+
+/** The newest 200 messages, oldest first. */
+export function subscribeChatMessages(
+  chatId: string,
+  onMessages: (messages: ChatMessage[]) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  if (!chatId || chatId.includes('/')) return () => {};
+  const { db } = getFirebase();
+  return onSnapshot(
+    query(collection(db, 'cityChats', chatId, 'messages'), orderBy('createdAtMs', 'desc'), limit(200)),
+    (snap) => onMessages(snap.docs.map((d) => toChatMessage(d.id, d.data())).reverse()),
+    onError,
+  );
+}
+
+// Whether this device has shown a chat's meet-up tip.
+const CHAT_TIP_KEY = 'neighbarkhood.chatTip.';
+
+export async function readChatTipSeen(chatId: string): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(CHAT_TIP_KEY + chatId)) !== null;
+  } catch {
+    return false; // unreadable storage: the tip shows again
+  }
+}
+
+export function markChatTipSeen(chatId: string): void {
+  void AsyncStorage.setItem(CHAT_TIP_KEY + chatId, '1').catch(() => {});
 }

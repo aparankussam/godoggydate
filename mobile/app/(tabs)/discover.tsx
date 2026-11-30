@@ -38,9 +38,6 @@ import {
   Tape,
 } from '../../components/sticker';
 import MatchModal, { type MatchReveal } from '../../components/MatchModal';
-import { computeDogtype } from '../../../shared/dogtype';
-import { discoveredCount } from '../../../shared/progress';
-import { discoverFromMatch, loadDiscoveries, loadRevealed } from '../../lib/dogtypeDiscovery';
 import TodayPanel from '../../components/TodayPanel';
 import DiscoverDetailsSheet from '../../components/DiscoverDetailsSheet';
 import {
@@ -51,7 +48,8 @@ import {
   saveDiscoverRadius,
   type DiscoverDog,
 } from '../../lib/discover';
-import { onPassesReset, recordSwipe, undoPass } from '../../lib/matching';
+import { onLiked, onPassesReset, recordSwipe, undoPass } from '../../lib/matching';
+import { buildMatchReveal } from '../../lib/matchReveal';
 import { restoreToTop } from '../../lib/discoverRank';
 import { openReportSheet } from '../../lib/reports';
 import { maybeAskForPushPermission } from '../../lib/push';
@@ -59,9 +57,6 @@ import { trackEvent } from '../../lib/analytics';
 import { useSession } from '../../lib/session';
 import { requestApproxLocation, type LocationStatus } from '../../lib/location';
 import { isPubliclyDiscoverable } from '../../../shared/profile';
-import { doc, getDoc } from 'firebase/firestore';
-import { getFirebase } from '../../lib/firebase';
-import type { SavedDogProfile } from '../../lib/profile';
 import * as Haptics from 'expo-haptics';
 import Chevron from '../../components/Chevron';
 
@@ -347,6 +342,16 @@ export default function DiscoverTab() {
     if (position < indexRef.current) setIndex((i) => Math.max(0, i - 1));
   }, []);
 
+  // A dog Woofed on its card must not come up again: a pass would overwrite the like.
+  // Only cards still ahead: the one just swiped here stays where it is.
+  useEffect(
+    () =>
+      onLiked((dogId) => {
+        if (deckRef.current.findIndex((dog) => dog.id === dogId) >= indexRef.current) dropDog(dogId);
+      }),
+    [dropDog],
+  );
+
   // Advance first, then save — as web/components/SwipeStack.tsx does. The card
   // has already flown off screen by the time this runs, so waiting on the
   // write left the deck stuck on an invisible card whenever the save failed.
@@ -406,31 +411,7 @@ export default function DiscoverTab() {
           dog_id: fresh.id,
           compatibility_score: fresh.compat.score,
         });
-        // Dogtype reveal: save the discovery BEFORE the pop-up so it can say
-        // whether this type is new. Quiet on any failure (no reveal then).
-        let reveal: MatchReveal | null = null;
-        try {
-          const own = profileRef.current ? computeDogtype(profileRef.current) : null;
-          // The deck's copy of a dog lacks behavior flags, so read the full profile: the type must be
-          // the same one the Matches tab and the other owner's own profile compute.
-          const otherSnap = await getDoc(doc(getFirebase().db, 'dogs', fresh.ownerId ?? fresh.id));
-          const other = otherSnap.exists() ? computeDogtype(otherSnap.data() as SavedDogProfile) : null;
-          if (own && other) {
-            const { isNew } = await discoverFromMatch(uid, { code: other.code, dogId: fresh.id, dogName: fresh.name, at: Date.now() });
-            const ledger = await loadDiscoveries(uid);
-            const ownRevealed = await loadRevealed(uid);
-            reveal = {
-              ownCode: own.code,
-              otherCode: other.code,
-              ownName: profileRef.current?.name?.trim() || 'Your dog',
-              discovered: discoveredCount(ledger, own.code, ownRevealed),
-              variant: own.code === other.code ? 'same' : isNew ? 'new' : 'met',
-              sealed: own.code === other.code && !ownRevealed,
-            };
-          }
-        } catch {
-          reveal = null;
-        }
+        const reveal = await buildMatchReveal(uid, profileRef.current, fresh.id, fresh.name);
         setMatchReveal(reveal);
         setMatchedDog(fresh);
         setMatchedMatchId(result.matchId);

@@ -29,6 +29,10 @@ export interface ReportTarget {
   messageId?: string;
   /** Set when reporting a city feed post, so a moderator can see which one. */
   postId?: string;
+  /** Set when reporting from a private chat, so the server keeps it as evidence. */
+  chatId?: string;
+  /** Set when reporting a place; targetUserId is then 'place'. */
+  placeId?: string;
 }
 
 export type ReportOutcome = 'reported' | 'blocked' | 'blocked_report_failed' | 'failed';
@@ -57,6 +61,8 @@ export async function submitReport(target: ReportTarget, reason: ReportReason): 
       ...(target.eventId ? { eventId: target.eventId } : {}),
       ...(target.messageId ? { messageId: target.messageId } : {}),
       ...(target.postId ? { postId: target.postId } : {}),
+      ...(target.chatId ? { chatId: target.chatId } : {}),
+      ...(target.placeId ? { placeId: target.placeId } : {}),
       reason,
       source: target.source,
       createdAt: serverTimestamp(),

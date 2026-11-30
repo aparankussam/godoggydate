@@ -8,6 +8,19 @@ function getFirebaseAdminApp() {
     return getApps()[0];
   }
 
+  // Emulator mode (TESTING-LOCAL.md): demo project, no credentials, and the
+  // *_EMULATOR_HOST vars must route every call to the local emulators, so a
+  // service account in .env.local can never be used against the live project.
+  if (process.env.NEXT_PUBLIC_USE_EMULATORS === '1') {
+    if (!process.env.FIRESTORE_EMULATOR_HOST || !process.env.FIREBASE_AUTH_EMULATOR_HOST || !process.env.FIREBASE_STORAGE_EMULATOR_HOST) {
+      throw new Error('NEXT_PUBLIC_USE_EMULATORS=1 needs FIRESTORE_EMULATOR_HOST, FIREBASE_AUTH_EMULATOR_HOST and FIREBASE_STORAGE_EMULATOR_HOST.');
+    }
+    if (process.env.VERCEL_ENV === 'production' || process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID !== 'demo-godoggydate') {
+      throw new Error('NEXT_PUBLIC_USE_EMULATORS=1 is for local use with NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-godoggydate.');
+    }
+    return initializeApp({ projectId: 'demo-godoggydate' });
+  }
+
   // Only the genuinely admin-only vars count toward "did someone start
   // configuring an explicit service account" — NEXT_PUBLIC_FIREBASE_PROJECT_ID
   // is the public client config and is ALWAYS set in every environment, so

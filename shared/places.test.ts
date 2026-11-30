@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nearbyLine, packDayParks, placeCityKey, placeIdFor, PLACE_MIN_OWNERS } from './places.ts';
+import { nearbyLine, spotLine, NEW_SPOT_LABEL, packDayParks, placeCityKey, placeIdFor, PLACE_MIN_OWNERS } from './places.ts';
 
 test('the Cloud Functions copy matches shared/places.ts', () => {
   const body = (p: string) => {
@@ -38,4 +38,10 @@ test('Pack Day locations become parks: held counts, upcoming list, cancelled ign
   assert.equal(parks[0].held, 2);
   assert.deepEqual(parks[0].upcoming.map((u) => u.id), ['d', 'c']);
   assert.equal(parks[1].held, 0);
+});
+
+test('places below the threshold show as a new spot', () => {
+  assert.equal(spotLine(3, 'Dr. Patel'), '3 dogs nearby use Dr. Patel');
+  assert.equal(spotLine(2, 'x'), 'New spot');
+  assert.equal(spotLine(null, 'x'), NEW_SPOT_LABEL);
 });

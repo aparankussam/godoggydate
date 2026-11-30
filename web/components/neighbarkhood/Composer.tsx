@@ -2,20 +2,26 @@
 // web/components/neighbarkhood/Composer.tsx
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is, with the way into the lost-dog flow. Rules live in shared/cityFeed.ts.
+// is, with the way into the lost-dog flow. Walkies and Sniff Spots have their own
+// forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
 // Mirrors mobile/components/neighbarkhood/Composer.tsx.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon, SirenIcon } from '../icons';
 import LostDogButton from '../LostDogButton';
+import WalkForm from './WalkForm';
+import SpotAskForm from './SpotAskForm';
+import { FormError, FormTitle, INPUT, RadioChips } from './formParts';
 import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
-import { createCityPost, loadLostAlerts, type CityLostAlert } from '../../lib/cityFeed';
+import { createCityPost, loadLostAlerts, uploadPostPhoto, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
-import { CITY_FEED_LIMITS, POST_TEMPLATES } from '../../../shared/cityFeed';
-import type { PostTemplate, RecommendCategory } from '../../../shared/cityFeed';
-import { PLACE_CATEGORIES, PLACE_CATEGORY_KEYS } from '../../../shared/places';
-import { PLACE_ICONS } from '../../../shared/placeIcons';
+import {
+  CITY_FEED_LIMITS, PHOTO_TEMPLATES, POST_TEMPLATES, SITTER_SWAP_LABELS, validatePostFields,
+} from '../../../shared/cityFeed';
+import type { PostTemplate, SitterSwap } from '../../../shared/cityFeed';
+
+const SWAPS = (['need', 'offer'] as const).map((value) => ({ value, label: SITTER_SWAP_LABELS[value] }));
 
 interface Props {
   uid: string;
@@ -27,22 +33,20 @@ interface Props {
   onCancel: () => void;
 }
 
-const INPUT = 'w-full rounded-xl border-2 border-brown bg-cream px-3 py-2 text-[16px] font-bold text-brown';
-
 export default function Composer({ uid, city, dogName, template: fixed, onPosted, onCancel }: Props) {
   const [chosen, setChosen] = useState<PostTemplate | null>(null);
   const template = fixed ?? chosen;
   const [text, setText] = useState('');
   const [place, setPlace] = useState('');
-  const [category, setCategory] = useState<RecommendCategory | null>(null);
+  const [swap, setSwap] = useState<SitterSwap | null>(null);
+  const [photo, setPhoto] = useState<{ file: File; url: string } | null>(null); // uploaded on Post
   const [posting, setPosting] = useState(false);
   const [postError, setPostError] = useState<string | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
-  const heading = useRef<HTMLHeadingElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const postingRef = useRef(false); // state alone lets a same-frame double tap through
 
-  // The button that opened each step is gone, so move focus (and the view) here.
-  useEffect(() => { heading.current?.focus(); }, [template]);
+  useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
   // A found dog may already have a family looking: show their alerts first.
   useEffect(() => {
@@ -56,10 +60,30 @@ export default function Composer({ uid, city, dogName, template: fixed, onPosted
 
   async function submit() {
     if (!template || postingRef.current) return;
+    if (template === 'sitter_swap' && !swap) { setPostError('Choose Need a sitter or Can help.'); return; }
+    const input = { template, text, place, ...(swap ? { swap } : {}) };
+    // Checked before the upload, so a missing field doesn't leave a photo behind.
+    const fields = validatePostFields(input);
+    if ('message' in fields) { setPostError(fields.message); return; }
     postingRef.current = true;
     setPosting(true);
     setPostError(null);
-    const err = await createCityPost({ template, text, place, category: category ?? undefined });
+    let photoUrl: string | undefined;
+    if (photo) {
+      try {
+        photoUrl = await uploadPostPhoto(uid, photo.file);
+      } catch (error) {
+        console.warn('Failed to upload the photo:', error);
+        const message = error instanceof Error ? error.message : '';
+        setPostError(message.startsWith('This photo format')
+          ? message
+          : 'The photo didn’t upload. Try again or post without it.');
+        postingRef.current = false;
+        setPosting(false);
+        return;
+      }
+    }
+    const err = await createCityPost({ ...input, photoUrl });
     postingRef.current = false;
     setPosting(false);
     if (err) { setPostError(err); return; }
@@ -67,29 +91,31 @@ export default function Composer({ uid, city, dogName, template: fixed, onPosted
   }
 
   const cancel = <button type="button" onClick={onCancel} className="btn-secondary min-h-[44px] px-4 py-2 text-[15px]">Cancel</button>;
-  const title = (label: string) => (
-    <h2 ref={heading} tabIndex={-1} className="scroll-mt-4 font-display text-[20px] leading-none text-brown outline-none">{label}</h2>
-  );
 
   if (!template) {
     return (
       <div className="card flex flex-col gap-3 p-4">
-        {title('What’s your bark about?')}
+        <FormTitle>What’s your bark about?</FormTitle>
         {TEMPLATE_ORDER.map((k) => (
           <button key={k} type="button" onClick={() => setChosen(k)} className="chip min-h-[44px] justify-center gap-2">
             <Icon name={TEMPLATE_ICONS[k]} />
             {POST_TEMPLATES[k].label}
           </button>
         ))}
-        <LostDogButton uid={uid} dogName={dogName} />
+        <div className="flex flex-col border-t-2 border-brown pt-3">
+          <LostDogButton uid={uid} dogName={dogName} row />
+        </div>
         {cancel}
       </div>
     );
   }
 
+  if (template === 'walk_buddy') return <WalkForm uid={uid} onPosted={onPosted} onCancel={onCancel} />;
+  if (template === 'recommend') return <SpotAskForm onAsked={onPosted} onCancel={onCancel} />;
+
   return (
     <div className="card space-y-3 p-4">
-      {title(POST_TEMPLATES[template].label)}
+      <FormTitle>{POST_TEMPLATES[template].label}</FormTitle>
       <p className="text-[15px] font-extrabold text-brown-mid">{POST_TEMPLATES[template].prompt}</p>
       {template === 'found_dog' && lost.length > 0 && (
         <div className="rounded-xl border-2 border-brown bg-cream-dark px-3 py-2">
@@ -102,22 +128,7 @@ export default function Composer({ uid, city, dogName, template: fixed, onPosted
           ))}
         </div>
       )}
-      {template === 'recommend' && (
-        <div className="flex flex-wrap gap-1.5">
-          {PLACE_CATEGORY_KEYS.map((k) => (
-            <button
-              key={k}
-              type="button"
-              aria-pressed={category === k}
-              onClick={() => setCategory(category === k ? null : k)}
-              className={`chip min-h-[44px] ${category === k ? 'chip-active' : ''}`}
-            >
-              <Icon name={PLACE_ICONS[k]} />
-              {PLACE_CATEGORIES[k].label}
-            </button>
-          ))}
-        </div>
-      )}
+      {template === 'sitter_swap' && <RadioChips<SitterSwap> label="Need or offer" options={SWAPS} value={swap} onChange={setSwap} />}
       <textarea
         value={text} onChange={(e) => setText(e.target.value)} maxLength={CITY_FEED_LIMITS.maxTextLength} rows={3}
         placeholder="Keep it short and friendly" aria-label="Post text" className={INPUT}
@@ -127,7 +138,31 @@ export default function Composer({ uid, city, dogName, template: fixed, onPosted
         placeholder={POST_TEMPLATES[template].placeRequired ? 'Where? (required)' : 'Where? (optional)'} aria-label="Place"
         className={`${INPUT} min-h-[44px]`}
       />
-      {postError && <p role="alert" className="rounded-xl border-2 border-brown bg-cream px-3 py-2 text-[15px] font-black text-brown">{postError}</p>}
+      {PHOTO_TEMPLATES.includes(template) && (
+        <div className="flex flex-wrap items-center gap-2.5">
+          {photo && (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={photo.url} alt="Your photo" className="h-[72px] w-[72px] rounded-xl border-2 border-brown object-cover" />
+          )}
+          <input
+            ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp,image/heic" className="hidden"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = ''; // the same file can be picked again
+              if (file) { setPhoto({ file, url: URL.createObjectURL(file) }); setPostError(null); }
+            }}
+          />
+          {/* One button for both, so keyboard focus stays put. */}
+          <button
+            type="button" disabled={posting} className="chip min-h-[44px] px-4 disabled:opacity-50"
+            onClick={() => (photo ? setPhoto(null) : fileInput.current?.click())}
+          >
+            {!photo && <Icon name="camera-outline" />}
+            {photo ? 'Remove photo' : 'Add a photo'}
+          </button>
+        </div>
+      )}
+      <FormError>{postError}</FormError>
       <div className="flex gap-2">
         <button type="button" onClick={() => void submit()} disabled={posting || !text.trim()} className="btn-primary min-h-[44px] flex-1 px-5 py-2 disabled:opacity-50">
           {posting ? 'Posting…' : 'Post'}

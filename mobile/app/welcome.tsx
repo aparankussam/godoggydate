@@ -1,4 +1,4 @@
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
@@ -12,6 +12,7 @@ import { wasTermsAcceptedOnDevice } from '../lib/account';
 import { webUrl } from '../lib/webLinks';
 import { signInWithGoogleNative } from '../lib/googleAuth';
 import { isAppleSignInAvailable, signInWithAppleNative } from '../lib/appleAuth';
+import { signInWithTestAccount, USE_EMULATORS } from '../lib/firebase';
 
 const TRUST = ['Adults 18+', 'Approximate location only', "Each owner's limits shown up front", 'Meet in public places'];
 
@@ -44,6 +45,8 @@ export default function WelcomeScreen() {
   // Mirrors web's AuthModal: nothing signs in until this is ticked.
   const [agreed, setAgreed] = useState(false);
   const [showAgreeHint, setShowAgreeHint] = useState(false);
+  const [testEmail, setTestEmail] = useState('');
+  const [testPassword, setTestPassword] = useState('');
 
   // Someone who already accepted isn't asked again: a restored session whose
   // account records the current Terms, or a device that accepted them before
@@ -152,6 +155,20 @@ export default function WelcomeScreen() {
       Alert.alert('Apple sign-in failed', message);
     } finally {
       if (!signedIn) setAuthBusy(false);
+    }
+  }
+
+  // Emulator mode only (TESTING-LOCAL.md); USE_EMULATORS is a build-time constant.
+  async function handleTestSignIn() {
+    if (!requireAgreement()) return;
+    if (authBusy) return;
+    setAuthBusy(true);
+    try {
+      await signInWithTestAccount(testEmail, testPassword);
+      await finishSignIn();
+    } catch (error) {
+      Alert.alert('Test sign-in failed', error instanceof Error ? error.message : String(error));
+      setAuthBusy(false);
     }
   }
 
@@ -270,6 +287,31 @@ export default function WelcomeScreen() {
             </View>
           )}
         </View>
+
+        {USE_EMULATORS && (
+          <View style={styles.testBox}>
+            <Text style={styles.agreeHintText}>Emulator test sign-in (local only)</Text>
+            <TextInput
+              style={styles.testInput}
+              placeholder="email"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              value={testEmail}
+              onChangeText={setTestEmail}
+              accessibilityLabel="Test email"
+            />
+            <TextInput
+              style={styles.testInput}
+              placeholder="password"
+              secureTextEntry
+              value={testPassword}
+              onChangeText={setTestPassword}
+              accessibilityLabel="Test password"
+            />
+            <SecondaryButton label="Sign in as test member" onPress={handleTestSignIn} disabled={authBusy} />
+          </View>
+        )}
 
         <Text style={styles.helperText}>
           {hasRestoredGuestSession
@@ -495,6 +537,27 @@ const styles = StyleSheet.create({
   },
   buttonDim: {
     opacity: 0.7,
+  },
+  testBox: {
+    gap: 8,
+    marginTop: 16,
+    marginHorizontal: 18,
+    padding: 12,
+    borderWidth: 2,
+    borderStyle: 'dashed',
+    borderColor: colors.ink,
+    borderRadius: 12,
+  },
+  testInput: {
+    backgroundColor: colors.paper,
+    borderWidth: 2,
+    borderColor: colors.ink,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    fontFamily: fonts.bold,
+    fontSize: 15,
+    color: colors.ink,
   },
   helperText: {
     marginHorizontal: 18,
