@@ -13,7 +13,7 @@ import { loadMine, markMineSeen, onPostChanged, readMineSeen, trackPostChanges }
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
-  chatOther, CITY_FEED_LIMITS, isChatNew, isChatOpen, isPostLive, POST_TEMPLATES, shorten,
+  chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatNew, isChatOpen, isPostLive, POST_TEMPLATES, shorten,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost } from '../../../shared/cityFeed';
 
@@ -152,7 +152,7 @@ export default function MineScreen() {
             <View style={styles.section}>
               <Heading size={24}>Your posts</Heading>
               <Text style={type.soft}>
-                {data.own.filter((p) => isPostLive(p, now) && !p.closedAtMs).length} of {CITY_FEED_LIMITS.maxLivePerAuthor} live posts
+                {data.own.filter((p) => isPostLive(p, now) && !p.closedAtMs && countsTowardLimit(p)).length} of {CITY_FEED_LIMITS.maxLivePerAuthor} live posts
               </Text>
             </View>
             {data.own.length === 0

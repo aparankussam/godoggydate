@@ -9,13 +9,17 @@ import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit';
 import { ageLabel } from '../discover/DiscoverBits';
-import { emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import {
+  emitPostChanged, loadChat, loadPost, loadResponses, replyWithSpot, respondCityPost, updateCityPost,
+} from '../../lib/cityFeed';
+import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel, postOutcomeLine,
-  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, takesNoAnswers, timeLeft,
+  applyResponse, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  walkWhen,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -84,6 +88,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [more, setMore] = useState(false); // the other endings are showing
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
+  const [spots, setSpots] = useState<MyPlaceTag[] | null>(null); // the "We go to…" choices; null while shut
+  const [finding, setFinding] = useState(false);
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -228,6 +234,36 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     });
   }
 
+  async function toggleSpots() {
+    if (spots) { setSpots(null); return; }
+    setFinding(true);
+    try {
+      const tags = await listMyPlaceTags(uid);
+      // A request without a category takes any of your spots.
+      setSpots(post.category ? tags.filter((t) => t.category === post.category) : tags);
+    } catch (error) {
+      console.warn('Failed to load spots:', error);
+      Alert.alert('That didn’t go through', 'We couldn’t load your spots. Please try again.');
+    }
+    setFinding(false);
+  }
+
+  async function sendSpot(placeId: string) {
+    if (savingRef.current) return;
+    startSave();
+    setSpots(null);
+    const error = await replyWithSpot(post.id, placeId);
+    if (error) Alert.alert('That didn’t go through', error);
+    await resync(); // shows the new reply, or what changed
+  }
+
+  function confirmSpot(tag: MyPlaceTag) {
+    Alert.alert(`Reply “We go to ${tag.name}”?`, 'Neighbors will see that you go here.', [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Post reply', onPress: () => void sendSpot(tag.placeId) },
+    ]);
+  }
+
   const ending = (action: EndingAction) => (
     <PaperButton
       key={action} small label={ENDINGS[action].label} disabled={saving}
@@ -235,7 +271,21 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     />
   );
 
-  const text = <Text style={type.body}>{post.text}</Text>;
+  const when = post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
+  // A walk posted without a note has its day and time as text; the line above already says it.
+  const note = when && post.text === walkDayTime(post.localDate ?? '', post.localTime ?? '') ? '' : post.text;
+  const text = (
+    <>
+      {!!when && <Text style={type.strong}>{post.place ? `${when} · ${post.place}` : when}</Text>}
+      {!!note && <Text style={type.body}>{note}</Text>}
+      {!!post.photoUrl && (
+        <Image
+          source={{ uri: post.photoUrl }} style={styles.postPhoto}
+          accessible accessibilityLabel={`Photo: ${shorten(post.text, 40)}`}
+        />
+      )}
+    </>
+  );
 
   return (
     <View style={styles.wrap}>
@@ -264,7 +314,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           </Text>
         </View>
         {!closed && text}
-        {!!post.place && (
+        {!!post.place && !when && (
           <View style={styles.place}>
             <Glyph name="map-marker" size={18} />
             <Text style={[type.soft, styles.grow]}>{post.place}</Text>
@@ -273,7 +323,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         {!closed && options.map((o) => {
           // Names only for 'in', the one answer everyone may see.
           const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
-          const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames);
+          const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
           return line ? <Text key={o.kind} style={type.strong} accessibilityLiveRegion="polite">{line}</Text> : null;
         })}
         {reply && (
@@ -293,11 +343,17 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {/* Where new answers are refused, yours can still be removed. */}
           {!own && !closed && options.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => (
             <PaperButton
-              key={o.kind} small label={o.label} selected={mine === o.kind}
+              key={o.kind} small label={responseLabel(post, o.kind)} selected={mine === o.kind}
               icon={mine === o.kind ? 'check' : undefined}
               disabled={!answers || saving} onPress={() => void answer(o.kind)}
             />
           ))}
+          {!own && !closed && post.template === 'recommend' && !post.claimed && isPostLive(post, Date.now()) && (
+            <PaperButton
+              small label="We go to…" icon="map-marker-outline" expanded={!!spots} busy={finding} disabled={saving}
+              onPress={() => void toggleSpots()}
+            />
+          )}
           {!own && closed && (
             <PaperButton
               small label="Cheer" selected={mine === 'cheer'} icon={mine === 'cheer' ? 'check' : undefined}
@@ -342,6 +398,23 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             />
           )}
         </View>
+        {spots && !closed && (spots.length > 0 ? (
+          <View style={styles.row}>
+            {spots.map((tag) => (
+              <PaperButton
+                key={tag.placeId} small label={tag.name} accessibilityLabel={`We go to ${tag.name}`}
+                disabled={saving} onPress={() => confirmSpot(tag)}
+              />
+            ))}
+          </View>
+        ) : (
+          <>
+            <Text style={type.soft}>
+              You haven’t added a {(post.category && PLACE_CATEGORIES[post.category]?.noun) || 'place'} yet.
+            </Text>
+            <PaperButton small label="Add a spot" icon="plus" onPress={() => router.push('/pack/city/recommend')} />
+          </>
+        ))}
       </Paper>
 
       {showWho && names.length > 0 && (
@@ -350,7 +423,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {names.map((n) => {
             const row = cardFor(n.uid);
             const name = row?.name ?? 'A neighbor’s dog';
-            const said = options.find((o) => o.kind === n.kind)?.label;
+            const said = responseLabel(post, n.kind) || undefined;
             return (
               <DogLink key={n.uid} uid={n.uid} name={name} hint={said}>
                 <DogPhoto dog={row} />
@@ -377,4 +450,5 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
 });

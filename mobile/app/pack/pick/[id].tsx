@@ -103,7 +103,9 @@ export default function PickScreen() {
   } else if (data) {
     body = (
       <ScrollView contentContainerStyle={styles.content}>
-        <Heading size={24}>{HEADINGS[data.post.template]}</Heading>
+        <Heading size={24}>
+          {data.post.swap === 'offer' ? 'Neighbors who said yes please' : HEADINGS[data.post.template]}
+        </Heading>
         {data.rows.length === 0 && <Paper style={styles.card}><Text style={type.soft}>Nobody has asked yet.</Text></Paper>}
         {data.rows.map((row) => {
           const name = row.dog?.name ?? 'A neighbor’s dog';

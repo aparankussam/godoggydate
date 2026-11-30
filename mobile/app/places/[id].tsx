@@ -86,7 +86,7 @@ export default function PlaceScreen() {
               </Paper>
             )}
 
-            {place && <PaperButton icon="flag-outline" label="Report this place" onPress={handleReport} />}
+            <PaperButton icon="flag-outline" label="Report this place" onPress={handleReport} />
           </>
         )}
       </ScrollView>

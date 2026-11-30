@@ -15,9 +15,11 @@ import {
 import { getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import {
-  activityLine, isChatNew, isMineNew, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
+  activityLine, isChatNew, isMineNew, isTileEmpty, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
 } from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
+import { placeCityKey } from '../../../shared/places';
+import { useSession } from '../../lib/session';
 
 export default function FrontScreen({ uid, city, reloadToken }: { uid: string; city: string | undefined; reloadToken: number }) {
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
@@ -28,6 +30,9 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
+  const state = useSession().profile?.state?.trim();
+  // For the Sniff Spots tile's number of places.
+  const cityKey = city && state ? placeCityKey(city, state) : undefined;
 
   useFocusEffect(
     useCallback(() => {
@@ -56,7 +61,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
               if (active) setMine(null);
             });
           const [nextCounts, posts] = await Promise.all([
-            readSeen().then((seen) => loadCategoryCounts(city, seen, blocked)),
+            readSeen().then((seen) => loadCategoryCounts(city, seen, blocked, cityKey)),
             loadLatestActivity(city, uid, blocked),
           ]);
           const dogs = await loadDogCards(posts.map((p) => p.authorUid));
@@ -69,7 +74,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
         }
       })();
       return () => { active = false; };
-    }, [uid, city, reloadToken, retry]),
+    }, [uid, city, cityKey, reloadToken, retry]),
   );
 
   if (!city) {
@@ -79,14 +84,15 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
   const tiles = [
     {
-      type: 'all' as const, label: 'All', glyph: 'view-grid' as const, count: counts?.all,
+      type: 'all' as const, label: 'All', glyph: 'view-grid' as const, count: counts?.all, empty: counts?.all === 0,
       detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : newTotal > 0 ? `${newTotal} new` : 'Nothing new',
     },
     ...TEMPLATE_ORDER.map((k) => {
       const c = counts?.byTemplate[k];
       return {
         type: k, label: POST_TEMPLATES[k].label, glyph: TEMPLATE_GLYPHS[k], count: c?.count,
-        detail: c ? tileDetail(k, c.count, c.newCount, c.newest) : '',
+        empty: !!c && isTileEmpty(k, c.count, c.places),
+        detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
       };
     }),
   ];
@@ -122,7 +128,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
             onPress={() => router.push({ pathname: '/pack/city/[type]', params: { type: t.type } })}
             accessibilityRole="button"
             accessibilityLabel={t.count === undefined ? t.label : `${t.label}, ${t.count} ${t.count === 1 ? 'post' : 'posts'}, ${t.detail}`}
-            style={({ pressed }) => [styles.tile, t.count === 0 && styles.tileEmpty, pressed && styles.pressed]}
+            style={({ pressed }) => [styles.tile, t.empty && styles.tileEmpty, pressed && styles.pressed]}
           >
             <View style={styles.tileTop}>
               <Glyph name={t.glyph} size={18} />
