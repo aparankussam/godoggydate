@@ -3,7 +3,6 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  mergeFeed,
   postEligibility,
   postExpiresAtMs,
   validatePostFields,
@@ -18,7 +17,6 @@ import {
   tileDetail,
   timeLeft,
   fillPage,
-  type FeedItem,
 } from './cityFeed.ts';
 
 const H = 60 * 60 * 1000;
@@ -45,24 +43,6 @@ test('post fields: template, text and required place', () => {
   assert.equal(validatePostFields({ template: 'ask', text: 'x'.repeat(281) }).ok, false);
   const ok = validatePostFields({ template: 'walk_buddy', text: ' Sat  9am ', place: 'Dog park' });
   assert.deepEqual(ok.ok && ok.value, { template: 'walk_buddy', text: 'Sat 9am', place: 'Dog park' });
-});
-
-const post = (id: string, sortMs: number, authorUid = 'a'): FeedItem =>
-  ({ kind: 'post', id, authorUid, sortMs, template: 'ask', text: id, place: '', claimed: false });
-const day = (id: string, sortMs: number): FeedItem => ({ kind: 'packday', id, authorUid: 'h', sortMs });
-const lost = (id: string, sortMs: number): FeedItem => ({ kind: 'lost', id, authorUid: 'l', sortMs, data: {} });
-
-test('feed: lost first, a Pack Day leads, then posts with Pack Days woven in', () => {
-  const out = mergeFeed(
-    [post('p1', 5), post('p2', 4), post('p3', 3), day('d2', 20), day('d1', 10), lost('l1', 1)],
-    new Set(),
-  );
-  assert.deepEqual(out.map((i) => i.id), ['l1', 'd1', 'p1', 'p2', 'd2', 'p3']);
-});
-
-test('feed: blocked authors are hidden, and a posts-only feed still renders', () => {
-  const out = mergeFeed([post('p1', 2, 'bad'), post('p2', 1)], new Set(['bad']));
-  assert.deepEqual(out.map((i) => i.id), ['p2']);
 });
 
 test('functions mirror matches shared/cityFeed.ts', () => {

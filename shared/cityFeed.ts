@@ -1,6 +1,6 @@
 // shared/cityFeed.ts
-// City feed — one feed per city mixing Pack Days, structured board posts and
-// lost-dog alerts. Posts use TEMPLATES (no open forum) and expire on their own.
+// Neighbarkhood — each city's structured board posts. Posts use TEMPLATES (no
+// open forum) and expire on their own.
 // No imports: firebase/functions/src/cityFeedRules.ts keeps a byte-identical
 // copy (checked by serverMirrors.test.ts), so the server and the apps agree.
 
@@ -103,38 +103,6 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
     ? (input.category as RecommendCategory)
     : undefined;
   return { ok: true, value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}) } };
-}
-
-// ── Feed assembly ──────────────────────────────────────────────────────────────
-
-export type FeedItem =
-  | { kind: 'lost'; id: string; authorUid: string; sortMs: number; data: Record<string, unknown> }
-  | { kind: 'packday'; id: string; authorUid: string; sortMs: number }
-  | { kind: 'post'; id: string; authorUid: string; sortMs: number; template: PostTemplate; text: string; place: string; claimed: boolean; category?: RecommendCategory };
-
-/** Lost-dog alerts first (urgent), then Pack Days and posts woven together: one
- *  Pack Day after every `every` posts, so the feed is never just chatter and
- *  never an empty forum. Blocked authors are dropped. Newest posts first;
- *  soonest Pack Days first. */
-export function mergeFeed(
-  items: FeedItem[],
-  blocked: ReadonlySet<string>,
-  opts: { every?: number } = {},
-): FeedItem[] {
-  const every = opts.every ?? 2;
-  const visible = items.filter((i) => !blocked.has(i.authorUid));
-  const lost = visible.filter((i) => i.kind === 'lost').sort((a, b) => b.sortMs - a.sortMs);
-  const days = visible.filter((i) => i.kind === 'packday').sort((a, b) => a.sortMs - b.sortMs);
-  const posts = visible.filter((i) => i.kind === 'post').sort((a, b) => b.sortMs - a.sortMs);
-
-  const out: FeedItem[] = [...lost];
-  if (days.length > 0) out.push(days.shift()!); // a Pack Day always leads the feed
-  while (posts.length > 0 || days.length > 0) {
-    for (let n = 0; n < every && posts.length > 0; n++) out.push(posts.shift()!);
-    if (days.length > 0) out.push(days.shift()!);
-    else if (posts.length === 0) break;
-  }
-  return out;
 }
 
 // ── One-tap answers ────────────────────────────────────────────────────────────

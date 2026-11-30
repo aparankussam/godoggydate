@@ -8,6 +8,7 @@ import { useEffect, useRef, useState } from 'react';
 import { loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
+import { getBlockedUserIds } from '../../lib/blocks';
 import { applyResponse, isPostLive, POST_RESPONSES, POST_TEMPLATES, responseLine, timeLeft } from '../../../shared/cityFeed';
 import type { CityPost, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -129,11 +130,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     setCounts(counts);
     setAnswers(answers);
     setError(failure);
-    const fresh = await loadPost(post.id).catch(() => undefined);
+    // The refusal may be a new block, which the list's blocked set predates.
+    const [fresh, hidden] = await Promise.all([loadPost(post.id).catch(() => undefined), getBlockedUserIds(uid)]);
     setAnswers(null); // unknown until read again
     endSave();
     setRetry((n) => n + 1);
-    if (fresh === null || (fresh && !isPostLive(fresh, Date.now()))) onChanged();
+    if (hidden.has(post.authorUid)) { setClosed(true); onChanged(); }
+    else if (fresh === null || (fresh && !isPostLive(fresh, Date.now()))) onChanged();
     else if (fresh) onChanged(fresh);
   }
 
@@ -146,6 +149,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
       onChanged();
     } catch {
       setError('That didn’t go through. Please try again.');
+      setRetry((n) => n + 1); // an answers read in flight during the save was dropped
     } finally {
       endSave();
     }

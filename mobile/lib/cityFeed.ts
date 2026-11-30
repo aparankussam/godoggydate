@@ -2,7 +2,7 @@
 // Client wiring for the city feed. Reads come straight from Firestore (live
 // posts only: the query filters expiresAtMs > now); posting and closing a post
 // go through callables, which run the content filter and the new-account check
-// (firebase/functions/src/cityFeed.ts). Rules and merge logic: shared/cityFeed.ts.
+// (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
@@ -10,14 +10,13 @@ import type { QueryConstraint } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  fillPage, mergeFeed, POST_TEMPLATE_KEYS, POSTS_PAGE_SIZE, toCityPost, validatePostFields, visibleAnswers,
+  fillPage, POST_TEMPLATE_KEYS, POSTS_PAGE_SIZE, toCityPost, validatePostFields, visibleAnswers,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, CityPost, FeedItem, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
+  CategoryCounts, CityPost, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
 } from '../../shared/cityFeed';
-import type { PackDay } from '../../shared/packDay';
 import { getFirebase } from './firebase';
-import { listUpcomingPackDays, packDayErrorMessage } from './packDay';
+import { packDayErrorMessage } from './packDay';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -53,37 +52,6 @@ export async function loadLostAlerts(
     }
   });
   return alerts.filter((a) => !blocked.has(a.authorUid)).sort((a, b) => b.sortMs - a.sortMs);
-}
-
-/** The city's feed, newest first with Pack Days woven in. `blocked` hides those authors. */
-export async function loadCityFeed(
-  city: string,
-  blocked: ReadonlySet<string>,
-  nowMs: number = Date.now(),
-): Promise<{ items: FeedItem[]; days: Map<string, PackDay> }> {
-  const { db } = getFirebase();
-  const here = city.trim().toLowerCase();
-  const [days, posts, lost] = await Promise.all([
-    listUpcomingPackDays(nowMs),
-    getDocs(query(collection(db, 'cityPosts'), where('city', '==', city), where('expiresAtMs', '>', nowMs), limit(60))),
-    loadLostAlerts(city, blocked, nowMs),
-  ]);
-
-  const items: FeedItem[] = lost.map((a) => ({ kind: 'lost', ...a }));
-  const cityDays = new Map<string, PackDay>();
-  for (const e of days) {
-    if (e.city.trim().toLowerCase() === here) cityDays.set(e.id, e);
-    if (e.city.trim().toLowerCase() === here) items.push({ kind: 'packday', id: e.id, authorUid: e.hostUid, sortMs: e.startsAtMs });
-  }
-  posts.docs.forEach((d) => {
-    const p = d.data();
-    items.push({
-      kind: 'post', id: d.id, authorUid: String(p.authorUid ?? ''), sortMs: Number(p.createdAtMs ?? 0),
-      template: p.template as PostTemplate, text: String(p.text ?? ''), place: String(p.place ?? ''), claimed: p.claimed === true,
-      ...(typeof p.category === 'string' ? { category: p.category as RecommendCategory } : {}),
-    });
-  });
-  return { items: mergeFeed(items, blocked), days: cityDays };
 }
 
 /** Returns an error message to show, or null when the post was created. */

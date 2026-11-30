@@ -1,0 +1,249 @@
+'use client';
+// web/app/app/pack/city/[type]/page.tsx
+// One Neighbarkhood category (or all of them) as a paged list, with that type's
+// post form. /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
+
+import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import PostCard from '../../../../../components/neighbarkhood/PostCard';
+import Composer from '../../../../../components/neighbarkhood/Composer';
+import LostAlertCard from '../../../../../components/LostAlertCard';
+import SignInGate from '../../../../../components/SignInGate';
+import { Icon } from '../../../../../components/icons';
+import { getFirebase } from '../../../../../shared/utils/firebase';
+import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../../../../lib/auth';
+import type { User } from '../../../../../lib/auth';
+import { loadLostAlerts, loadPostsPage, markCategorySeen, type CityLostAlert } from '../../../../../lib/cityFeed';
+import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
+import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
+import { POST_TEMPLATE_KEYS, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
+
+interface Member { city: string | undefined; canPost: boolean; dogName: string }
+interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[] }
+
+const BACK = '/app/pack?view=feed';
+const BACK_BUTTON = 'flex h-11 w-11 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream text-brown shadow-[0_3px_0_rgba(42,31,74,0.28)]';
+
+export default function CityCategoryPage({ params }: { params: { type: string } }) {
+  const template = POST_TEMPLATE_KEYS.find((k) => k === params.type);
+  // The type arrives from links, so anything unknown goes to the front screen.
+  if (!template && params.type !== 'all') redirect(BACK);
+  return <CategoryList key={params.type} template={template} />;
+}
+
+function Spinner() {
+  return (
+    <div className="flex items-center justify-center py-24">
+      <span className="text-brown animate-spin motion-reduce:animate-none" role="status" aria-label="Loading"><Icon name="paw" size={36} /></span>
+    </div>
+  );
+}
+
+function CategoryList({ template }: { template?: PostTemplate }) {
+  // undefined until auth answers.
+  const [user, setUser] = useState<User | null | undefined>(undefined);
+  const uid = user?.uid;
+  const [member, setMember] = useState<Member | null>(null);
+  const [list, setList] = useState<List | null>(null);
+  const [lost, setLost] = useState<CityLostAlert[]>([]);
+  const [failed, setFailed] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [composing, setComposing] = useState(false);
+  const [version, setVersion] = useState(0);
+  const latest = useRef(0); // a reload makes older reads stale
+  const running = useRef<'all' | 'more' | null>(null); // no next page while any read is running
+  const end = useRef<HTMLDivElement>(null);
+  const reload = () => setVersion((v) => v + 1);
+
+  useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
+
+  useEffect(() => {
+    (template ? [template] : POST_TEMPLATE_KEYS).forEach(markCategorySeen);
+  }, [template]);
+
+  // A block, or its Undo, changes what may be shown. Clearing also remounts the
+  // cards, so an unblocked post comes back.
+  useEffect(() => {
+    const onBlocks = () => {
+      setList(null);
+      setLost([]);
+      setVersion((v) => v + 1);
+    };
+    window.addEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+    return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+  }, []);
+
+  useEffect(() => {
+    if (!uid) return undefined;
+    const run = ++latest.current;
+    running.current = 'all';
+    setFailed(false);
+    setMoreFailed(false);
+    setLoadingMore(false);
+    (async () => {
+      try {
+        const profile = await getUserDogProfile(uid);
+        const city = profile?.city?.trim() || undefined;
+        if (run !== latest.current) return;
+        setMember({ city, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
+        if (!city) return;
+        const blocked = await getBlockedUserIds(uid);
+        if (template === 'found_dog') {
+          void loadLostAlerts(city, blocked).then((alerts) => {
+            if (run === latest.current) setLost(alerts.filter((a) => a.data.status !== 'found'));
+          });
+        }
+        const page = await loadPostsPage({ city, template, blocked });
+        const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
+        if (run === latest.current) setList({ ...page, blocked, dogs });
+      } catch (error) {
+        console.warn('Failed to load posts:', error);
+        if (run !== latest.current) return;
+        // The old list may hold someone blocked since it was read.
+        setList(null);
+        setLost([]);
+        setFailed(true);
+      } finally {
+        if (run === latest.current) running.current = null;
+      }
+    })();
+    return () => { latest.current += 1; };
+  }, [uid, template, version]);
+
+  async function loadMore() {
+    const city = member?.city;
+    if (!city || !list?.cursor || running.current) return;
+    const run = latest.current;
+    running.current = 'more';
+    setLoadingMore(true);
+    setMoreFailed(false);
+    try {
+      const page = await loadPostsPage({ city, template, blocked: list.blocked, cursor: list.cursor });
+      const known = new Set(list.dogs.map((d) => d.uid));
+      const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
+      if (run === latest.current) {
+        setList((l) => l && { ...l, posts: [...l.posts, ...page.posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
+      }
+    } catch (error) {
+      console.warn('Failed to load more posts:', error);
+      if (run === latest.current) setMoreFailed(true);
+    } finally {
+      if (run === latest.current) {
+        running.current = null;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  // Next page as the end comes into view; the button stays for retry.
+  useEffect(() => {
+    if (!end.current || moreFailed) return undefined;
+    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) void loadMore(); }, { rootMargin: '200px' });
+    observer.observe(end.current);
+    return () => observer.disconnect();
+    // loadMore reads `list`, so a new list needs a new observer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, moreFailed, composing]);
+
+  if (user === undefined) return <Spinner />;
+  if (!user) return <SignInGate title="Sign in to see your neighbors" />;
+
+  let body;
+  if (member && !member.city) {
+    body = (
+      <div className="flex flex-col items-center gap-4 px-8 py-16 text-center text-brown">
+        <Icon name="paw" size={40} />
+        <h2 className="font-display text-2xl">Add your city to your dog’s profile to see what’s happening nearby.</h2>
+        <Link href="/app/profile" className="btn-secondary inline-flex min-h-[44px] items-center">Go to my dog’s profile</Link>
+      </div>
+    );
+  } else if (composing && member?.city) {
+    body = (
+      <div className="px-4 pb-10">
+        <Composer
+          uid={user.uid} city={member.city} dogName={member.dogName} template={template}
+          onCancel={() => setComposing(false)}
+          onPosted={() => { setComposing(false); reload(); }}
+        />
+      </div>
+    );
+  } else {
+    body = (
+      <>
+        <div className="flex-1 space-y-3 px-4 pb-6">
+          {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={user.uid} />)}
+          {failed && (
+            <div className="card space-y-2 p-4">
+              <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
+              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
+            </div>
+          )}
+          {!list && !failed && <Spinner />}
+          {list?.posts.map((post) => (
+            <PostCard
+              key={post.id} post={post} uid={user.uid} blocked={list.blocked}
+              dog={list.dogs.find((d) => d.uid === post.authorUid)}
+              onChanged={(updated) => {
+                if (!updated) { reload(); return; }
+                setList((l) => l && { ...l, posts: l.posts.map((p) => (p.id === updated.id ? updated : p)) });
+                // A full load already running may have read from before this change: start it again.
+                if (running.current === 'all') reload();
+              }}
+            />
+          ))}
+          {list && list.posts.length === 0 && (
+            <div className="card space-y-2 p-4">
+              <p className="text-[15px] font-extrabold text-brown-mid">Nothing here right now.</p>
+              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Check again</button>
+            </div>
+          )}
+          {!!list?.cursor && (
+            <div ref={end} className="flex flex-wrap items-center gap-2">
+              {moreFailed && <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load more posts.</p>}
+              <button type="button" className="chip min-h-[44px] px-4 disabled:opacity-50" disabled={loadingMore} onClick={() => void loadMore()}>
+                {loadingMore ? 'Loading…' : moreFailed ? 'Try again' : 'Show more'}
+              </button>
+            </div>
+          )}
+        </div>
+        {template && member && (
+          <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 px-4 py-2 lg:bottom-0">
+            {member.canPost ? (
+              <button
+                type="button"
+                aria-label={`Post here, in ${POST_TEMPLATES[template].label}`}
+                onClick={() => setComposing(true)}
+                className="btn-primary min-h-[52px] w-full"
+              >
+                Post here
+              </button>
+            ) : (
+              <p className="card px-4 py-2 text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>
+            )}
+          </div>
+        )}
+      </>
+    );
+  }
+
+  return (
+    <div className="mx-auto flex min-h-screen w-full max-w-xl flex-col">
+      <header className="flex h-14 flex-none items-center gap-2 px-4">
+        {composing ? (
+          <button type="button" aria-label="Back to the list" className={BACK_BUTTON} onClick={() => setComposing(false)}>
+            <Icon name="chevron-left" size={24} />
+          </button>
+        ) : (
+          <Link href={BACK} aria-label="Back to your neighbors" className={BACK_BUTTON}>
+            <Icon name="chevron-left" size={24} />
+          </Link>
+        )}
+        <h1 className="font-display text-[26px] leading-none text-brown">{template ? POST_TEMPLATES[template].label : 'All posts'}</h1>
+      </header>
+      {body}
+    </div>
+  );
+}

@@ -16,7 +16,8 @@ import type { PackGroup } from '../../../../shared/packGroup';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { trackEvent } from '../../../lib/analytics';
 import PackDayCard from '../../../components/PackDayCard';
-import CityFeed from '../../../components/CityFeed';
+import FrontScreen from '../../../components/neighbarkhood/FrontScreen';
+import Composer from '../../../components/neighbarkhood/Composer';
 import type { PackDay } from '../../../../shared/packDay';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
@@ -54,7 +55,8 @@ const nudgeRows = (city?: string): { icon: IconName; title: string; view: 'feed'
 export default function PackDaysPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [profile, setProfile] = useState<SavedDogProfile | null>(null);
+  const [profile, setProfile] = useState<SavedDogProfile | null | undefined>(undefined); // undefined while loading
+  const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
   const [events, setEvents] = useState<PackDay[] | null>(null);
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   const [groups, setGroups] = useState<{ mine: PackGroup[]; discover: PackGroup[] }>({ mine: [], discover: [] });
@@ -69,6 +71,7 @@ export default function PackDaysPage() {
   }, []);
   const pickView = (v: 'days' | 'feed' | 'spots') => {
     setView(v);
+    setBarking(false);
     window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
   };
 
@@ -84,16 +87,17 @@ export default function PackDaysPage() {
     if (!authUser) return;
     let active = true;
     trackEvent('packday_list_open', {});
+    // Set on its own too, so Neighbarkhood doesn't wait on (or fail with) Pack Days.
+    const dogProfile = getUserDogProfile(authUser.uid).catch(() => null);
+    void dogProfile.then((dog) => { if (active) setProfile(dog); });
     Promise.all([
-      getUserDogProfile(authUser.uid).catch(() => null),
       listUpcomingPackDays(),
       getBlockedUserIds(authUser.uid),
       // Groups are a bonus on this screen: if they can't load, the list still shows.
       listPackGroups(authUser.uid).catch(() => ({ mine: [], discover: [] })),
     ])
-      .then(([dog, list, blockedIds, loadedGroups]) => {
+      .then(([list, blockedIds, loadedGroups]) => {
         if (!active) return;
-        setProfile(dog);
         setEvents(list);
         setBlocked(blockedIds);
         setGroups(loadedGroups);
@@ -135,8 +139,11 @@ export default function PackDaysPage() {
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
   const nearbyGroups = groups.discover.filter((g) => !blocked.has(g.hostUid) && (!city || g.city.trim().toLowerCase() === city));
 
+  const myCity = profile?.city?.trim() || undefined;
+  const dogName = profile?.name?.trim() || 'Your dog';
+
   return (
-    <div className="min-h-screen">
+    <div className="flex min-h-screen flex-col">
       <header className="px-4 h-14 flex items-center justify-between gap-3">
         <h1 className="flex items-center gap-2.5 font-display text-[26px] leading-none text-brown">
           {current.label}
@@ -146,7 +153,7 @@ export default function PackDaysPage() {
         )}
       </header>
 
-      <div className="p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-6">
+      <div className="w-full flex-1 p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-6">
         <p className="text-[15px] font-extrabold text-brown leading-snug">{current.blurb}</p>
 
         {/* One bordered track holding all three, so it reads as "pick one of
@@ -159,17 +166,23 @@ export default function PackDaysPage() {
               role="tab"
               aria-selected={view === v.id}
               onClick={() => pickView(v.id)}
-              className={`min-h-[38px] rounded-full px-3 text-[14px] font-black transition-colors ${view === v.id ? 'bg-brown text-cream' : 'text-brown'}`}
+              className={`min-h-[44px] rounded-full px-3 text-[14px] font-black transition-colors ${view === v.id ? 'bg-brown text-cream' : 'text-brown'}`}
             >
               {v.label}
             </button>
           ))}
         </div>
 
-        {view === 'feed' && (
+        {view === 'feed' && profile === undefined && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
+
+        {view === 'feed' && profile !== undefined && (
           <>
-            <LostDogButton uid={authUser.uid} dogName={profile?.name?.trim() || 'Your dog'} />
-            <CityFeed uid={authUser.uid} city={profile?.city?.trim() || undefined} canPost={canHost} blocked={blocked} />
+            {/* The Bark chooser holds this button; without Bark it has to show here. */}
+            {(!canHost || !myCity) && <LostDogButton uid={authUser.uid} dogName={dogName} />}
+            {barking && myCity
+              // Closing the form remounts the front screen, which reloads its counts.
+              ? <Composer uid={authUser.uid} city={myCity} dogName={dogName} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
+              : <FrontScreen uid={authUser.uid} city={myCity} />}
           </>
         )}
 
@@ -299,6 +312,15 @@ export default function PackDaysPage() {
         )}
 
       </div>
+
+      {view === 'feed' && !barking && myCity && (
+        // Sits above the phone tab bar; the desktop rail leaves the bottom free.
+        <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full px-4 py-2 lg:bottom-0 lg:max-w-2xl lg:px-8">
+          {canHost
+            ? <button type="button" onClick={() => setBarking(true)} className="btn-primary min-h-[52px] w-full">Bark to your neighbors</button>
+            : <p className="card px-4 py-2 text-[15px] font-extrabold text-brown-mid">Finish your dog&apos;s profile to post to your neighbors.</p>}
+        </div>
+      )}
     </div>
   );
 }

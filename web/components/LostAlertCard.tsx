@@ -3,7 +3,8 @@
 // A lost dog near you, pinned to the top of Neighbarkhood and styled as the
 // emergency it is: photo, details, how long ago, and the two things a neighbor
 // can do (report a sighting, share the poster). A dog found in the last day
-// shows as "home" so the loop visibly closes. Mirrors mobile/components/LostAlertCard.tsx.
+// shows as "home" so the loop visibly closes. `compact` is the one-row form on
+// the Neighbarkhood front screen. Mirrors mobile/components/LostAlertCard.tsx.
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -12,7 +13,7 @@ import { lostFacts, timeAgo } from '../../shared/lostDog';
 import { trackEvent } from '../lib/analytics';
 import { Icon, SirenIcon } from './icons';
 
-export default function LostAlertCard({ id, data, uid }: { id: string; data: Record<string, unknown>; uid: string }) {
+export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
   const name = String(data.dogName ?? 'A dog');
   const mine = data.ownerId === uid;
@@ -57,6 +58,40 @@ export default function LostAlertCard({ id, data, uid }: { id: string; data: Rec
     );
   }
 
+  if (compact) {
+    const lastSeen = data.lastSeen ? `Last seen: ${String(data.lastSeen)}` : '';
+    const helping = helpers.count > 0 ? `${helpers.count} helping look` : '';
+    return (
+      <div className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-red-600 bg-paper px-2.5 py-1.5">
+        <Link
+          href={mine ? '/app/lost' : `/lost/${id}`}
+          onClick={() => { if (!mine) trackEvent('lost_feed_sighting', {}); }}
+          aria-label={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
+          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2"
+        >
+          <SirenIcon size={22} className="text-red-600" />
+          <span className="min-w-0 flex-1">
+            <span className="block truncate font-display text-[18px] leading-tight text-brown">Lost: {name}</span>
+            {lastSeen && <span className="block truncate text-[13px] font-bold text-brown-mid">{lastSeen}</span>}
+            {helping && <span className="block text-[13px] font-black text-red-600">{helping}</span>}
+          </span>
+        </Link>
+        {!mine && (
+          <button
+            type="button"
+            onClick={toggleHelping}
+            aria-pressed={helpers.mine}
+            aria-label={`I’m helping look for ${name}`}
+            className={`flex min-h-[44px] flex-none items-center gap-1 rounded-full border-2 border-brown px-3 text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
+          >
+            {helpers.mine && <Icon name="check" size={16} />}
+            I’m helping
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="overflow-hidden rounded-[1.1rem] border-[3px] border-red-600 bg-paper">
       <p className="bg-red-600 px-3 py-1.5 text-[13px] font-black uppercase tracking-wider text-white">
@@ -82,7 +117,7 @@ export default function LostAlertCard({ id, data, uid }: { id: string; data: Rec
             type="button"
             onClick={toggleHelping}
             aria-pressed={helpers.mine}
-            className={`flex min-h-[40px] w-full items-center justify-center rounded-full border-2 border-brown text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
+            className={`flex min-h-[44px] w-full items-center justify-center rounded-full border-2 border-brown text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
           >
             {helpers.mine ? '✓ You’re helping look' : 'I’m helping look'}
           </button>
