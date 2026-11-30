@@ -9,15 +9,15 @@ import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit';
 import { ageLabel } from '../discover/DiscoverBits';
-import { emitPostChanged, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import { emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, postOutcomeLine,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, postOutcomeLine,
   POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
 } from '../../../shared/cityFeed';
-import type { CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
+import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
 export interface PostCardProps {
@@ -49,6 +49,14 @@ export function DogPhoto({ dog }: { dog?: PackDayAttendee }) {
     : <View style={[styles.photo, styles.noPhoto]}><Glyph name="paw" size={24} /></View>;
 }
 
+/** The confirm dialog every ending goes through. */
+export function confirmEnding(action: EndingAction, run: () => void) {
+  Alert.alert(ENDINGS[action].title, ENDINGS[action].body, [
+    { text: 'Not now', style: 'cancel' },
+    { text: ENDINGS[action].confirm, style: action === 'delete' ? 'destructive' : 'default', onPress: run },
+  ]);
+}
+
 export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }: PostCardProps) {
   const options = POST_RESPONSES[post.template] ?? [];
   const [counts, setCounts] = useState(post.responseCounts);
@@ -59,6 +67,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [saving, setSaving] = useState(false);
   const [more, setMore] = useState(false); // the other endings are showing
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
+  const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -79,6 +88,15 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
       .catch((e) => { console.warn('Failed to load answers:', e); if (active) setLoadFailed(true); });
     return () => { active = false; };
   }, [post, uid, blocked, retry]);
+
+  // The post never names who was picked; only the chat does, and only its members read it.
+  const pickedChatId = post.authorUid === uid && !post.closedAtMs && post.pickedAtMs > 0 ? post.chatId : undefined;
+  useEffect(() => {
+    if (!pickedChatId) return undefined;
+    let active = true;
+    void loadChat(pickedChatId).then((row) => { if (active) setChat(row); });
+    return () => { active = false; };
+  }, [pickedChatId, post]);
 
   const names = (answers?.names ?? []).filter((n) => !blocked.has(n.uid));
   const answerUids = names.map((n) => n.uid).join(',');
@@ -104,6 +122,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const reply = !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
   const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
+  const picks = own && !closed ? pickEnding(post.template) : null;
+  const claimed = post.claimed || post.pickedAtMs > 0;
+  // Hidden until read, and never names a blocked member.
+  const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
+  const pickAgain = () => router.push({ pathname: '/pack/pick/[id]', params: { id: post.id } });
 
   function startSave() {
     savingRef.current = true;
@@ -192,10 +215,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const ending = (action: EndingAction) => (
     <PaperButton
       key={action} small label={ENDINGS[action].label} disabled={saving}
-      onPress={() => Alert.alert(ENDINGS[action].title, ENDINGS[action].body, [
-        { text: 'Not now', style: 'cancel' },
-        { text: ENDINGS[action].confirm, style: action === 'delete' ? 'destructive' : 'default', onPress: () => void end(action) },
-      ])}
+      onPress={() => confirmEnding(action, () => void end(action))}
     />
   );
 
@@ -224,7 +244,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           <Tag label={template.label} />
           {post.category && PLACE_CATEGORIES[post.category] && <Tag label={PLACE_CATEGORIES[post.category].label} />}
           <Text style={type.small}>
-            {closed ? `Closed ${ago(post.closedAtMs)}` : `${ago(post.createdAtMs)} · ${post.claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
+            {closed ? `Closed ${ago(post.closedAtMs)}` : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
           </Text>
         </View>
         {!closed && text}
@@ -252,9 +272,10 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             <PaperButton small label="Try again" icon="refresh" onPress={() => setRetry((n) => n + 1)} />
           </>
         )}
+        {picked && <Text style={type.strong}>You picked {picked.pickedDogName}</Text>}
         <View style={styles.row}>
           {/* A claimed post takes no new answers, but yours can still be removed. */}
-          {!own && !closed && options.filter((o) => !post.claimed || mine === o.kind).map((o) => (
+          {!own && !closed && options.filter((o) => !claimed || mine === o.kind).map((o) => (
             <PaperButton
               key={o.kind} small label={o.label} selected={mine === o.kind}
               icon={mine === o.kind ? 'check' : undefined}
@@ -277,10 +298,20 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {own && !closed && (
             <>
               {main && ending(main)}
+              {picks && (pickedChatId ? ending(picks) : (
+                <PaperButton small label="Pick who gets it" icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
+              ))}
+              {picked && (
+                <PaperButton
+                  small label="Open chat" icon="chat-outline"
+                  onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
+                />
+              )}
               <PaperButton
                 small label="More" icon="dots-horizontal" expanded={more}
                 accessibilityLabel="More ways to end this post" onPress={() => setMore((open) => !open)}
               />
+              {more && picks && pickedChatId && <PaperButton small label="Pick someone else" disabled={saving} onPress={pickAgain} />}
               {more && moreEndings(post.template).map(ending)}
             </>
           )}

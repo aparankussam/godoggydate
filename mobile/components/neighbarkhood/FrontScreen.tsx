@@ -14,7 +14,9 @@ import {
 } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
-import { activityLine, isMineNew, latestActivity, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
+import {
+  activityLine, isChatNew, isMineNew, latestActivity, mineDetail, pickWaiting, POST_TEMPLATES, tileDetail,
+} from '../../../shared/cityFeed';
 import type { CategoryCounts, CityPost } from '../../../shared/cityFeed';
 
 export default function FrontScreen({ uid, city, reloadToken }: { uid: string; city: string | undefined; reloadToken: number }) {
@@ -22,7 +24,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
   const [latest, setLatest] = useState<{ posts: CityPost[]; dogs: PackDayAttendee[]; blocked: Set<string> }>(
     { posts: [], dogs: [], blocked: new Set() },
   );
-  const [mine, setMine] = useState<{ total: number; fresh: number } | null>(null);
+  const [mine, setMine] = useState<{ total: number; fresh: number; waiting: boolean } | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [failed, setFailed] = useState(false);
   const [retry, setRetry] = useState(0);
@@ -41,7 +43,13 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
           void Promise.all([loadMine(uid, blocked), readMineSeen()])
             .then(([m, seenAt]) => {
               const items = [...m.posts, ...m.joined.map((j) => j.post)];
-              if (active) setMine({ total: items.length, fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length });
+              if (!active) return;
+              setMine({
+                total: items.length + m.chats.length,
+                fresh: items.filter((p) => isMineNew(p, uid, seenAt, blocked)).length
+                  + m.chats.filter((c) => isChatNew(c, uid, seenAt)).length,
+                waiting: m.posts.some((p) => pickWaiting(p, Date.now())),
+              });
             })
             .catch((error) => {
               console.warn('Failed to load Mine:', error);
@@ -83,7 +91,7 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
     }),
   ];
 
-  const mineDetail = mine?.fresh ? `${mine.fresh} new` : mine?.total ? 'Nothing new' : 'Your posts and walks';
+  const detail = mineDetail(mine?.total ?? 0, mine?.fresh ?? 0, mine?.waiting ?? false);
 
   return (
     <View>
@@ -97,13 +105,13 @@ export default function FrontScreen({ uid, city, reloadToken }: { uid: string; c
       <Pressable
         onPress={() => router.push('/pack/mine')}
         accessibilityRole="button"
-        accessibilityLabel={`Mine, ${mineDetail}`}
+        accessibilityLabel={`Mine, ${detail}`}
         style={({ pressed }) => [styles.latestRow, styles.mine, pressed && styles.pressed]}
       >
         <Glyph name="account-circle" size={18} />
         <View style={styles.grow}>
           <Text style={styles.tileLabel}>Mine</Text>
-          <Text style={type.small} numberOfLines={1}>{mineDetail}</Text>
+          <Text style={type.small} numberOfLines={1}>{detail}</Text>
         </View>
         <Glyph name="chevron-right" size={18} />
       </Pressable>
