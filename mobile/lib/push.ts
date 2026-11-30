@@ -252,6 +252,7 @@ function stringField(data: Record<string, unknown> | null | undefined, key: stri
  *   reminder, celebration   { dogId }   -> the Profile tab
  *   lost                    { alertId } -> the lost dog alert (firebase/functions/src/lostDog.ts)
  *   cityPost { postId }     -> that post; without an id, the Neighbarkhood view (cityFeed.ts)
+ *   cityChat { chatId }     -> that private chat
  *   cityfeed                -> Pack Days tab (the daily digest, cityFeed.ts)
  *   waitlist_neighbor       -> Discover (waitlist.ts)
  * Payloads from before `type` existed carried only matchId.
@@ -262,6 +263,7 @@ export function routeForNotification(data: Record<string, unknown> | null | unde
   const eventId = stringField(data, 'eventId');
   const alertId = stringField(data, 'alertId');
   const postId = stringField(data, 'postId');
+  const chatId = stringField(data, 'chatId');
 
   switch (type) {
     case 'match':
@@ -276,6 +278,8 @@ export function routeForNotification(data: Record<string, unknown> | null | unde
       return '/(tabs)/profile';
     case 'cityPost':
       return postId ? `/pack/post/${encodeURIComponent(postId)}` : '/(tabs)/pack?view=feed';
+    case 'cityChat':
+      return chatId ? `/pack/chats/${encodeURIComponent(chatId)}` : '/pack/mine';
     case 'cityfeed':
       return '/(tabs)/pack';
     case 'waitlist_neighbor':

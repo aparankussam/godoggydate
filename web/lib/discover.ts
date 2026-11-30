@@ -73,7 +73,7 @@ function isSeedUserId(id: string): boolean {
   return id.startsWith('user_seed_');
 }
 
-function milesBetween(a: DogProfile, b: DogProfile): number {
+export function milesBetween(a: Pick<DogProfile, 'lat' | 'lng'>, b: Pick<DogProfile, 'lat' | 'lng'>): number {
   // -1 sentinel: no coordinates — SwipeCard shows location string or "Nearby" instead.
   if (typeof a.lat !== 'number' || typeof a.lng !== 'number') return -1;
   if (typeof b.lat !== 'number' || typeof b.lng !== 'number') return -1;

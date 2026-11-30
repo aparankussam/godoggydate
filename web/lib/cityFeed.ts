@@ -5,19 +5,23 @@
 // go through callables, which run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
-import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
-import type { QueryConstraint } from 'firebase/firestore';
+import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore';
+import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, fillPage, isPostLive, latestActivity, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked,
-  toCityPost, toCityReply, validatePostFields, validateReply, visibleAnswers,
+  applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
+  subtractBlocked, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
+  visibleAnswers,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts, ResponseKind,
+  CategoryCounts, ChatMessage, CityChat, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts,
+  ResponseKind,
 } from '../../shared/cityFeed';
 import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
+import { milesBetween } from './discover';
+import { loadDogCards, type Attendee } from './packDayAttendees';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -180,17 +184,19 @@ export async function loadReplies(postId: string, blocked: ReadonlySet<string>):
 }
 
 /** This member's live posts, and other members' open posts they answered (cheers
- *  aside), latest activity first. */
+ *  aside), latest activity first; and their private chats, latest message first. */
 export async function loadMine(
   uid: string,
   blocked: ReadonlySet<string>,
-): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }> }> {
+): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }>; chats: CityChat[] }> {
   const { db } = getFirebase();
-  const [own, answers] = await Promise.all([
+  const [own, answers, chats] = await Promise.all([
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
     // Must match the collection-group rule in firestore.rules exactly.
     // shortcut: reads 50 answers, unordered, ended posts included; page them once a member can pass 50.
     getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
+    // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
+    getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
   ]);
   const joined = await Promise.all(answers.docs.map(async (d) => {
     const kind = d.data().kind as ResponseKind;
@@ -205,6 +211,9 @@ export async function loadMine(
       .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
       .sort((a, b) => b.activityAtMs - a.activityAtMs),
     joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
+    chats: chats.docs.map((d) => toCityChat(d.id, d.data()))
+      .filter((c) => POST_TEMPLATES[c.template] && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
+      .sort((a, b) => (b.lastMessage?.createdAtMs ?? b.pickedAtMs) - (a.lastMessage?.createdAtMs ?? a.pickedAtMs)),
   };
 }
 
@@ -323,5 +332,115 @@ export function markMineSeen(): void {
     localStorage.setItem(MINE_SEEN_KEY, String(Date.now()));
   } catch {
     // Private window or full storage: the count just stays "new".
+  }
+}
+
+// ── Picks and private chats ─────────────────────────────────────────────────────
+
+/** Poster only: picks who gets the post, which opens (or returns) their private chat. */
+export async function pickCityPost(postId: string, pickedUid: string): Promise<{ chatId: string } | { error: string }> {
+  try {
+    const result = await callable<{ postId: string; uid: string }, { chatId: string }>('pickCityPost')({ postId, uid: pickedUid });
+    return { chatId: result.data.chatId };
+  } catch (error) {
+    return { error: packDayErrorMessage(error, 'We couldn’t make that pick. Check your connection and try again.') };
+  }
+}
+
+/** Returns an error message to show, or null when the message was sent. */
+export async function sendCityChat(chatId: string, text: string): Promise<string | null> {
+  const checked = validateChatMessage(text);
+  if ('message' in checked) return checked.message;
+  if (!checkContent(checked.value).ok) return CONTENT_FILTER_MESSAGE;
+  try {
+    await callable<{ chatId: string; text: string }, unknown>('sendCityChat')({ chatId, text: checked.value });
+    return null;
+  } catch (error) {
+    return packDayErrorMessage(error, 'We couldn’t send that. Check your connection and try again.');
+  }
+}
+
+/** Who the poster can pick: everyone asking, newest reply first, then by name. */
+export async function loadPickCandidates(
+  post: CityPost,
+  uid: string,
+  blocked: ReadonlySet<string>,
+): Promise<Array<{ uid: string; dog?: Attendee; miles: number | null; reply?: CityReply }>> {
+  const kind = PICK_KINDS[post.template];
+  if (!kind) return [];
+  const [{ names }, replies] = await Promise.all([loadResponses(post, uid, blocked), loadReplies(post.id, blocked)]);
+  const asking = names.filter((n) => n.kind === kind).map((n) => n.uid);
+  const dogs = await loadDogCards([uid, ...asking]);
+  const own = dogs.find((d) => d.uid === uid);
+  return asking
+    .map((id) => {
+      const dog = dogs.find((d) => d.uid === id);
+      const miles = own && dog ? milesBetween(own.dog, dog.dog) : -1;
+      // Replies come oldest first.
+      const reply = replies.filter((r) => r.uid === id).pop();
+      return { uid: id, dog, miles: miles < 0 ? null : miles, reply };
+    })
+    .sort((a, b) => (b.reply?.createdAtMs ?? 0) - (a.reply?.createdAtMs ?? 0)
+      || (a.dog?.name ?? '').localeCompare(b.dog?.name ?? ''));
+}
+
+/** One chat, or null when it is gone or unreadable. */
+export async function loadChat(chatId: string): Promise<CityChat | null> {
+  if (!chatId || chatId.includes('/')) return null; // ids arrive from links
+  const { db } = getFirebase();
+  const snap = await getDoc(doc(db, 'cityChats', chatId)).catch(() => null);
+  return snap?.exists() ? toCityChat(snap.id, snap.data()) : null;
+}
+
+/** Live chat doc; null when it is gone or not this member's. */
+export function subscribeChat(
+  chatId: string,
+  onChat: (chat: CityChat | null) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  if (!chatId || chatId.includes('/')) {
+    onChat(null);
+    return () => {};
+  }
+  const { db } = getFirebase();
+  return onSnapshot(
+    doc(db, 'cityChats', chatId),
+    (snap) => onChat(snap.exists() ? toCityChat(snap.id, snap.data()) : null),
+    // The rules deny a read of a chat that was deleted, the same as someone else's.
+    (error) => (error.code === 'permission-denied' ? onChat(null) : onError(error)),
+  );
+}
+
+/** The newest 200 messages, oldest first. */
+export function subscribeChatMessages(
+  chatId: string,
+  onMessages: (messages: ChatMessage[]) => void,
+  onError: (error: unknown) => void,
+): Unsubscribe {
+  if (!chatId || chatId.includes('/')) return () => {};
+  const { db } = getFirebase();
+  return onSnapshot(
+    query(collection(db, 'cityChats', chatId, 'messages'), orderBy('createdAtMs', 'desc'), limit(200)),
+    (snap) => onMessages(snap.docs.map((d) => toChatMessage(d.id, d.data())).reverse()),
+    onError,
+  );
+}
+
+// Whether this device has shown a chat's meet-up tip.
+const CHAT_TIP_KEY = 'neighbarkhood.chatTip.';
+
+export async function readChatTipSeen(chatId: string): Promise<boolean> {
+  try {
+    return localStorage.getItem(CHAT_TIP_KEY + chatId) !== null;
+  } catch {
+    return false; // blocked storage: the tip shows again
+  }
+}
+
+export function markChatTipSeen(chatId: string): void {
+  try {
+    localStorage.setItem(CHAT_TIP_KEY + chatId, '1');
+  } catch {
+    // Private window or full storage: the tip shows again.
   }
 }
