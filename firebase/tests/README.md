@@ -14,5 +14,7 @@ cd firebase/tests && npm ci && npm test
   CI can wrap the run in `firebase emulators:exec --only firestore,storage "npm --prefix firebase/tests test"`
   (then the host variables are set for you).
 
+- Callable tests (`functions/*.test.mjs`): build `firebase/functions`, start the auth, firestore and functions emulators, then `npm run test:functions`.
+
 A test file is a plain `node --test` file (`*.test.mjs`); this folder has its own
 `package.json` and does not touch the root dependencies.

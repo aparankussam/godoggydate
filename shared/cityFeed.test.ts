@@ -215,6 +215,8 @@ test('which ending fits which post', () => {
   assert.deepEqual(moreEndings('ask'), ['close', 'delete']);
   assert.deepEqual(['answered', 'all_clear', 'closed', 'cancelled'].map((o) => outcomeLine(o as PostOutcome)),
     ['Answered', 'All clear', 'Closed', 'Cancelled']);
+  // A newer server may write an outcome this build doesn't know.
+  assert.equal(outcomeLine('rehomed' as PostOutcome), 'Closed');
 });
 
 test('closed posts stay shown for a day', () => {
@@ -245,6 +247,12 @@ test('cheer only on a closed post', () => {
   assert.deepEqual(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4, profileComplete: false }),
     { ok: false, message: 'Finish your dog’s profile to answer posts.' });
   assert.equal(responseGate({ ...c, closedAtMs: 4, uid: 'a' }).ok, false);
+  const day = 24 * 60 * 60 * 1000;
+  assert.equal(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4, nowMs: 3 + day }).ok, true);
+  for (const nowMs of [4 + day, 5 + day]) {
+    assert.deepEqual(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4, nowMs }),
+      { ok: false, message: 'You can cheer once a post has ended.' });
+  }
   assert.deepEqual(responseGate({ ...base, closedAtMs: 4 }), { ok: false, message: 'This post has ended.' });
   assert.equal(responseLine('cheer', 1, []), '1 cheer');
   assert.equal(responseLine('cheer', 3, []), '3 cheers');

@@ -136,8 +136,8 @@ export function outcomeLine(outcome: PostOutcome): string {
   switch (outcome) {
     case 'answered': return 'Answered';
     case 'all_clear': return 'All clear';
-    case 'closed': return 'Closed';
     case 'cancelled': return 'Cancelled';
+    default: return 'Closed'; // also an outcome this build doesn't know
   }
 }
 

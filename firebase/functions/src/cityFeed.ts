@@ -4,11 +4,14 @@
 // live posts only) but never write it: posting goes through createCityPost so
 // the content filter, template rules, per-member limit and the new-account
 // check run on the server. One-tap answers (cityPosts/{id}/cityResponses/{uid})
-// go through respondCityPost, which keeps the post's counts. Pure rules live
+// go through respondCityPost, which keeps the post's counts; text replies
+// (cityPosts/{id}/cityReplies/) through replyCityPost and removeCityReply.
+// Daily limits on both are counted in cityQuotas/{uid}_{day}. Pure rules live
 // in ./cityFeedRules.ts (a copy of shared/cityFeed.ts). Pushes go through the global cap in ./notifyLimit.ts.
 
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
+import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import {
   applyResponse,
@@ -16,8 +19,13 @@ import {
   POST_RESPONSES,
   postEligibility,
   postExpiresAtMs,
+  replyGate,
   responseGate,
+  shorten,
+  toCityReply,
   validatePostFields,
+  validateReply,
+  type PostTemplate,
   type ResponseCounts,
   type ResponseKind,
 } from './cityFeedRules';
@@ -26,9 +34,12 @@ import { claimPushSlot, pushDayKey } from './notifyLimit';
 
 const HttpsError = functions.https.HttpsError;
 const DAY_MS = 24 * 60 * 60 * 1000;
-const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(Object.values(POST_RESPONSES).flat().map((r) => r.kind));
+// 'cheer' is for closed posts, so POST_RESPONSES doesn't list it.
+const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(['cheer', ...Object.values(POST_RESPONSES).flat().map((r) => r.kind)]);
+const MAX_FOLLOWERS_PUSHED = 50;
 const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
 const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
+const CONTACT_MESSAGE = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
 
 export interface CityFeedDeps {
   db: FirebaseFirestore.Firestore;
@@ -50,6 +61,39 @@ function isCompleteDog(dog: FirebaseFirestore.DocumentData | undefined): boolean
     (count(dog.temperament) >= 1 || count(dog.playStyles) >= 1) &&
     (hasCoords || (filled(dog.city) && filled(dog.state)) || filled(dog.location))
   );
+}
+
+function dogName(dog: FirebaseFirestore.DocumentData | undefined): string {
+  return ((dog?.name as string | undefined) ?? 'A dog').trim() || 'A dog';
+}
+
+function assertCleanText(value: string): void {
+  if (CONTACT_PATTERN.test(value)) throw new HttpsError('invalid-argument', CONTACT_MESSAGE);
+  if (!checkContent(value).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
+}
+
+/** True when the post's last push of this sort is old enough to send another. */
+const pushDue = (lastMs: unknown, nowMs: number) => nowMs - Number(lastMs ?? 0) >= CITY_FEED_LIMITS.postPushGapMs;
+
+/** Removes one reply and falls the post's count and preview back to what's
+ *  left. False when the reply was already gone. */
+export async function deleteCityReply(db: FirebaseFirestore.Firestore, postId: string, replyId: string): Promise<boolean> {
+  const postRef = db.doc(`cityPosts/${postId}`);
+  const replies = postRef.collection('cityReplies');
+  return db.runTransaction(async (tx) => {
+    const [post, reply] = await tx.getAll(postRef, replies.doc(replyId));
+    const newest = await tx.get(replies.orderBy('createdAtMs', 'desc').limit(2));
+    if (!reply.exists) return false;
+    tx.delete(reply.ref);
+    if (post.exists) {
+      const left = newest.docs.find((d) => d.id !== replyId);
+      tx.update(postRef, {
+        replyCount: Math.max(0, Number(post.get('replyCount') ?? 0) - 1),
+        lastReply: left ? toCityReply(left.id, left.data()) : FieldValue.delete(),
+      });
+    }
+    return true;
+  });
 }
 
 export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
@@ -74,12 +118,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const fields = validatePostFields(data ?? {});
     if (!fields.ok) throw new HttpsError('invalid-argument', fields.message);
     const { template, text, place, category } = fields.value;
-    for (const value of [text, place]) {
-      if (CONTACT_PATTERN.test(value)) {
-        throw new HttpsError('invalid-argument', 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.');
-      }
-      if (!checkContent(value).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
-    }
+    for (const value of [text, place]) assertCleanText(value);
 
     const dogSnap = await db.doc(`dogs/${uid}`).get();
     const dog = dogSnap.data();
@@ -105,7 +144,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const ref = db.collection('cityPosts').doc();
     await ref.set({
       authorUid: uid,
-      authorDogName: ((dog?.name as string | undefined) ?? 'A dog').trim() || 'A dog',
+      authorDogName: dogName(dog),
       city,
       state: ((dog?.state as string | undefined) ?? '').trim(),
       template,
@@ -114,6 +153,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       ...(category ? { category } : {}),
       claimed: false,
       createdAtMs: now,
+      activityAtMs: now,
       expiresAtMs: postExpiresAtMs(template, now),
     });
     // "Found a Pup" meets "Lost dog": every owner with an open alert in this city
@@ -176,8 +216,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       : [undefined, new Set<string>()];
     const postRef = db.doc(`cityPosts/${postId}`);
     const answerRef = postRef.collection('cityResponses').doc(uid);
-    return db.runTransaction(async (tx) => {
-      const [postSnap, answerSnap] = await tx.getAll(postRef, answerRef);
+    const now = Date.now();
+    const quota = quotaFor(uid, now);
+    const done = await db.runTransaction(async (tx) => {
+      const [postSnap, answerSnap, quotaSnap] = await tx.getAll(postRef, answerRef, quota.ref);
       const post = postSnap.data();
       if (!post) throw new HttpsError('not-found', 'That post is gone.');
       const counts = (post.responseCounts ?? {}) as ResponseCounts;
@@ -192,7 +234,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
           expiresAtMs: post.expiresAtMs,
           closedAtMs: Number(post.closedAtMs ?? 0),
           claimed: post.claimed === true,
-          nowMs: Date.now(),
+          nowMs: now,
           profileComplete: isCompleteDog(dog?.data()),
           blocked: blocked.has(post.authorUid),
         });
@@ -201,14 +243,123 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       }
       if (previous === kind) return { counts };
       const next = applyResponse(counts, previous, kind);
-      if (kind) {
-        tx.set(answerRef, { uid, kind, visibility, postId, postAuthorUid: post.authorUid, createdAtMs: Date.now() });
-      } else {
+      if (!kind) {
         tx.delete(answerRef);
+        tx.update(postRef, { responseCounts: next });
+        return { counts: next };
       }
-      tx.update(postRef, { responseCounts: next });
-      return { counts: next };
+      const used = Number(quotaSnap.get('answers') ?? 0);
+      if (used >= CITY_FEED_LIMITS.maxAnswersPerDay) {
+        throw new HttpsError('resource-exhausted', 'You’ve answered a lot today. Try again tomorrow.');
+      }
+      // 'mine' has its own, more urgent push; a cheer sends none.
+      const pushPoster = kind !== 'cheer' && kind !== 'mine' && pushDue(post.pushedAtMs, now);
+      tx.set(answerRef, { uid, kind, visibility, postId, postAuthorUid: post.authorUid, createdAtMs: now });
+      tx.set(quota.ref, { uid, day: quota.day, answers: used + 1 }, { merge: true });
+      tx.update(postRef, { responseCounts: next, answeredAtMs: now, ...(pushPoster ? { pushedAtMs: now } : {}) });
+      const label = POST_RESPONSES[post.template as PostTemplate]?.find((r) => r.kind === kind)?.label;
+      return { counts: next, notify: { authorUid: post.authorUid as string, pushPoster, label } };
     });
+    if (done.notify) {
+      const { authorUid, pushPoster, label } = done.notify;
+      const name = dogName(dog?.data());
+      try {
+        if (pushPoster) {
+          await pushPost(authorUid, postId, 'New answer on your post', `${name}: ${label}`, 'direct');
+        } else if (kind === 'mine' && await claimPushSlot(db, `mine_${postId}_${uid}`, 'social', now)) {
+          await pushPost(authorUid, postId, 'Someone may know this dog', `${name} says the dog you found might be theirs.`, 'direct');
+        }
+      } catch (error) {
+        console.warn('cityFeed: answer push failed', { postId, error }); // the answer stands
+      }
+    }
+    return { counts: done.counts };
+  });
+
+  /** A text reply, public to the city. Bumps the post and tells its poster and
+   *  followers, each at most once per postPushGapMs. */
+  const replyCityPost = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const postId = typeof data?.postId === 'string' ? data.postId : '';
+    if (!isPostId(postId)) throw new HttpsError('invalid-argument', 'Invalid request.');
+    const checked = validateReply(data?.text);
+    if (!checked.ok) throw new HttpsError('invalid-argument', checked.message);
+    const text = checked.value;
+    assertCleanText(text);
+
+    const [dog, blocked] = await Promise.all([db.doc(`dogs/${uid}`).get(), blockedSet(uid)]);
+    const name = dogName(dog.data());
+    const postRef = db.doc(`cityPosts/${postId}`);
+    const replyRef = postRef.collection('cityReplies').doc();
+    const now = Date.now();
+    const quota = quotaFor(uid, now);
+    const claimed = await db.runTransaction(async (tx) => {
+      const [postSnap, quotaSnap] = await tx.getAll(postRef, quota.ref);
+      const post = postSnap.data();
+      if (!post) throw new HttpsError('not-found', 'That post is gone.');
+      const gate = replyGate({
+        expiresAtMs: post.expiresAtMs,
+        closedAtMs: Number(post.closedAtMs ?? 0),
+        claimed: post.claimed === true,
+        nowMs: now,
+        profileComplete: isCompleteDog(dog.data()),
+        blocked: blocked.has(post.authorUid),
+      });
+      if (!gate.ok) throw new HttpsError('failed-precondition', gate.message);
+      const used = Number(quotaSnap.get('replies') ?? 0);
+      if (used >= CITY_FEED_LIMITS.maxRepliesPerDay) {
+        throw new HttpsError('resource-exhausted', `You’ve sent ${CITY_FEED_LIMITS.maxRepliesPerDay} replies today. Try again tomorrow.`);
+      }
+      const pushPoster = uid !== post.authorUid && pushDue(post.pushedAtMs, now);
+      // The poster's own replies reach followers too ("running late").
+      const pushFollowers = pushDue(post.followersPushedAtMs, now);
+      const reply = { uid, dogName: name, text, createdAtMs: now };
+      tx.set(replyRef, { ...reply, postId });
+      tx.set(quota.ref, { uid, day: quota.day, replies: used + 1 }, { merge: true });
+      tx.update(postRef, {
+        replyCount: FieldValue.increment(1),
+        lastReply: { id: replyRef.id, ...reply },
+        activityAtMs: now,
+        ...(pushPoster ? { pushedAtMs: now } : {}),
+        ...(pushFollowers ? { followersPushedAtMs: now } : {}),
+      });
+      return { authorUid: post.authorUid as string, pushPoster, pushFollowers };
+    });
+
+    const body = `${name}: ${shorten(text, 100)}`;
+    try {
+      if (claimed.pushPoster) await pushPost(claimed.authorUid, postId, 'New reply on your post', body, 'direct');
+      if (claimed.pushFollowers) {
+        // shortcut: reads the first 50 answers and newest 200 replies; page them if a post ever gets that busy.
+        const [answers, replies] = await Promise.all([
+          postRef.collection('cityResponses').limit(MAX_FOLLOWERS_PUSHED).get(),
+          postRef.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(200).get(),
+        ]);
+        const followers = [...new Set([...replies.docs, ...answers.docs].map((d) => d.get('uid') as string))]
+          .filter((f) => f !== uid && f !== claimed.authorUid && !blocked.has(f))
+          .slice(0, MAX_FOLLOWERS_PUSHED);
+        await Promise.all(followers.map((f) => pushPost(f, postId, 'New reply on a post you follow', body, 'social')
+          .catch((error) => console.warn('cityFeed: follower push failed', { postId, uid: f, error }))));
+      }
+    } catch (error) {
+      console.warn('cityFeed: reply push failed', { postId, error }); // the reply stands
+    }
+    return { replyId: replyRef.id };
+  });
+
+  /** The poster takes a reply off their post. */
+  const removeCityReply = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const postId = typeof data?.postId === 'string' ? data.postId : '';
+    const replyId = typeof data?.replyId === 'string' ? data.replyId : '';
+    if (!isPostId(postId) || !isPostId(replyId)) throw new HttpsError('invalid-argument', 'Invalid request.');
+    const snap = await db.doc(`cityPosts/${postId}`).get();
+    if (!snap.exists) return { ok: true };
+    if (snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the poster can remove replies.');
+    await deleteCityReply(db, postId, replyId);
+    return { ok: true };
   });
 
   // Hourly: delete posts a day past expiry (queries already hide them from the
@@ -287,6 +438,16 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       }
     });
 
+  function quotaFor(uid: string, nowMs: number) {
+    const day = pushDayKey(nowMs);
+    return { day, ref: db.doc(`cityQuotas/${uid}_${day}`) };
+  }
+
+  function pushPost(uid: string, postId: string, title: string, body: string, kind: PushKind) {
+    const data = { type: 'cityPost', postId, link: `https://godoggydate.com/app/pack/post/${postId}` };
+    return sendLimitedPush(uid, { title, body, data }, kind);
+  }
+
   async function blockedSet(uid: string): Promise<Set<string>> {
     const [a, b] = await Promise.all([
       db.collection(`blocks/${uid}/blocked`).get(),
@@ -295,5 +456,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     return new Set([...a.docs, ...b.docs].map((d) => d.id));
   }
 
-  return { createCityPost, updateCityPost, respondCityPost, cleanupCityFeed, sendCityFeedDigest };
+  return {
+    createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, cleanupCityFeed, sendCityFeedDigest,
+  };
 }
