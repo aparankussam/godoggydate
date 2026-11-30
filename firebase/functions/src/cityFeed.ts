@@ -60,6 +60,8 @@ const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(['cheer', ...Object.values(
 const MAX_FOLLOWERS_PUSHED = 50;
 const UPDATE_ACTIONS: ReadonlySet<unknown> = new Set(['close', 'answered', 'all_clear', 'cancel', 'claim', 'gifted', 'sorted', 'reunited', 'delete']);
 const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
+// Place ids are '<cityKey>__<category>__<slug>', built from [a-z0-9-_] only.
+const isPlaceId = (id: string) => /^[a-z0-9_-]{1,300}$/.test(id);
 const CONTACT_MESSAGE = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
 
 export interface CityFeedDeps {
@@ -369,14 +371,32 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
     const postId = typeof data?.postId === 'string' ? data.postId : '';
     if (!isPostId(postId)) throw new HttpsError('invalid-argument', 'Invalid request.');
-    const checked = validateReply(data?.text);
-    if (!checked.ok) throw new HttpsError('invalid-argument', checked.message);
-    const text = checked.value;
-    assertCleanText(text);
+    const postRef = db.doc(`cityPosts/${postId}`);
+    // "We go to [place]": one of the member's own tags, named publicly on a
+    // Sniff Spots request. The name passed the filters when it was tagged.
+    const placeId = data?.placeId === undefined || data?.placeId === null ? '' : data.placeId;
+    let text: string;
+    if (placeId !== '') {
+      if (typeof placeId !== 'string' || !isPlaceId(placeId)) throw new HttpsError('invalid-argument', 'Invalid request.');
+      const [postSnap, tagSnap] = await Promise.all([postRef.get(), db.doc(`placeTags/${uid}__${placeId}`).get()]);
+      const post = postSnap.data();
+      if (!post) throw new HttpsError('not-found', 'That post is gone.');
+      if (post.template !== 'recommend') throw new HttpsError('invalid-argument', 'That answer doesn’t fit this post.');
+      const tag = tagSnap.data();
+      if (!tag || tag.ownerId !== uid) throw new HttpsError('failed-precondition', 'Add that spot first, then answer.');
+      if (post.category && tag.category !== post.category) {
+        throw new HttpsError('invalid-argument', 'That spot isn’t the kind they asked for.');
+      }
+      text = `We go to ${String(tag.name ?? '').trim()}`;
+    } else {
+      const checked = validateReply(data?.text);
+      if (!checked.ok) throw new HttpsError('invalid-argument', checked.message);
+      text = checked.value;
+      assertCleanText(text);
+    }
 
     const [dog, blocked] = await Promise.all([db.doc(`dogs/${uid}`).get(), blockedSet(uid)]);
     const name = dogName(dog.data());
-    const postRef = db.doc(`cityPosts/${postId}`);
     const replyRef = postRef.collection('cityReplies').doc();
     const now = Date.now();
     const quota = quotaFor(uid, now);
@@ -405,7 +425,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
       // The poster's own replies reach followers too ("running late").
       const pushFollowers = followers.length > 0 && pushDue(post.followersPushedAtMs, now);
       const reply = { uid, dogName: name, text, createdAtMs: now };
-      tx.set(replyRef, { ...reply, postId });
+      tx.set(replyRef, { ...reply, postId, ...(placeId ? { placeId } : {}) });
       tx.set(quota.ref, { uid, day: quota.day, replies: used + 1 }, { merge: true });
       tx.update(postRef, {
         replyCount: FieldValue.increment(1),

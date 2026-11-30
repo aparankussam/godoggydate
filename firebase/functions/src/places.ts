@@ -9,6 +9,9 @@
 //                               onPlaceTagWritten and ONLY while at least
 //                               PLACE_MIN_OWNERS distinct owners use the place,
 //                               so a count can never point at a single dog.
+//   newSpots/{placeId}          the same place while only 1 or 2 owners use it:
+//                               name, category and city, never a count, owner
+//                               or map link. Older builds never read it.
 //   placeAsks/{uid}__{category} "Ask for a rec" record (once a day per category);
 //                               the city feed can read it.
 
@@ -19,11 +22,13 @@ import {
   placeCityKey, placeIdFor,
 } from './placeKeys';
 import type { PlaceCategory } from './placeKeys';
-import { postExpiresAtMs } from './cityFeedRules';
+import { hasContactDetails, postExpiresAtMs } from './cityFeedRules';
+import { checkPostingGate } from './cityFeed';
 
 const HttpsError = functions.https.HttpsError;
 const ASK_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const MAX_ASK_RECIPIENTS = 50;
+const MAX_ASK_DETAIL = 200;
 // Map links: only the big map apps, so a place link can't point at spam.
 const MAP_LINK = /^https:\/\/(maps\.apple\.com|maps\.app\.goo\.gl|goo\.gl\/maps|www\.google\.com\/maps|google\.com\/maps|maps\.google\.com)(\/|\?|$)/i;
 // Contact details and links in a NAME are how a listing gets used for spam.
@@ -96,16 +101,23 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
     const tags = db.collection('placeTags').where('placeId', '==', placeId);
     const count = (await tags.count().get()).data().count;
     const ref = db.doc(`places/${placeId}`);
+    const spotRef = db.doc(`newSpots/${placeId}`);
+    const sample = count > 0 ? (await tags.limit(1).get()).docs[0]?.data() : undefined;
+    if (!sample) {
+      await Promise.all([ref.delete(), spotRef.delete()]);
+      return;
+    }
+    const where = { category: sample.category, name: sample.name, city: sample.city, state: sample.state, cityKey: sample.cityKey };
+    // A place is in exactly one of the two: newSpots below the count threshold, places from it.
     if (count < PLACE_MIN_OWNERS) {
+      await spotRef.set({ ...where, updatedAtMs: Date.now() });
       await ref.delete();
       return;
     }
-    const sample = (await tags.limit(1).get()).docs[0]?.data();
-    if (!sample) return;
     await ref.set({
-      category: sample.category, name: sample.name, city: sample.city, state: sample.state, cityKey: sample.cityKey,
-      ...(sample.mapUrl ? { mapUrl: sample.mapUrl } : {}), ownerCount: count, updatedAtMs: Date.now(),
+      ...where, ...(sample.mapUrl ? { mapUrl: sample.mapUrl } : {}), ownerCount: count, updatedAtMs: Date.now(),
     });
+    await spotRef.delete();
   });
 
   // Push to owners in the caller's city who tagged this category, AND post the
@@ -114,10 +126,22 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
   // worth typing out — see it too. The asker learns only whether the private
   // push went out, never how many or who, so a quiet category can't be used
   // to unmask the one dog that tagged it; the public post carries no such risk.
+  // An optional detail is filtered like a post and needs posting eligibility;
+  // without it the ask has no account-age rule. Asks don't count toward the
+  // live-post limit (fromAsk).
   const askPlaceRec = functions.https.onCall(async (data, context) => {
     const uid = requireUid(context);
     const category = data?.category as PlaceCategory;
     if (!isPlaceCategory(category)) throw new HttpsError('invalid-argument', 'Pick a category.');
+    const detail = typeof data?.detail === 'string' ? data.detail.replace(/\s+/g, ' ').trim() : '';
+    if (detail.length > MAX_ASK_DETAIL) throw new HttpsError('invalid-argument', `Keep the detail to ${MAX_ASK_DETAIL} characters.`);
+    if (detail) {
+      if (hasContactDetails(detail)) {
+        throw new HttpsError('invalid-argument', 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.');
+      }
+      if (!checkContent(detail).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
+      await checkPostingGate(db, uid);
+    }
     const place = await callerPlace(db, uid);
     const askRef = db.doc(`placeAsks/${uid}__${category}`);
     const owners = await db.collection('placeTags')
@@ -132,29 +156,34 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
       }
       tx.set(askRef, { askerUid: uid, category, city: place.city, state: place.state, cityKey: place.cityKey, createdAtMs: Date.now() });
     });
-    await Promise.all(recipients.map(async (to) => {
-      if (await isBlockedEitherWay(uid, to)) return;
-      await sendPushToUser(to, {
-        title: 'A neighbor could use a rec',
-        body: `Someone in ${place.city} is looking for a ${noun}. Open Where we go to see yours.`,
-        data: { type: 'place_ask', category },
-      }).catch(() => undefined);
-    }));
+    // The post first, so the push can open it.
     const now = Date.now();
-    await db.collection('cityPosts').doc().set({
+    const postRef = db.collection('cityPosts').doc();
+    const canned = `Looking for a good ${noun} in ${place.city} — anyone have a rec?`;
+    await postRef.set({
       authorUid: uid,
       authorDogName: place.name || 'A dog',
       city: place.city,
       state: place.state,
       template: 'recommend',
-      text: `Looking for a good ${noun} in ${place.city} — anyone have a rec?`,
+      text: detail ? `${canned} ${detail}` : canned,
       place: '',
       category,
+      fromAsk: true,
       claimed: false,
       createdAtMs: now,
+      activityAtMs: now,
       expiresAtMs: postExpiresAtMs('recommend', now),
     });
-    return { asked: true };
+    await Promise.all(recipients.map(async (to) => {
+      if (await isBlockedEitherWay(uid, to)) return;
+      await sendPushToUser(to, {
+        title: 'A neighbor could use a rec',
+        body: `Someone in ${place.city} is looking for a ${noun}. Tap to tell them where you go.`,
+        data: { type: 'cityPost', postId: postRef.id, link: `https://godoggydate.com/app/pack/post/${postRef.id}` },
+      }).catch(() => undefined);
+    }));
+    return { asked: true, postId: postRef.id };
   });
 
   return { tagPlace, onPlaceTagWritten, askPlaceRec };

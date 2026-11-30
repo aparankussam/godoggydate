@@ -35,6 +35,12 @@ const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
   photoUrlPolicy: () => ({ buckets: [bucketName], allowEmulator: true }),
   bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); } }) },
 });
+const placePushes = [];
+const places = fromFunctions('./lib/places.js').makePlaceFunctions({
+  db: serverDb,
+  sendPushToUser: async (uid, payload) => { placePushes.push({ uid, ...payload }); },
+  isBlockedEitherWay: async () => false,
+});
 const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
 const { deleteCityChat } = fromFunctions('./lib/cityChats.js');
 
@@ -828,5 +834,103 @@ describe('stage 5 posting', () => {
     const deps = { db: serverDb, bucket: { deleteFiles: async ({ prefix }) => { prefixes.push(prefix); } }, cleanupPackDays: async () => {} };
     await deleteUserData(deps, leaver.uid);
     assert.ok(prefixes.includes(`cityPosts/${leaver.uid}/`));
+  });
+});
+
+describe('sniff spots', () => {
+  const letters = () => randomUUID().replace(/[^a-f]/g, '').slice(0, 8);
+  /** A member in a city of their own, so other runs' tags never reach this test. */
+  async function townsfolk(city, makePoster = false) {
+    const m = makePoster ? await poster() : await member();
+    await seed(`dogs/${m.uid}`, completeDog(city));
+    return m;
+  }
+  const until = async (check) => {
+    for (let i = 0; i < 50; i += 1) {
+      if (await check()) return;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.fail('timed out waiting for onPlaceTagWritten');
+  };
+
+  test('a place moves between places and newSpots', async () => {
+    const city = `Spotville ${letters()}`;
+    const folks = [await townsfolk(city), await townsfolk(city), await townsfolk(city)];
+    const name = `Paws ${letters()}`;
+    const tag = (m) => places.tagPlace.run({ category: 'groomer', name }, as(m.uid));
+    const { placeId } = await tag(folks[0]);
+    const where = async () => [!!(await read(`places/${placeId}`)), !!(await read(`newSpots/${placeId}`))];
+    const settle = async (want) => until(async () => JSON.stringify(await where()) === JSON.stringify(want));
+    await settle([false, true]);
+    const spot = await read(`newSpots/${placeId}`);
+    assert.deepEqual(Object.keys(spot).sort(), ['category', 'city', 'cityKey', 'name', 'state', 'updatedAtMs']);
+    await tag(folks[1]); await tag(folks[2]);
+    await settle([true, false]);
+    assert.equal((await read(`places/${placeId}`)).ownerCount, 3);
+    await admin((db) => deleteDoc(doc(db, `placeTags/${folks[2].uid}__${placeId}`)));
+    await settle([false, true]);
+    for (const m of folks.slice(0, 2)) await admin((db) => deleteDoc(doc(db, `placeTags/${m.uid}__${placeId}`)));
+    await settle([false, false]);
+  });
+
+  test('asks don’t count toward three live posts', async () => {
+    const m = await townsfolk(`Askville ${letters()}`, true);
+    for (let i = 0; i < 3; i += 1) await livePost(m.uid, { template: 'ask' });
+    const before = Date.now();
+    const { asked, postId } = await places.askPlaceRec.run({ category: 'vet' }, as(m.uid));
+    assert.equal(asked, true);
+    const post = await read(`cityPosts/${postId}`);
+    assert.equal(post.fromAsk, true);
+    assert.ok(post.expiresAtMs >= before + 7 * 24 * HOUR && post.expiresAtMs <= Date.now() + 7 * 24 * HOUR);
+    assert.equal(post.activityAtMs, post.createdAtMs);
+    assert.match(post.text, /^Looking for a good vet in Askville \w+ — anyone have a rec\?$/);
+    await refuses(server.createCityPost.run({ template: 'ask', text: 'Vet?', place: '' }, as(m.uid)), 'resource-exhausted',
+      'You can have 3 live posts at a time. Delete one or wait for it to expire.');
+  });
+
+  test('ask detail is filtered and needs posting eligibility', async () => {
+    const city = `Detailville ${letters()}`;
+    const m = await townsfolk(city, true);
+    const { postId } = await places.askPlaceRec.run({ category: 'vet', detail: '  near   downtown please ' }, as(m.uid));
+    assert.equal((await read(`cityPosts/${postId}`)).text, `Looking for a good vet in ${city} — anyone have a rec? near downtown please`);
+    await refuses(places.askPlaceRec.run({ category: 'groomer', detail: 'call 555 123 4567' }, as(m.uid)), 'invalid-argument',
+      'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.');
+    await refuses(places.askPlaceRec.run({ category: 'groomer', detail: 'x'.repeat(201) }, as(m.uid)), 'invalid-argument',
+      'Keep the detail to 200 characters.');
+    const young = await townsfolk(city);
+    await refuses(places.askPlaceRec.run({ category: 'vet', detail: 'near downtown' }, as(young.uid)), 'failed-precondition',
+      'You can post after a few days here, or right after your first Pack Day.');
+    assert.equal((await places.askPlaceRec.run({ category: 'vet' }, as(young.uid))).asked, true);
+  });
+
+  test('the ask push opens the request', async () => {
+    const city = `Pushville ${letters()}`;
+    const [asker, tagger] = [await townsfolk(city), await townsfolk(city)];
+    await places.tagPlace.run({ category: 'vet', name: 'Dr. Patel' }, as(tagger.uid));
+    placePushes.length = 0;
+    const { postId } = await places.askPlaceRec.run({ category: 'vet' }, as(asker.uid));
+    assert.deepEqual(placePushes, [{
+      uid: tagger.uid, title: 'A neighbor could use a rec',
+      body: `Someone in ${city} is looking for a vet. Tap to tell them where you go.`,
+      data: { type: 'cityPost', postId, link: `https://godoggydate.com/app/pack/post/${postId}` },
+    }]);
+  });
+
+  test('We go to [place]', async () => {
+    const city = `Gotoville ${letters()}`;
+    const [asker, vetFan, stranger] = [await townsfolk(city), await townsfolk(city), await townsfolk(city)];
+    const { postId } = await places.askPlaceRec.run({ category: 'vet' }, as(asker.uid));
+    const vet = (await places.tagPlace.run({ category: 'vet', name: 'Dr. Patel' }, as(vetFan.uid))).placeId;
+    const groomer = (await places.tagPlace.run({ category: 'groomer', name: 'Suds' }, as(vetFan.uid))).placeId;
+    const { replyId } = await server.replyCityPost.run({ postId, placeId: vet, text: 'ignored' }, as(vetFan.uid));
+    const reply = await read(`cityPosts/${postId}/cityReplies/${replyId}`);
+    assert.equal(reply.text, 'We go to Dr. Patel');
+    assert.equal(reply.placeId, vet);
+    assert.equal((await read(`cityPosts/${postId}`)).replyCount, 1);
+    await refuses(server.replyCityPost.run({ postId, placeId: vet }, as(stranger.uid)), 'failed-precondition', 'Add that spot first, then answer.');
+    await refuses(server.replyCityPost.run({ postId, placeId: groomer }, as(vetFan.uid)), 'invalid-argument', 'That spot isn’t the kind they asked for.');
+    const walk = await livePost(asker.uid);
+    await refuses(server.replyCityPost.run({ postId: walk, placeId: vet }, as(vetFan.uid)), 'invalid-argument', 'That answer doesn’t fit this post.');
+    await refuses(server.replyCityPost.run({ postId, placeId: 'a/b' }, as(vetFan.uid)), 'invalid-argument', 'Invalid request.');
   });
 });
