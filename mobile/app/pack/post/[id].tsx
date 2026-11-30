@@ -1,8 +1,8 @@
 // One city post on its own screen, with who answered and the replies. Opened
 // from the Neighbarkhood lists and from a notification.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Keyboard, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
+import { useCallback, useRef, useState, type ReactNode } from 'react';
+import { ActivityIndicator, SafeAreaView, ScrollView, StyleSheet, View } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../../constants/theme';
 import { BackHeader, Gingham, Glyph, Heading, PaperButton, PinkButton } from '../../../components/pack/kit';
@@ -12,6 +12,7 @@ import { useSession } from '../../../lib/session';
 import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
+import { useKeyboardScroll } from '../../../lib/keyboards';
 import { isPostShown, POST_TEMPLATES } from '../../../../shared/cityFeed';
 import type { CityPost } from '../../../../shared/cityFeed';
 
@@ -51,13 +52,8 @@ export default function CityPostScreen() {
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
 
-  // The reply box is the only text field here and sits last: iOS only scrolls the
-  // caret into view, which leaves Send under the keyboard.
-  const scrollRef = useRef<ScrollView>(null);
-  useEffect(() => {
-    const sub = Keyboard.addListener('keyboardDidShow', () => scrollRef.current?.scrollToEnd());
-    return () => sub.remove();
-  }, []);
+  // The reply box is the only text field here and sits last, with Send under it.
+  const { ref: scrollRef, scrollProps } = useKeyboardScroll('end');
 
   const title = (data && POST_TEMPLATES[data.post.template].label) || 'Post';
 
@@ -69,7 +65,7 @@ export default function CityPostScreen() {
   } else if (data && uid) {
     // A failed refresh keeps what's already on screen.
     body = (
-      <ScrollView ref={scrollRef} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView ref={scrollRef} {...scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <PostCard
           key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={uid} showWho
           onChanged={(updated) => {

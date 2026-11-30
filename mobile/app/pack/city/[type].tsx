@@ -17,6 +17,7 @@ import {
 } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
+import { useKeyboardScroll } from '../../../lib/keyboards';
 import {
   applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
 } from '../../../../shared/cityFeed';
@@ -58,6 +59,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [composing, setComposing] = useState(false);
+  const formScroll = useKeyboardScroll('focused');
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts
   const latest = useRef(0); // a reload makes older reads stale
@@ -157,7 +159,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     body = <Gate heading="Add your city to your dog’s profile to see what’s happening nearby."><PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} /></Gate>;
   } else if (composing) {
     body = (
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
+      <ScrollView ref={formScroll.ref} {...formScroll.scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <Composer template={template} onCancel={() => setComposing(false)} onPosted={() => { setComposing(false); reload(); }} />
       </ScrollView>
     );

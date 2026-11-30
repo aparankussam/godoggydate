@@ -79,7 +79,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
 
   return (
     <Paper style={styles.card}>
-      <Heading size={20}>Replies</Heading>
+      <Heading size={20}>{shown.length > 0 ? `Replies (${shown.length})` : 'Replies'}</Heading>
       {failed && (
         <>
           <Slip tone="error">We couldn’t load the replies.</Slip>

@@ -87,7 +87,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
 
   return (
     <section className="card space-y-3 p-4">
-      <h2 className="font-display text-[20px] leading-none text-brown">Replies</h2>
+      <h2 className="font-display text-[20px] leading-none text-brown">{shown.length > 0 ? `Replies (${shown.length})` : 'Replies'}</h2>
       {failed && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-[14px] font-black text-brown">We couldn’t load the replies.</p>

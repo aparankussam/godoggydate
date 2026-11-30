@@ -141,7 +141,10 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const closed = post.closedAtMs > 0;
   // Null when the newest replier is blocked, which hides the count and the preview.
   const activity = latestActivity(post, blocked);
-  const reply = !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
+  // The post page lists every visible reply instead.
+  const reply = !showWho && !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
+  // The stored count includes replies hidden by a block; with blocks it can't be told apart without reading them all.
+  const replyLine = blocked.size > 0 ? 'Latest reply' : post.replyCount === 1 ? '1 reply' : `${post.replyCount} replies`;
   const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
   const picks = own && !closed ? pickEnding(post.template) : null;
@@ -329,7 +332,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         })}
         {reply && (
           <View>
-            <Text style={type.strong}>{post.replyCount === 1 ? '1 reply' : `${post.replyCount} replies`}</Text>
+            <Text style={type.strong}>{replyLine}</Text>
             <Text style={type.soft}>{reply.actorName}: {shorten(reply.text, 80)}</Text>
           </View>
         )}
