@@ -21,6 +21,7 @@ import {
   chatOther,
   CITY_FEED_LIMITS,
   closeOutcome,
+  hasContactDetails,
   pickEnding,
   PICK_KINDS,
   POST_RESPONSES,
@@ -53,7 +54,6 @@ const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(['cheer', ...Object.values(
 const MAX_FOLLOWERS_PUSHED = 50;
 const UPDATE_ACTIONS: ReadonlySet<unknown> = new Set(['close', 'answered', 'all_clear', 'cancel', 'claim', 'gifted', 'sorted', 'reunited', 'delete']);
 const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
-const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
 const CONTACT_MESSAGE = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
 
 export interface CityFeedDeps {
@@ -83,7 +83,7 @@ function dogName(dog: FirebaseFirestore.DocumentData | undefined): string {
 }
 
 function assertCleanText(value: string): void {
-  if (CONTACT_PATTERN.test(value)) throw new HttpsError('invalid-argument', CONTACT_MESSAGE);
+  if (hasContactDetails(value)) throw new HttpsError('invalid-argument', CONTACT_MESSAGE);
   if (!checkContent(value).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
 }
 
@@ -187,17 +187,21 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const action = data.action as CloseAction | 'delete';
     const ref = db.doc(`cityPosts/${postId}`);
     const snap = await ref.get();
-    if (!snap.exists) return { ok: true };
-    if (snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
+    if (snap.exists && snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
     if (action === 'delete') {
-      // Closing first stops an answer or reply landing mid-delete and being orphaned.
-      await ref.update({ claimed: true, expiresAtMs: Date.now() })
-        .catch(() => undefined); // already deleted: carry on
-      await db.recursiveDelete(ref);
+      // Closing first stops an answer, reply or pick landing mid-delete and being orphaned.
+      if (snap.exists) {
+        await ref.update({ claimed: true, expiresAtMs: Date.now() })
+          .catch(() => undefined); // already deleted: carry on
+      }
+      // Chats before the post, and even when the post is already gone, so a
+      // retry after a partial delete still cleans up. Only the poster's own chats.
       const chats = await db.collection('cityChats').where('postId', '==', postId).get();
-      await Promise.all(chats.docs.map((d) => deleteCityChat(db, d.id)));
+      await Promise.all(chats.docs.filter((d) => d.get('posterUid') === uid).map((d) => deleteCityChat(db, d.id)));
+      if (snap.exists) await db.recursiveDelete(ref);
       return { ok: true };
     }
+    if (!snap.exists) return { ok: true };
     const outcome = closeOutcome(snap.data()?.template, action);
     if (!outcome) throw new HttpsError('invalid-argument', 'That doesn’t fit this post.');
     const closed = await db.runTransaction(async (tx) => {
@@ -379,11 +383,13 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const [targetDog, blocked] = await Promise.all([db.doc(`dogs/${target}`).get(), blockedPair(uid, target)]);
     const postRef = db.doc(`cityPosts/${postId}`);
     const answerRef = postRef.collection('cityResponses').doc(target);
+    const quota = quotaFor(uid, Date.now());
     const picked = await db.runTransaction(async (tx) => {
-      const [postSnap, answerSnap] = await tx.getAll(postRef, answerRef);
+      const [postSnap, answerSnap, quotaSnap] = await tx.getAll(postRef, answerRef, quota.ref);
       const post = postSnap.data();
       if (!post) throw new HttpsError('not-found', 'That post is gone.');
       const current = typeof post.chatId === 'string' && post.chatId ? await tx.get(db.doc(`cityChats/${post.chatId}`)) : null;
+      const earlier = await tx.get(db.collection('cityChats').where('postId', '==', postId));
       if (post.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the poster can pick.');
       const kind = PICK_KINDS[post.template as PostTemplate];
       if (!kind) throw new HttpsError('invalid-argument', 'This post doesn’t take a pick.');
@@ -396,6 +402,12 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       if (current?.exists && current.get('pickedUid') === target && !current.get('endedAtMs')) {
         return { chatId: current.id, post: null }; // a double tap: same chat, no second push
       }
+      const used = Number(quotaSnap.get('picks') ?? 0);
+      if (used >= CITY_FEED_LIMITS.maxPicksPerDay) {
+        throw new HttpsError('resource-exhausted', 'You’ve picked a lot today. Try again tomorrow.');
+      }
+      // Picking someone back gets them a new chat but no second push.
+      const pickedBefore = earlier.docs.some((d) => d.get('pickedUid') === target);
       const chatRef = db.collection('cityChats').doc();
       tx.set(chatRef, {
         postId,
@@ -414,7 +426,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       });
       if (current?.exists && !current.get('endedAtMs')) tx.update(current.ref, { endedAtMs: now, endedReason: 'repicked' });
       tx.update(postRef, { pickedAtMs: now, chatId: chatRef.id });
-      return { chatId: chatRef.id, post };
+      tx.set(quota.ref, { uid, day: quota.day, picks: used + 1 }, { merge: true });
+      return { chatId: chatRef.id, post: pickedBefore ? null : post };
     });
     if (picked.post) {
       const label = POST_TEMPLATES[picked.post.template as PostTemplate].label;

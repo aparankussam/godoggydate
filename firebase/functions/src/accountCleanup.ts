@@ -222,6 +222,24 @@ export async function deleteUserData(
     warn('could not delete private chats', error);
   }
 
+  // "Gifted to {their dog}" on other people's closed posts. A whole-document
+  // set drops giftedTo without a delete sentinel; the post then reads "Gifted".
+  try {
+    const gifted = await db.collection('cityPosts').where('giftedTo.uid', '==', uid).get();
+    if (!dryRun) {
+      for (const d of gifted.docs) {
+        await db.runTransaction(async (tx) => {
+          const post = await tx.get(d.ref);
+          if (post.get('giftedTo.uid') !== uid) return;
+          const { giftedTo: _, ...rest } = post.data()!;
+          tx.set(d.ref, rest);
+        });
+      }
+    }
+  } catch (error) {
+    warn('could not remove gifted names', error);
+  }
+
   if (!dryRun) {
     await db.recursiveDelete(db.doc(`swipes/${uid}`));
     await db.recursiveDelete(db.doc(`blocks/${uid}`));

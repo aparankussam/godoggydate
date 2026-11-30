@@ -1631,6 +1631,7 @@ export const onReportCreated = functions
         targetUserId: shorten(report.targetUserId),
         matchId,
         eventId,
+        chatId,
         reason: shorten(report.reason),
         source: shorten(report.source),
         alert: alertDecision,
@@ -1688,14 +1689,18 @@ export const onReportCreated = functions
     if (chatId) {
       try {
         const chatRef = db.doc(`cityChats/${chatId}`);
-        const [chatSnap, messages] = await Promise.all([
-          chatRef.get(),
-          chatRef.collection('messages').orderBy('createdAtMs', 'desc').limit(REPORT_EVIDENCE_MESSAGES).get(),
-        ]);
-        evidence.cityChat = {
-          chat: chatSnap.exists ? { id: chatSnap.id, ...chatSnap.data() } : null,
-          messages: messages.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
-        };
+        const chatSnap = await chatRef.get();
+        const members = chatSnap.get('memberUids');
+        // Only a member's report snapshots a chat; anyone else naming a chat id gets nothing.
+        if (Array.isArray(members) && members.includes(report.reporterId)) {
+          const messages = await chatRef.collection('messages').orderBy('createdAtMs', 'desc').limit(REPORT_EVIDENCE_MESSAGES).get();
+          evidence.cityChat = {
+            chat: { id: chatSnap.id, ...chatSnap.data() },
+            messages: messages.docs.map((doc) => ({ id: doc.id, ...doc.data() })),
+          };
+        } else {
+          evidence.cityChat = null;
+        }
       } catch (error) {
         console.error('onReportCreated: private chat snapshot failed', { reportId, chatId, error });
       }

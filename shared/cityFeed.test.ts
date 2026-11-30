@@ -42,6 +42,7 @@ import {
   chatClosedLine,
   chatOther,
   isChatNew,
+  hasContactDetails,
 } from './cityFeed.ts';
 import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -388,4 +389,11 @@ test('chat: what counts as new', () => {
   assert.equal(isChatNew(chat({ lastMessage: msg }), 'm', 300), false);
   assert.equal(isChatNew(chat(), 'm', 50), true);
   assert.equal(isChatNew(chat(), 'a', 50), false);
+});
+
+test('contact details, however they are spaced', () => {
+  for (const t of ['(555) 123-4567', '+44 7911 123456', '5 5 5 1 2 3 4 5 6 7', '555.123.4567', 'call 5551234567',
+    'www.example.com', 'me@example.com', 'https://x.y']) assert.equal(hasContactDetails(t), true, t);
+  for (const t of ['meet 6:00-7:30', 'June 5 at 10', 'Sat 9am, $25 or best offer', '3 dogs, 2 leashes', 'Back 12/25',
+    'Crate 24 x 18 in, 2 years old', 'Between 9:30 and 11:45 (ish)']) assert.equal(hasContactDetails(t), false, t);
 });

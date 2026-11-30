@@ -44,6 +44,8 @@ export const CITY_FEED_LIMITS = {
   postPushGapMs: 60 * 60 * 1000,
   maxChatTextLength: 500,
   maxChatMessagesPerDay: 200,
+  /** New picks (new chats) one poster may make a day. */
+  maxPicksPerDay: 10,
   /** A private chat is removed this long after the pick. */
   chatLifeMs: 7 * 24 * 60 * 60 * 1000,
   /** Least time between two "New message" pushes to one member of one chat. */
@@ -114,6 +116,17 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
     ? (input.category as RecommendCategory)
     : undefined;
   return { ok: true, value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}) } };
+}
+
+// ── Contact details ────────────────────────────────────────────────────────────
+
+const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
+
+/** Links, emails or a phone number, however it's spaced or punctuated: seven
+ *  digits in a row once spaces and ( ) . + - are gone. Times ("6:00-7:30") and
+ *  dates ("June 5 at 10") keep their colons and words, so they pass. */
+export function hasContactDetails(text: string): boolean {
+  return CONTACT_PATTERN.test(text) || /\d{7,}/.test(text.replace(/[\s().+-]/g, ''));
 }
 
 // ── Endings ────────────────────────────────────────────────────────────────────

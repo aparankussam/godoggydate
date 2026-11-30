@@ -9,7 +9,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
-import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 
 const projectId = 'demo-godoggydate';
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
@@ -30,6 +30,7 @@ const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
   sendLimitedPush: async (uid, payload, kind) => { pushes.push({ uid, ...payload, kind }); return true; },
 });
 const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
+const { deleteCityChat } = fromFunctions('./lib/cityChats.js');
 
 before(async () => {
   env = await initializeTestEnvironment({ projectId, firestore: { host, port: Number(port) } });
@@ -514,7 +515,7 @@ describe('pick endings, chat cleanup and chat evidence', () => {
     const { author: poster, postId: repicked, chatId } = await pickedPost();
     await seed(`cityChats/${chatId}`, { ...(await read(`cityChats/${chatId}`)), endedAtMs: Date.now(), endedReason: 'repicked' });
     await refuses(update(poster, { postId: repicked, action: 'gifted' }), 'failed-precondition', 'Pick someone first.');
-    assert.equal((await read(`cityPosts/${postId}`)).closedAtMs, undefined);
+    assert.equal((await read(`cityPosts/${repicked}`)).closedAtMs, undefined);
   });
 
   test('gifted names the dog, sorted and reunited don’t, and the chat turns read-only', async () => {
@@ -598,5 +599,89 @@ describe('pick endings, chat cleanup and chat evidence', () => {
     }
     assert.equal(evidence?.cityChat?.chat?.postId, p.postId);
     assert.equal(evidence.cityChat.messages[0].text, 'Rude words');
+  });
+});
+
+describe('stage 4 security review', () => {
+  const contact = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
+  const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+
+  test('phone numbers however spaced are refused in chats and replies; times pass', async () => {
+    const p = await pickedPost();
+    for (const text of ['(555) 123-4567', '+44 7911 123456', '5 5 5 1 2 3 4 5 6 7']) {
+      await refuses(server.sendCityChat.run({ chatId: p.chatId, text }, as(p.author)), 'invalid-argument', contact);
+      await refuses(server.replyCityPost.run({ postId: p.postId, text }, as(p.author)), 'invalid-argument', contact);
+    }
+    assert.ok((await server.sendCityChat.run({ chatId: p.chatId, text: 'meet 6:00-7:30, June 5 at 10' }, as(p.author))).messageId);
+  });
+
+  test('picking someone back opens a new chat without a second push, and picks are capped at 10 a day', async () => {
+    const p = await pickedPost();
+    const other = (await member()).uid;
+    await seed(`cityPosts/${p.postId}/cityResponses/${other}`, { uid: other, kind: 'want' });
+    await server.pickCityPost.run({ postId: p.postId, uid: other }, as(p.author));
+    pushes.length = 0;
+    const again = (await server.pickCityPost.run({ postId: p.postId, uid: p.asker }, as(p.author))).chatId;
+    assert.notEqual(again, p.chatId);
+    assert.deepEqual(pushes, []);
+    assert.equal((await read(`cityQuotas/${p.author}_${day()}`)).picks, 3);
+    await seed(`cityQuotas/${p.author}_${day()}`, { uid: p.author, day: day(), picks: 10 });
+    assert.equal((await server.pickCityPost.run({ postId: p.postId, uid: p.asker }, as(p.author))).chatId, again); // double tap stays free
+    await refuses(server.pickCityPost.run({ postId: p.postId, uid: other }, as(p.author)), 'resource-exhausted',
+      'You’ve picked a lot today. Try again tomorrow.');
+  });
+
+  test('a report naming someone else’s chat snapshots nothing', async () => {
+    const p = await pickedPost();
+    await server.sendCityChat.run({ chatId: p.chatId, text: 'Private' }, as(p.asker));
+    const outsider = (await member()).uid;
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, { reporterId: outsider, targetUserId: p.asker, reason: 'spam', source: 'cityChat', chatId: p.chatId });
+    let evidence;
+    for (let i = 0; i < 100 && !evidence; i += 1) {
+      await new Promise((r) => setTimeout(r, 200));
+      evidence = await read(`safetyEvidence/${reportId}`);
+    }
+    assert.ok(evidence);
+    assert.equal(evidence.cityChat, null);
+  });
+
+  test('a chat is ended before it is deleted, so a racing send is refused', async () => {
+    const p = await pickedPost();
+    let refused = false;
+    const db = new Proxy(serverDb, {
+      get(target, key) {
+        if (key !== 'recursiveDelete') { const v = Reflect.get(target, key); return typeof v === 'function' ? v.bind(target) : v; }
+        return async (ref) => {
+          await refuses(server.sendCityChat.run({ chatId: p.chatId, text: 'Still there?' }, as(p.asker)), 'failed-precondition', 'This chat is closed.');
+          refused = true;
+          return target.recursiveDelete(ref);
+        };
+      },
+    });
+    await deleteCityChat(db, p.chatId);
+    assert.equal(refused, true);
+    assert.equal(await read(`cityChats/${p.chatId}`), undefined);
+  });
+
+  test('account deletion takes the leaver’s dog name off gifted posts', async () => {
+    const p = await pickedPost();
+    await server.updateCityPost.run({ postId: p.postId, action: 'gifted' }, as(p.author));
+    await deleteUserData(deps, p.asker, { dryRun: true });
+    assert.equal((await read(`cityPosts/${p.postId}`)).giftedTo.uid, p.asker);
+    await deleteUserData(deps, p.asker);
+    const post = await read(`cityPosts/${p.postId}`);
+    assert.equal(post.giftedTo, undefined);
+    assert.equal(post.outcome, 'gifted');
+  });
+
+  test('a retried delete still removes chats once the post is gone, and only the poster’s', async () => {
+    const p = await pickedPost();
+    await admin((db) => deleteDoc(doc(db, `cityPosts/${p.postId}`))); // a delete that stopped half way
+    const stranger = (await member()).uid;
+    await server.updateCityPost.run({ postId: p.postId, action: 'delete' }, as(stranger));
+    assert.equal((await chatsOf(p.postId)).length, 1);
+    await server.updateCityPost.run({ postId: p.postId, action: 'delete' }, as(p.author));
+    assert.deepEqual(await chatsOf(p.postId), []);
   });
 });
