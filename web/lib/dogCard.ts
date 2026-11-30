@@ -23,7 +23,7 @@ export interface DogCard {
 export async function loadDogCard(viewerUid: string, viewer: SavedDogProfile | null, dogUid: string): Promise<DogCard> {
   const { db } = getFirebase();
   const [found, blocked, liked, matched] = await Promise.all([
-    loadFeedDog(toFullProfile(viewer ?? ({} as SavedDogProfile), viewerUid), dogUid),
+    loadFeedDog(toFullProfile(viewer ?? ({} as SavedDogProfile), viewerUid), dogUid, viewer ?? {}),
     getBlockedUserIds(viewerUid),
     getDoc(doc(db, 'swipes', viewerUid, 'decisions', dogUid)).then((s) => s.data()?.action === 'like', () => false),
     matchExists(viewerUid, dogUid),
@@ -34,6 +34,7 @@ export async function loadDogCard(viewerUid: string, viewer: SavedDogProfile | n
     dogComplete: found?.complete ?? false,
     memorial: found?.memorial ?? false,
     viewerComplete: isProfileComplete(viewer),
+    viewerMemorial: !!viewer?.memorialSince,
     blocked: blocked.has(dogUid),
   });
   return {

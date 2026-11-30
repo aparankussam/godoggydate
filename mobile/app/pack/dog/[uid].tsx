@@ -155,6 +155,7 @@ export default function DogCardScreen() {
           if (card) openChat(card.matchId);
         }}
         onKeepSwiping={() => setMatch(null)}
+        keepLabel="Back to the dog"
       />
     </SafeAreaView>
   );
@@ -195,8 +196,12 @@ function Details({ card, dog }: { card: DogCard; dog: DiscoverDog }) {
       {!!about && <Text style={type.body}>{about}</Text>}
       {!own && (
         <>
-          {!noFit && <FitSticker compat={dog.compat} />}
-          <LimitsBlock compat={dog.compat} ownerName={dog.name} />
+          {!noFit && (
+            <>
+              <FitSticker compat={dog.compat} />
+              <LimitsBlock compat={dog.compat} ownerName={dog.name} />
+            </>
+          )}
           <Text style={type.soft}>{vaccinationLine(dog)}</Text>
         </>
       )}

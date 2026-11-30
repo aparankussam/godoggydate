@@ -328,17 +328,31 @@ function asCandidate(id: string, saved: SavedDogProfile): Candidate {
   };
 }
 
-/** One dog by id, scored against the viewer's; null when there is no profile.
- *  Unmeasured distance reads as "same city": it was opened from the city's feed. */
+/** Same city or only same state, for a dog with no measured distance; null when neither is known to match. */
+function sharedPlace(
+  viewerCity: string | undefined,
+  viewerState: string | undefined,
+  dog: { city?: string; state?: string },
+): 'city' | 'state' | null {
+  if (!viewerState || normPlace(dog.state) !== normPlace(viewerState)) return null;
+  return viewerCity && normPlace(dog.city) === normPlace(viewerCity) ? 'city' : 'state';
+}
+
+/** One dog by id, scored against the viewer's; null when there is no profile. */
 export async function loadFeedDog(
   baseDog: DogProfile,
   dogId: string,
+  viewer: { city?: string; state?: string },
 ): Promise<{ dog: DiscoverFeedDog; complete: boolean; memorial: boolean } | null> {
   const snap = await getDoc(doc(getFirebase().db, 'dogs', dogId));
   if (!snap.exists()) return null;
   const saved = withArrays(snap.data() as SavedDogProfile);
+  const candidate = asCandidate(dogId, saved);
+  const fromLocation = placeFromLocation(baseDog.location);
+  // 'near' claims no shared city or state: the pop-up then shows only the dog's own place.
+  const locality = sharedPlace(viewer.city ?? fromLocation.city, viewer.state ?? fromLocation.state, candidate) ?? 'near';
   return {
-    dog: toFeedDog(baseDog, asCandidate(dogId, saved), false, 'city'),
+    dog: toFeedDog(baseDog, candidate, false, locality),
     complete: toCandidate(dogId, saved) !== null,
     memorial: !!saved.memorialSince,
   };
@@ -567,8 +581,8 @@ export async function loadDiscoverDeck(
     if (isKnown(miles)) {
       if (miles <= radiusMiles) locality = 'near';
       else beyondRadiusCount += 1;
-    } else if (viewerState && normPlace(dog.state) === normPlace(viewerState)) {
-      locality = viewerCity && normPlace(dog.city) === normPlace(viewerCity) ? 'city' : 'state';
+    } else {
+      locality = sharedPlace(viewerCity, viewerState, dog);
     }
     if (!locality) continue;
     if (swipedIds.has(dog.id)) {

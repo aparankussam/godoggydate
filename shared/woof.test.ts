@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { woofState } from './woof.ts';
 
 const base = { viewerUid: 'a', dogUid: 'b', dogExists: true, dogComplete: true, memorial: false,
-  viewerComplete: true, blocked: false, liked: false, matched: false };
+  viewerComplete: true, viewerMemorial: false, blocked: false, liked: false, matched: false };
 
 test('woof state', () => {
   assert.equal(woofState(base), 'woof');
@@ -23,4 +23,11 @@ test('unavailable hides why', () => {
 test('viewer must be complete', () => {
   assert.equal(woofState({ ...base, viewerComplete: false }), 'finish_profile');
   assert.equal(woofState({ ...base, viewerComplete: false, dogUid: 'a' }), 'own');
+});
+
+test('a memorialised viewer gets no Woof', () => {
+  assert.equal(woofState({ ...base, viewerMemorial: true }), 'memorial');
+  assert.equal(woofState({ ...base, viewerMemorial: true, viewerComplete: false }), 'memorial');
+  assert.equal(woofState({ ...base, viewerMemorial: true, blocked: true }), 'unavailable');
+  assert.equal(woofState({ ...base, viewerMemorial: true, dogUid: 'a' }), 'own');
 });

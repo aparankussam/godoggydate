@@ -97,7 +97,7 @@ export default function DogCardPage({ params }: { params: { uid: string } }) {
       if (result.isMatch && result.matchId) {
         // Re-read the other dog, so a changed vaccination answer isn't shown stale.
         const fresh = current.saved
-          ? (await loadFeedDog(toFullProfile(current.saved, uid), dogUid).catch(() => null))?.dog ?? dog
+          ? (await loadFeedDog(toFullProfile(current.saved, uid), dogUid, current.saved).catch(() => null))?.dog ?? dog
           : dog;
         const reveal = await buildMatchReveal(uid, current.saved, dogUid, fresh.name);
         setMatch({ dog: fresh, reveal });
@@ -198,7 +198,7 @@ export default function DogCardPage({ params }: { params: { uid: string } }) {
         )}
       </header>
       {body}
-      {match && card && <MatchModal dog={match.dog} matchId={card.matchId} reveal={match.reveal} onKeepSwiping={closeMatch} />}
+      {match && card && <MatchModal dog={match.dog} matchId={card.matchId} reveal={match.reveal} onKeepSwiping={closeMatch} keepLabel="Back to the dog" />}
     </div>
   );
 }
@@ -251,8 +251,12 @@ function Details({ card, dog }: { card: DogCard; dog: DiscoverFeedDog }) {
       {!own && (
         <>
           {/* Without a finished dog of your own there is nothing to fit against. */}
-          {card.state !== 'finish_profile' && <FitSticker compat={dog.compat} />}
-          <LimitsBlock compat={dog.compat} ownerName={dog.name} />
+          {card.state !== 'finish_profile' && (
+            <>
+              <FitSticker compat={dog.compat} />
+              <LimitsBlock compat={dog.compat} ownerName={dog.name} />
+            </>
+          )}
           <p className="text-[14px] font-bold text-brown-mid">{vaccinationLine(dog)}</p>
         </>
       )}

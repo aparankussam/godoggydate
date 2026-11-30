@@ -50,9 +50,11 @@ interface Props {
   viewer?: SavedDogProfile | null;
   onSayHi: () => void;
   onKeepSwiping: () => void;
+  /** The closing button's words, away from Discover. */
+  keepLabel?: string;
 }
 
-export default function MatchModal({ dog, matchId, viewer, reveal, onSayHi, onKeepSwiping }: Props) {
+export default function MatchModal({ dog, matchId, viewer, reveal, onSayHi, onKeepSwiping, keepLabel = 'Keep swiping' }: Props) {
   const visible = dog !== null && matchId !== null;
   return (
     <Modal
@@ -72,6 +74,7 @@ export default function MatchModal({ dog, matchId, viewer, reveal, onSayHi, onKe
           reveal={reveal ?? null}
           onSayHi={onSayHi}
           onKeepSwiping={onKeepSwiping}
+          keepLabel={keepLabel}
         />
       ) : null}
     </Modal>
@@ -84,12 +87,14 @@ function MatchModalContent({
   reveal,
   onSayHi,
   onKeepSwiping,
+  keepLabel,
 }: {
   dog: DiscoverDog;
   viewer: SavedDogProfile | null;
   reveal: MatchReveal | null;
   onSayHi: () => void;
   onKeepSwiping: () => void;
+  keepLabel: string;
 }) {
   const isBlocked = dog.compat.quality === 'blocked';
   const [acknowledged, setAcknowledged] = useState(false);
@@ -156,7 +161,7 @@ function MatchModalContent({
             />
           )}
           {showPitch && <Text style={styles.pitch}>{getChatUnlockPitch()}</Text>}
-          <SecondaryButton label="Keep swiping" onPress={onKeepSwiping} />
+          <SecondaryButton label={keepLabel} onPress={onKeepSwiping} />
     </>
   );
 

@@ -37,6 +37,7 @@ export async function loadDogCard(viewerUid: string, viewer: SavedDogProfile | n
     dogComplete: found?.complete ?? false,
     memorial: found?.memorial ?? false,
     viewerComplete: isProfileComplete(viewer),
+    viewerMemorial: !!viewer?.memorialSince,
     blocked: blocked.has(dogUid),
   });
   return { state, dog: state === 'unavailable' ? null : found?.dog ?? null, matchId, saved: viewer };
