@@ -186,7 +186,7 @@ async function main() {
   start.setHours(9, 0, 0, 0);
   const pad = (n) => String(n).padStart(2, '0');
   batch.set(db.doc('packDays/seed_packday'), {
-    hostUid: 'test_maple', hostDogName: 'Maple', title: 'Saturday Pack Walk', format: 'pack-walk',
+    hostUid: 'test_maple', hostDogName: 'Maple', title: 'Morning Pack Walk', format: 'pack-walk',
     startsAtMs: start.getTime(), durationMinutes: 60,
     localDate: `${start.getFullYear()}-${pad(start.getMonth() + 1)}-${pad(start.getDate())}`, localTime: '09:00',
     placeName: 'Zilker Park', city: CITY, state: STATE, note: 'Meet by the big oak.', capacity: 12,

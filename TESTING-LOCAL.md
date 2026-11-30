@@ -186,8 +186,11 @@ All commands run from the repo root. Java is needed for the Firestore emulator
 
 2. Seed (in another terminal). It **wipes** the emulators' accounts and documents
    first, then creates three members in Austin, TX (accounts 10 days old, complete
-   dog profiles with photos in the Storage emulator), 13 Neighbarkhood posts covering
-   every type, a lost-dog alert and a Pack Day. It refuses to run without all three
+   dog profiles with photos in the Storage emulator, each with a fake Google login so
+   post photos can upload), a fourth member with no dog (`newbie@example.com`),
+   Neighbarkhood posts covering every type (walks with start times, Sniff Spots
+   requests), place tags (a counted place and New spots), a lost-dog alert and a
+   Pack Day. Build `firebase/functions` first: the seed reuses its rule helpers. It refuses to run without all three
    emulator hosts or with any project other than `demo-godoggydate`:
 
    ```bash
@@ -196,7 +199,7 @@ All commands run from the repo root. Java is needed for the Firestore emulator
    ```
 
    It prints the test logins (`maple@example.com`, `biscuit@example.com`,
-   `pepper@example.com`). Their passwords live only in `scripts/seed-emulator.cjs`.
+   `pepper@example.com`, `newbie@example.com`). Their passwords live only in `scripts/seed-emulator.cjs`.
 
 3. Website (http://localhost:3002). The script sets every env var it needs, and they
    override anything in `web/.env.local`; the server's Admin SDK also stays on the
