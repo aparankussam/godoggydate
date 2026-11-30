@@ -14,7 +14,7 @@ import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../l
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, outcomeLine,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, postOutcomeLine,
   POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
 } from '../../../shared/cityFeed';
 import type { CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
@@ -207,7 +207,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         {closed && (
           <>
             <View style={styles.strip}>
-              <Text style={type.strong}>{outcomeLine(post.outcome ?? 'closed')}</Text>
+              <Text style={type.strong}>{postOutcomeLine(post, blocked)}</Text>
             </View>
             {!!cheers && <Text style={type.strong} accessibilityLiveRegion="polite">{cheers}</Text>}
             {text}

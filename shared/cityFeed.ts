@@ -42,6 +42,12 @@ export const CITY_FEED_LIMITS = {
   maxAnswersPerDay: 60,
   /** Least time between two pushes about answers on one post. */
   postPushGapMs: 60 * 60 * 1000,
+  maxChatTextLength: 500,
+  maxChatMessagesPerDay: 200,
+  /** A private chat is removed this long after the pick. */
+  chatLifeMs: 7 * 24 * 60 * 60 * 1000,
+  /** Least time between two "New message" pushes to one member of one chat. */
+  chatPushGapMs: 10 * 60 * 1000,
 } as const;
 
 /** When a post stops showing: the template's lifetime from creation. */
@@ -112,8 +118,9 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
 
 // ── Endings ────────────────────────────────────────────────────────────────────
 
-export type PostOutcome = 'answered' | 'all_clear' | 'closed' | 'cancelled'; // stage 4 adds gifted, sorted, reunited
-export type CloseAction = 'close' | 'answered' | 'all_clear' | 'cancel' | 'claim'; // 'claim' = older builds
+export type PickEnding = 'gifted' | 'sorted' | 'reunited';
+export type PostOutcome = 'answered' | 'all_clear' | 'closed' | 'cancelled' | PickEnding;
+export type CloseAction = 'close' | 'answered' | 'all_clear' | 'cancel' | 'claim' | PickEnding; // 'claim' = older builds
 export type EndingAction = Exclude<CloseAction, 'claim'> | 'delete';
 
 /** How long a closed post keeps showing. */
@@ -125,20 +132,41 @@ export function mainEnding(template: PostTemplate): 'answered' | 'all_clear' | n
   return template === 'heads_up' ? 'all_clear' : null;
 }
 
-/** The outcome of closing a post this way, or null when it doesn't fit the post. */
+/** The answer that makes a member someone the poster can pick, on posts that take a pick. */
+export const PICK_KINDS: Partial<Record<PostTemplate, ResponseKind>> = { free_lend: 'want', sitter_swap: 'help', found_dog: 'mine' };
+
+/** The ending a pick leads to on this kind of post, if it takes a pick. */
+export function pickEnding(template: PostTemplate): PickEnding | null {
+  if (template === 'free_lend') return 'gifted';
+  if (template === 'sitter_swap') return 'sorted';
+  return template === 'found_dog' ? 'reunited' : null;
+}
+
+/** The outcome of closing a post this way, or null when it doesn't fit the post.
+ *  A pick ending also needs a live pick, which the server checks. */
 export function closeOutcome(template: PostTemplate, action: CloseAction): PostOutcome | null {
   if (action === 'close' || action === 'claim') return 'closed';
   if (action === 'cancel') return template === 'walk_buddy' ? 'cancelled' : null;
+  if (action === 'gifted' || action === 'sorted' || action === 'reunited') return pickEnding(template) === action ? action : null;
   return mainEnding(template) === action ? action : null;
 }
 
-export function outcomeLine(outcome: PostOutcome): string {
+export function outcomeLine(outcome: PostOutcome, giftedName?: string): string {
   switch (outcome) {
     case 'answered': return 'Answered';
     case 'all_clear': return 'All clear';
     case 'cancelled': return 'Cancelled';
+    case 'gifted': return giftedName ? `Gifted to ${giftedName}` : 'Gifted';
+    case 'sorted': return 'Sorted';
+    case 'reunited': return 'Reunited';
     default: return 'Closed'; // also an outcome this build doesn't know
   }
+}
+
+/** A closed post's outcome line; names the gifted dog unless that member is blocked. */
+export function postOutcomeLine(post: CityPost, blocked: ReadonlySet<string>): string {
+  const to = post.giftedTo;
+  return outcomeLine(post.outcome ?? 'closed', to && !blocked.has(to.uid) ? to.dogName : undefined);
 }
 
 /** The endings offered besides the main one. */
@@ -152,7 +180,10 @@ export const ENDINGS: Record<EndingAction, { label: string; title: string; body:
   all_clear: { label: 'All clear', title: 'All clear?', body: 'The post closes and shows as All clear for a day.', confirm: 'Close it' },
   close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day, then it’s gone.', confirm: 'Close it' },
   cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'Everyone who’s in will be told.', confirm: 'Cancel walk' },
-  delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies go with it. This can’t be undone.', confirm: 'Delete' },
+  gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It shows as gifted to their dog for a day. Your chat turns read-only.', confirm: 'Close it' },
+  sorted: { label: 'Sorted', title: 'All sorted?', body: 'It shows as Sorted for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
+  reunited: { label: 'Reunited', title: 'Reunited?', body: 'It shows as Reunited for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
+  delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies and any private chat go with it. This can’t be undone.', confirm: 'Delete' },
 };
 
 /** Live, or closed less than a day ago. */
@@ -292,11 +323,17 @@ export interface CityPost {
   /** 0 while open. */
   closedAtMs: number;
   outcome?: PostOutcome; replyCount: number; lastReply?: LastReply;
+  /** When the poster last picked someone; 0 when no pick stands. The post never names who. */
+  pickedAtMs: number;
+  chatId?: string;
+  /** Set only when the post closes as gifted, which is public by design. */
+  giftedTo?: { uid: string; dogName: string };
 }
 
 /** A cityPosts/ document as read by the apps; older posts lack some fields. */
 export function toCityPost(id: string, data: Record<string, unknown>): CityPost {
   const lastReply = data.lastReply as Record<string, unknown> | null | undefined;
+  const giftedTo = data.giftedTo as Record<string, unknown> | null | undefined;
   return {
     id,
     authorUid: String(data.authorUid ?? ''),
@@ -315,6 +352,10 @@ export function toCityPost(id: string, data: Record<string, unknown>): CityPost 
     ...(typeof data.outcome === 'string' ? { outcome: data.outcome as PostOutcome } : {}),
     replyCount: Number(data.replyCount ?? 0),
     ...(lastReply ? { lastReply: toCityReply(String(lastReply.id ?? ''), lastReply) } : {}),
+    pickedAtMs: Number(data.pickedAtMs ?? 0),
+    ...(typeof data.chatId === 'string' ? { chatId: data.chatId } : {}),
+    ...(giftedTo && typeof giftedTo.uid === 'string' && typeof giftedTo.dogName === 'string'
+      ? { giftedTo: { uid: giftedTo.uid, dogName: giftedTo.dogName } } : {}),
   };
 }
 
@@ -376,7 +417,7 @@ export function latestActivity(post: CityPost, blocked: ReadonlySet<string>):
   const reply = post.lastReply;
   const byAuthor = { actorUid: post.authorUid, actorName: post.authorDogName };
   const latest = post.closedAtMs > 0 && post.closedAtMs >= post.activityAtMs
-    ? { kind: 'closed' as const, ...byAuthor, text: outcomeLine(post.outcome ?? 'closed') }
+    ? { kind: 'closed' as const, ...byAuthor, text: postOutcomeLine(post, blocked) }
     : reply && reply.createdAtMs >= post.activityAtMs
       ? { kind: 'replied' as const, actorUid: reply.uid, actorName: reply.dogName, text: reply.text }
       : { kind: 'posted' as const, ...byAuthor, text: post.text };
@@ -393,6 +434,31 @@ export function isMineNew(post: CityPost, uid: string, seenAtMs: number, blocked
   const latest = latestActivity(post, blocked);
   return (post.activityAtMs > seenAtMs && latest !== null && latest.actorUid !== uid)
     || (post.authorUid === uid && post.answeredAtMs > seenAtMs);
+}
+
+/** The poster's card waits on a pick: a post that takes one, open and live, with no pick and someone asking. */
+export function pickWaiting(post: CityPost, nowMs: number): boolean {
+  const kind = PICK_KINDS[post.template];
+  return !!kind && post.closedAtMs === 0 && !post.claimed && isPostLive(post, nowMs)
+    && post.pickedAtMs === 0 && (post.responseCounts[kind] ?? 0) > 0;
+}
+
+/** The pick dialog's copy; its other button is "Not now". */
+export function pickConfirm(name: string, previousName: string | null): { title: string; body: string; confirm: string } {
+  return {
+    title: `Pick ${name}?`,
+    body: previousName
+      ? `Your chat with ${previousName} closes, and a new one opens with ${name}’s human.`
+      : 'A private chat opens with their human. Everyone else sees the post as claimed, without a name.',
+    confirm: 'Pick',
+  };
+}
+
+/** The line under the Mine row on the front screen. */
+export function mineDetail(total: number, fresh: number, waiting: boolean): string {
+  const parts = [...(fresh > 0 ? [`${fresh} new`] : []), ...(waiting ? ['Pick waiting'] : [])];
+  if (parts.length > 0) return parts.join(' · ');
+  return total > 0 ? 'Nothing new' : 'Your posts and walks';
 }
 
 /** `posts` with saves applied: each changed post replaced, or dropped when null. */
@@ -413,6 +479,96 @@ export function sortForList(template: PostTemplate | 'all', posts: CityPost[], n
   };
   return [...posts].sort((a, b) => rank(a) - rank(b)
     || (byActivity ? b.activityAtMs - a.activityAtMs : b.createdAtMs - a.createdAtMs));
+}
+
+// ── Private chats ──────────────────────────────────────────────────────────────
+
+export interface ChatMessage { id: string; uid: string; dogName: string; text: string; createdAtMs: number }
+
+export interface CityChat {
+  id: string; postId: string; template: PostTemplate; postText: string;
+  posterUid: string; posterDogName: string; pickedUid: string; pickedDogName: string; memberUids: string[];
+  pickedAtMs: number; expiresAtMs: number; postExpiresAtMs: number;
+  /** 0 while open. */
+  endedAtMs: number; endedReason?: 'repicked' | 'closed'; lastMessage?: ChatMessage;
+}
+
+export const CHAT_TIP = 'Meeting up? Choose somewhere public, like a park or a coffee shop, and go in daylight.';
+
+/** A cityChats/{chatId}/messages/ document, or a chat's lastMessage. */
+export function toChatMessage(id: string, data: Record<string, unknown>): ChatMessage {
+  return toCityReply(id, data);
+}
+
+/** A cityChats/ document as read by the apps. */
+export function toCityChat(id: string, data: Record<string, unknown>): CityChat {
+  const last = data.lastMessage as Record<string, unknown> | null | undefined;
+  const reason = data.endedReason;
+  return {
+    id,
+    postId: String(data.postId ?? ''),
+    template: data.template as PostTemplate,
+    postText: String(data.postText ?? ''),
+    posterUid: String(data.posterUid ?? ''),
+    posterDogName: String(data.posterDogName || 'A dog'),
+    pickedUid: String(data.pickedUid ?? ''),
+    pickedDogName: String(data.pickedDogName || 'A dog'),
+    memberUids: Array.isArray(data.memberUids) ? data.memberUids.map(String) : [],
+    pickedAtMs: Number(data.pickedAtMs ?? 0),
+    expiresAtMs: Number(data.expiresAtMs ?? 0),
+    postExpiresAtMs: Number(data.postExpiresAtMs ?? 0),
+    endedAtMs: Number(data.endedAtMs ?? 0),
+    ...(reason === 'repicked' || reason === 'closed' ? { endedReason: reason } : {}),
+    ...(last ? { lastMessage: toChatMessage(String(last.id ?? ''), last) } : {}),
+  };
+}
+
+/** Shape check only, like validateReply. */
+export function validateChatMessage(text: unknown): { ok: true; value: string } | { ok: false; message: string } {
+  const value = typeof text === 'string' ? text.replace(/\s+/g, ' ').trim() : '';
+  if (!value) return { ok: false, message: 'Write a few words first.' };
+  if (value.length > CITY_FEED_LIMITS.maxChatTextLength) {
+    return { ok: false, message: `Keep it to ${CITY_FEED_LIMITS.maxChatTextLength} characters.` };
+  }
+  return { ok: true, value };
+}
+
+/** Not ended, and neither the post nor the chat has expired. */
+export function isChatOpen(chat: CityChat, nowMs: number): boolean {
+  return chat.endedAtMs === 0 && chat.postExpiresAtMs > nowMs && chat.expiresAtMs > nowMs;
+}
+
+export function chatGate(input: { chat: CityChat; uid: string; nowMs: number; blocked: boolean }):
+  { ok: true } | { ok: false; message: string } {
+  if (!input.chat.memberUids.includes(input.uid)) return { ok: false, message: 'This chat isn’t yours.' };
+  if (input.blocked) return { ok: false, message: 'You can’t message this member.' };
+  if (!isChatOpen(input.chat, input.nowMs)) return { ok: false, message: 'This chat is closed.' };
+  return { ok: true };
+}
+
+/** Why a chat is read-only, or null while it's open. */
+export function chatClosedLine(chat: CityChat, uid: string, nowMs: number): string | null {
+  if (isChatOpen(chat, nowMs)) return null;
+  if (chat.endedReason === 'repicked') {
+    return uid === chat.posterUid
+      ? 'You picked someone else, so this chat is closed.'
+      : 'The poster picked someone else, so this chat is closed.';
+  }
+  return 'This post has ended, so the chat is read-only.';
+}
+
+/** The other member of the chat. */
+export function chatOther(chat: CityChat, uid: string): { uid: string; dogName: string } {
+  return uid === chat.posterUid
+    ? { uid: chat.pickedUid, dogName: chat.pickedDogName }
+    : { uid: chat.posterUid, dogName: chat.posterDogName };
+}
+
+/** Whether Mine marks a chat new: the other member wrote since `seenAtMs`, or (for the picked member) the pick itself. */
+export function isChatNew(chat: CityChat, uid: string, seenAtMs: number): boolean {
+  const last = chat.lastMessage;
+  if (last) return last.uid !== uid && last.createdAtMs > seenAtMs;
+  return uid === chat.pickedUid && chat.pickedAtMs > seenAtMs;
 }
 
 const EMPTY_TILE: Record<PostTemplate, string> = {

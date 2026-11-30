@@ -31,6 +31,17 @@ import {
   applyPostChanges,
   sortForList,
   subtractBlocked,
+  pickEnding,
+  postOutcomeLine,
+  pickWaiting,
+  mineDetail,
+  pickConfirm,
+  toCityChat,
+  validateChatMessage,
+  chatGate,
+  chatClosedLine,
+  chatOther,
+  isChatNew,
 } from './cityFeed.ts';
 import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -309,4 +320,72 @@ test('blocked authors are taken out of tile counts', () => {
   assert.equal(out.all, 1);
   assert.deepEqual(out.byTemplate.ask, { count: 1, newCount: 1 });
   assert.deepEqual(out.byTemplate.heads_up, { count: 0, newCount: 0 });
+});
+
+const chatData = { postId: 'p', template: 'free_lend', postText: 'Crate', posterUid: 'a', posterDogName: 'Otis',
+  pickedUid: 'm', pickedDogName: 'Mochi', memberUids: ['a', 'm'], pickedAtMs: 100, expiresAtMs: 100 + 7 * DAY,
+  postExpiresAtMs: 5000, endedAtMs: 0 };
+const chat = (over: Record<string, unknown> = {}) => toCityChat('c', { ...chatData, ...over });
+
+test('pick endings and outcome lines', () => {
+  assert.equal(pickEnding('free_lend'), 'gifted'); assert.equal(pickEnding('sitter_swap'), 'sorted');
+  assert.equal(pickEnding('found_dog'), 'reunited'); assert.equal(pickEnding('ask'), null);
+  assert.equal(closeOutcome('free_lend', 'gifted'), 'gifted');
+  assert.equal(closeOutcome('sitter_swap', 'gifted'), null);
+  assert.equal(closeOutcome('ask', 'reunited'), null);
+  assert.equal(outcomeLine('gifted', 'Mochi'), 'Gifted to Mochi'); assert.equal(outcomeLine('gifted'), 'Gifted');
+  assert.equal(outcomeLine('sorted'), 'Sorted'); assert.equal(outcomeLine('reunited'), 'Reunited');
+  const gifted = post({ template: 'free_lend', closedAtMs: 400, activityAtMs: 400, outcome: 'gifted', giftedTo: { uid: 'm', dogName: 'Mochi' } });
+  assert.equal(postOutcomeLine(gifted, new Set()), 'Gifted to Mochi');
+  assert.equal(postOutcomeLine(gifted, new Set(['m'])), 'Gifted');
+  assert.equal(latestActivity(gifted, new Set(['m']))?.text, 'Gifted');
+});
+
+test('old posts read without pick fields', () => {
+  const p = post();
+  assert.equal(p.pickedAtMs, 0); assert.equal(p.chatId, undefined); assert.equal(p.giftedTo, undefined);
+  assert.equal(post({ chatId: null }).chatId, undefined);
+});
+
+test('pick waiting', () => {
+  const asked = { template: 'free_lend', responseCounts: { want: 1 } };
+  assert.equal(pickWaiting(post(asked), 50), true);
+  assert.equal(pickWaiting(post({ ...asked, pickedAtMs: 40, chatId: 'c' }), 50), false);
+  assert.equal(pickWaiting(post({ template: 'free_lend', responseCounts: {} }), 50), false);
+  assert.equal(pickWaiting(post({ template: 'found_dog', responseCounts: { seen: 2 } }), 50), false);
+  assert.equal(pickWaiting(post({ ...asked, closedAtMs: 40, expiresAtMs: 40 }), 50), false);
+  assert.equal(mineDetail(3, 2, true), '2 new · Pick waiting');
+  assert.equal(mineDetail(3, 0, true), 'Pick waiting');
+  assert.equal(mineDetail(3, 0, false), 'Nothing new');
+  assert.equal(mineDetail(0, 0, false), 'Your posts and walks');
+  assert.deepEqual(pickConfirm('Mochi', 'Rex'), { title: 'Pick Mochi?',
+    body: 'Your chat with Rex closes, and a new one opens with Mochi’s human.', confirm: 'Pick' });
+  assert.deepEqual(pickConfirm('Mochi', null), { title: 'Pick Mochi?',
+    body: 'A private chat opens with their human. Everyone else sees the post as claimed, without a name.', confirm: 'Pick' });
+});
+
+test('chat text and chat gate', () => {
+  assert.deepEqual(validateChatMessage(' see  you '), { ok: true, value: 'see you' });
+  assert.deepEqual(validateChatMessage('x'.repeat(501)), { ok: false, message: 'Keep it to 500 characters.' });
+  assert.deepEqual(validateChatMessage(''), { ok: false, message: 'Write a few words first.' });
+  const g = { chat: chat(), uid: 'm', nowMs: 200, blocked: false };
+  assert.deepEqual(chatGate(g), { ok: true });
+  assert.deepEqual(chatGate({ ...g, uid: 'z' }), { ok: false, message: 'This chat isn’t yours.' });
+  assert.deepEqual(chatGate({ ...g, blocked: true }), { ok: false, message: 'You can’t message this member.' });
+  assert.deepEqual(chatGate({ ...g, chat: chat({ endedAtMs: 150, endedReason: 'repicked' }) }), { ok: false, message: 'This chat is closed.' });
+  assert.deepEqual(chatGate({ ...g, nowMs: 5000 }), { ok: false, message: 'This chat is closed.' });
+  assert.equal(chatClosedLine(chat(), 'a', 200), null);
+  assert.equal(chatClosedLine(chat({ endedAtMs: 150, endedReason: 'repicked' }), 'm', 200), 'The poster picked someone else, so this chat is closed.');
+  assert.equal(chatClosedLine(chat({ endedAtMs: 150, endedReason: 'repicked' }), 'a', 200), 'You picked someone else, so this chat is closed.');
+  assert.equal(chatClosedLine(chat({ endedAtMs: 150, endedReason: 'closed' }), 'a', 200), 'This post has ended, so the chat is read-only.');
+  assert.deepEqual(chatOther(chat(), 'a'), { uid: 'm', dogName: 'Mochi' });
+});
+
+test('chat: what counts as new', () => {
+  const msg = { id: 'x', uid: 'a', dogName: 'Otis', text: 'Hi', createdAtMs: 300 };
+  assert.equal(isChatNew(chat({ lastMessage: msg }), 'm', 200), true);
+  assert.equal(isChatNew(chat({ lastMessage: msg }), 'a', 200), false);
+  assert.equal(isChatNew(chat({ lastMessage: msg }), 'm', 300), false);
+  assert.equal(isChatNew(chat(), 'm', 50), true);
+  assert.equal(isChatNew(chat(), 'a', 50), false);
 });

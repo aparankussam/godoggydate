@@ -13,7 +13,7 @@ import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
-  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, outcomeLine,
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, postOutcomeLine,
   POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
 } from '../../../shared/cityFeed';
 import type { CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
@@ -215,7 +215,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
       <article className="card space-y-2.5 p-4">
         {closed && (
           <>
-            <p className="rounded-xl bg-cream-dark px-3 py-2 text-[16px] font-black text-brown">{outcomeLine(post.outcome ?? 'closed')}</p>
+            <p className="rounded-xl bg-cream-dark px-3 py-2 text-[16px] font-black text-brown">{postOutcomeLine(post, blocked)}</p>
             {/* Mounted while empty so the first cheer is announced; sr-only leaves no gap. */}
             <p aria-live="polite" className={cheers ? 'text-[16px] font-black text-brown' : 'sr-only'}>{cheers}</p>
             {text}
