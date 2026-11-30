@@ -15,7 +15,9 @@ const isProd = process.env.NODE_ENV === 'production';
 // are listed by family (*.googleapis.com) rather than one by one. The enforcement
 // plan is in ANALYTICS-EVENTS.md ("CSP rollout").
 const authDomain = process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN?.trim();
-const emulatorHost = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim();
+const emulatorHost = process.env.NEXT_PUBLIC_USE_EMULATORS === '1'
+  ? process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim() || '127.0.0.1'
+  : null;
 
 function cspHeaderValue() {
   const dev = !isProd;
@@ -131,6 +133,9 @@ module.exports = {
   env: {
     NEXT_PUBLIC_RELEASE:
       process.env.NEXT_PUBLIC_RELEASE || process.env.VERCEL_GIT_COMMIT_SHA?.slice(0, 7) || 'dev',
+    // Always inlined ('' when unset), so a normal build folds every emulator /
+    // test sign-in branch to false and strips it from the bundle (TESTING-LOCAL.md).
+    NEXT_PUBLIC_USE_EMULATORS: process.env.NEXT_PUBLIC_USE_EMULATORS === '1' ? '1' : '',
   },
   // The per-type compatibility pages named every type, so they now send visitors
   // to that type's page (which names only itself).

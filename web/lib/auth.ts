@@ -8,6 +8,7 @@ import {
   signInWithRedirect,
   getRedirectResult,
   signInWithCredential,
+  signInWithEmailAndPassword,
   getAdditionalUserInfo,
   browserPopupRedirectResolver,
   signOut as _signOut,
@@ -72,6 +73,17 @@ export async function signInWithGoogleIdToken(idToken: string): Promise<SignInRe
   const { auth } = getFirebase();
   const credential = GoogleAuthProvider.credential(idToken);
   return toSignInResult(await signInWithCredential(auth, credential));
+}
+
+/** Local emulator testing only (TESTING-LOCAL.md): email/password against the
+ *  Auth emulator. Refuses outside emulator mode, which itself refuses any
+ *  project but demo-godoggydate, so this can never reach real accounts. */
+export async function signInWithTestAccount(email: string, password: string): Promise<SignInResult> {
+  const { auth } = getFirebase();
+  if (process.env.NEXT_PUBLIC_USE_EMULATORS !== '1' || !auth.emulatorConfig) {
+    throw new Error('Test sign-in is only available against the Firebase emulators.');
+  }
+  return toSignInResult(await signInWithEmailAndPassword(auth, email, password));
 }
 
 // ── Sign in with Apple ────────────────────────────────────────────────────────

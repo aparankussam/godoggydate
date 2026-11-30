@@ -156,43 +156,84 @@ stripe listen --forward-to https://us-central1-godoggydate.cloudfunctions.net/st
 
 If you test on a physical device instead of iOS Simulator, replace `localhost` in `mobile/.env` with your Mac's LAN IP for the web API base URL and restart Metro + the native app.
 
-## 7. Run the website against the Firebase emulators (no real accounts or data)
+## 7. Two test members against the Firebase emulators (web + iPhone)
 
-Useful for testing sign-in-gated pages, profile saves, chat, Pack Day and the Cloud
-Functions without touching the real `godoggydate` project or Stripe.
+Both apps can run end to end against the local emulators with seeded test
+members, so nothing touches the real `godoggydate` project, real accounts or Stripe.
 
-1. Start the emulators from the repo root (needs Java and `firebase-tools`):
+Emulator mode is **off by default**. It turns on only with
+`NEXT_PUBLIC_USE_EMULATORS=1` (web) or `EXPO_PUBLIC_USE_EMULATORS=1` (iPhone), and
+then only for project id `demo-godoggydate`: any other project id throws at start-up.
+In that mode Auth, Firestore, Functions (us-central1) and Storage all point at the
+emulators, and the sign-in screens show an **Emulator test sign-in** box
+(email/password). With the flag unset, a production web build strips that box and
+the emulator wiring out of the bundle.
+
+All commands run from the repo root. Java is needed for the Firestore emulator
+(`export PATH=/opt/homebrew/opt/openjdk/bin:$PATH`).
+
+1. Start the emulators (ports from `firebase.json`: auth 9099, firestore 8080,
+   functions 5001, storage 9199, UI 4000):
 
    ```bash
-   (cd firebase/functions && npm ci && npm run build)
+   (cd firebase/functions && npm run build)
    STRIPE_SECRET_KEY=sk_test_x STRIPE_WEBHOOK_SECRET=whsec_x OPS_ALERT_WEBHOOK_URL=http://127.0.0.1:9/sink \
      firebase emulators:start --only auth,firestore,storage,functions --project demo-godoggydate
    ```
 
    This loads the real `firestore.rules`, `storage.rules` and every callable and
-   Firestore-triggered function. Scheduled functions (reminders, celebrations,
-   Pack Day reminders) are not run by the emulator.
+   Firestore-triggered function. Scheduled functions are not run.
 
-2. Create `web/.env.local` (gitignored). The `demo-` project id is required; the
-   emulator hook in `web/shared/utils/firebase.ts` refuses to turn on without it,
-   so a real deployment can never be pointed at an emulator:
+2. Seed (in another terminal). It **wipes** the emulators' accounts and documents
+   first, then creates three members in Austin, TX (accounts 10 days old, complete
+   dog profiles with photos in the Storage emulator), 13 Neighbarkhood posts covering
+   every type, a lost-dog alert and a Pack Day. It refuses to run without all three
+   emulator hosts or with any project other than `demo-godoggydate`:
 
    ```bash
-   NEXT_PUBLIC_FIREBASE_API_KEY=demo-api-key
-   NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=localhost
-   NEXT_PUBLIC_FIREBASE_PROJECT_ID=demo-godoggydate
-   NEXT_PUBLIC_FIREBASE_STORAGE_BUCKET=demo-godoggydate.appspot.com
-   NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID=000000000000
-   NEXT_PUBLIC_FIREBASE_APP_ID=1:000000000000:web:demo
-   NEXT_PUBLIC_FIREBASE_EMULATOR_HOST=127.0.0.1
-   FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099
-   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080
-   FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199
-   GCLOUD_PROJECT=demo-godoggydate
+   FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_AUTH_EMULATOR_HOST=127.0.0.1:9099 \
+   FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 node scripts/seed-emulator.cjs
    ```
 
-3. `cd web && npm run dev`, then sign in with Google (the Auth emulator shows a fake
-   account picker). Photos, profiles and matches land in the emulators only.
+   It prints the test logins (`maple@example.com`, `biscuit@example.com`,
+   `pepper@example.com`). Their passwords live only in `scripts/seed-emulator.cjs`.
 
-Things that do not work this way: AI features (no Gemini key), payments (no Stripe
-keys), push notifications, and social-card images when the emoji CDN is blocked.
+3. Website (http://localhost:3002). The script sets every env var it needs, and they
+   override anything in `web/.env.local`; the server's Admin SDK also stays on the
+   emulators in this mode:
+
+   ```bash
+   npm --prefix web run dev:emulators
+   ```
+
+   Open `/app/pack?view=feed`, tap **Sign in**, tick the 18+ box, and use the
+   **Emulator test sign-in** box. (`next build` breaks a running `next dev`: restart
+   it after building.)
+
+4. iPhone app in the Simulator. If you already have a GoDoggyDate dev-client build
+   installed, only Metro is needed:
+
+   ```bash
+   npm --prefix mobile run start:emulators -- --port 8082
+   xcrun simctl openurl booted "godoggydate://expo-development-client/?url=http%3A%2F%2Flocalhost%3A8082"
+   ```
+
+   Otherwise build and launch one (needs CocoaPods; starts Metro itself):
+
+   ```bash
+   npm --prefix mobile run ios:emulators
+   ```
+
+   On the welcome screen tick the 18+ box, scroll down to **Emulator test sign-in**
+   and sign in. The Simulator shares the Mac's network, so `localhost` reaches the
+   emulators. In this mode the app's web/API base URL is `http://localhost:3002`
+   (run step 3 for payment or AI routes; they will not have keys). Metro caches the
+   inlined env, so `start:emulators` always runs with `--clear`; when going back to
+   normal mode, start Metro with `--clear` too.
+
+5. Check data at http://127.0.0.1:4000 (Emulator UI), e.g. a Neighbarkhood answer
+   lands in `cityPosts/<id>/cityResponses/<uid>` and bumps `responseCounts`.
+
+Things that do not work this way: AI features (no Gemini/Anthropic key), payments
+(no Stripe keys), push notifications, Google/Apple sign-in on iPhone, and
+social-card images when the emoji CDN is blocked.

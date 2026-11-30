@@ -13,6 +13,7 @@ import {
   signInWithApple,
   signInWithGoogle,
   signInWithGoogleIdToken,
+  signInWithTestAccount,
 } from '../lib/auth';
 import {
   androidChromeIntentUrl,
@@ -344,6 +345,21 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
     }
   }
 
+  // Emulator mode only (TESTING-LOCAL.md).
+  async function handleTestSignIn(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setError('');
+    try {
+      await signInWithTestAccount(String(form.get('email') ?? ''), String(form.get('password') ?? ''));
+      await recordTermsAcceptance();
+      onSuccess?.();
+      onClose();
+    } catch (err: unknown) {
+      setError(`Test sign-in failed: ${(err as { code?: string }).code ?? String(err)}`);
+    }
+  }
+
   async function handleAppleSignIn() {
     if (appleBusy) return;
     setError('');
@@ -513,6 +529,16 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
               <GoogleLogo />
               Continue with Google
             </button>
+          )}
+
+          {/* Inline env check (not an imported constant) so a normal build drops this block. */}
+          {process.env.NEXT_PUBLIC_USE_EMULATORS === '1' && (
+            <form onSubmit={handleTestSignIn} className="w-full flex flex-col gap-2 rounded-2xl border-2 border-dashed border-brown p-3">
+              <p className="text-xs font-bold text-brown">Emulator test sign-in (local only)</p>
+              <input name="email" type="email" required placeholder="email" aria-label="Test email" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-sm" />
+              <input name="password" type="password" required placeholder="password" aria-label="Test password" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-sm" />
+              <button type="submit" className="btn-secondary min-h-[44px] text-sm">Sign in as test member</button>
+            </form>
           )}
 
           {/* Same 18+ gate as Google: it only exists once the box is ticked.

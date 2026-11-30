@@ -32,11 +32,18 @@ function assertFirebaseConfig() {
 const APP_NAME = 'godoggydate-web';
 
 // Local QA only: point the client at the Firebase emulators (ports from
-// firebase.json). Needs BOTH NEXT_PUBLIC_FIREBASE_EMULATOR_HOST and a "demo-"
-// project id, so a real deployment can never be redirected at an emulator.
-const EMULATOR_HOST = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST;
-const USE_EMULATOR =
-  !!EMULATOR_HOST && (firebaseConfig.projectId ?? '').startsWith('demo-');
+// firebase.json). Off unless NEXT_PUBLIC_USE_EMULATORS=1, and then only for the
+// demo project: any other project id throws, so a real deployment can never be
+// redirected at an emulator or expose the test sign-in. See TESTING-LOCAL.md.
+const EMULATOR_PROJECT_ID = 'demo-godoggydate';
+// Not exported, so a normal build (flag inlined as '') folds every use to false.
+const USE_EMULATORS = process.env.NEXT_PUBLIC_USE_EMULATORS === '1';
+const EMULATOR_HOST = process.env.NEXT_PUBLIC_FIREBASE_EMULATOR_HOST?.trim() || '127.0.0.1';
+if (USE_EMULATORS && firebaseConfig.projectId !== EMULATOR_PROJECT_ID) {
+  throw new Error(
+    `NEXT_PUBLIC_USE_EMULATORS=1 needs NEXT_PUBLIC_FIREBASE_PROJECT_ID=${EMULATOR_PROJECT_ID} (got "${firebaseConfig.projectId}").`,
+  );
+}
 
 /** Safari, plus Chrome/Firefox on iOS (which are WebKit underneath). */
 function isWebKitBrowser(): boolean {
@@ -73,11 +80,12 @@ export function getFirebase() {
 
     // Connect once. After a hot reload the SDK instances already exist and
     // refuse a second connect, which is harmless.
-    if (USE_EMULATOR && !alreadyInitialized) {
+    // Every caller's getFunctions(app, 'us-central1') returns this same instance.
+    if (USE_EMULATORS && !alreadyInitialized) {
       connectAuthEmulator(auth, `http://${EMULATOR_HOST}:9099`, { disableWarnings: true });
-      connectFirestoreEmulator(db, EMULATOR_HOST!, 8080);
-      connectStorageEmulator(storage, EMULATOR_HOST!, 9199);
-      connectFunctionsEmulator(getFunctions(app, 'us-central1'), EMULATOR_HOST!, 5001);
+      connectFirestoreEmulator(db, EMULATOR_HOST, 8080);
+      connectStorageEmulator(storage, EMULATOR_HOST, 9199);
+      connectFunctionsEmulator(getFunctions(app, 'us-central1'), EMULATOR_HOST, 5001);
     }
   }
   return { app, auth, db, storage };
