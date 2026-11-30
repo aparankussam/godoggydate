@@ -721,6 +721,18 @@ service cloud.firestore {
                              && resource.data.postAuthorUid == request.auth.uid));
         allow write: if false;
       }
+
+      // Public text replies; written by replyCityPost / removeCityReply.
+      match /cityReplies/{replyId} {
+        allow read:  if isSignedIn();
+        allow write: if false;
+      }
+    }
+
+    // Mine: a member lists their own answers across posts with
+    // collectionGroup('cityResponses').where('uid', '==', me).
+    match /{path=**}/cityResponses/{uid} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
     // ── Where we go (see firebase/functions/src/places.ts) ───────────────────
@@ -758,10 +770,14 @@ service cloud.firestore {
     // ── Notification limit + digest bookkeeping (server only) ─────────────────
     // pushCounters/{uid}_{day}: pushes sent today (notifyLimit.ts).
     // cityFeedDigests/{city}_{day}: marks a city's digest as sent.
+    // cityQuotas/{uid}_{day}: replies and answers used today (cityFeed.ts).
     match /pushCounters/{id} {
       allow read, write: if false;
     }
     match /cityFeedDigests/{id} {
+      allow read, write: if false;
+    }
+    match /cityQuotas/{id} {
       allow read, write: if false;
     }
 

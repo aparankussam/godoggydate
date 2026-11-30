@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, setLogLevel, writeBatch, serverTimestamp, query, where } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, setLogLevel, writeBatch, serverTimestamp, query, where, collectionGroup, orderBy, limit, getCountFromServer } from 'firebase/firestore';
 
 setLogLevel('error');
 
@@ -942,6 +942,9 @@ describe('cityPosts', () => {
     await assertSucceeds(setDoc(doc(google('a'), 'reports/rp1'), {
       reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'cityfeed', postId: 'p1',
     }));
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/rp2'), {
+      reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'cityfeed', postId: 'p1', messageId: 'r1',
+    }));
   });
 
   const answer = (uid, visibility) => ({ uid, kind: 'k', visibility, postId: 'p1', postAuthorUid: 'a', createdAtMs: Date.now() });
@@ -993,6 +996,81 @@ describe('cityPosts', () => {
       await assertFails(deleteDoc(mine(google(uid), 'c')));
     }
     await assertFails(setDoc(mine(google('c'), 'c'), answer('c', 'everyone')));
+  });
+  it('the feed, tile count and Mine post queries', async () => {
+    await seed((db) => setDoc(doc(db, 'cityPosts/p1'), { ...live(), createdAtMs: 1, activityAtMs: 1 }));
+    const posts = collection(google('b'), 'cityPosts');
+    const city = where('city', '==', 'Ann Arbor');
+    const ask = where('template', '==', 'ask');
+    const alive = where('expiresAtMs', '>', Date.now());
+    for (const q of [
+      query(posts, city, orderBy('activityAtMs', 'desc'), limit(20)),
+      query(posts, city, ask, orderBy('createdAtMs', 'desc'), limit(20)),
+      query(posts, city, where('authorUid', 'in', ['a', 'x'])),
+      query(posts, where('authorUid', '==', 'a')),
+    ]) assert.deepEqual(await ids(q), ['p1']);
+    for (const q of [query(posts, city, alive), query(posts, city, ask, alive), query(posts, city, ask, where('createdAtMs', '>', 0))]) {
+      assert.equal((await assertSucceeds(getCountFromServer(q))).data().count, 1);
+    }
+  });
+
+  const reply = (uid) => ({ uid, dogName: 'Mochi', text: 'See you there', postId: 'p1', createdAtMs: Date.now() });
+  const replyAt = (db, id) => doc(db, `cityPosts/p1/cityReplies/${id}`);
+  const seedReply = () => seed(async (db) => {
+    await setDoc(doc(db, 'cityPosts/p1'), live());
+    await setDoc(replyAt(db, 'r1'), reply('c'));
+  });
+
+  it('replies: members read them; signed-out cannot', async () => {
+    await seedReply();
+    const list = (db) => query(collection(db, 'cityPosts/p1/cityReplies'), orderBy('createdAtMs', 'asc'), limit(100));
+    assert.deepEqual(await ids(list(google('b'))), ['r1']);
+    await assertSucceeds(getDoc(replyAt(google('b'), 'r1')));
+    await assertFails(getDocs(list(signedOut())));
+    await assertFails(getDoc(replyAt(signedOut(), 'r1')));
+  });
+
+  it('replies: no client writes, not even the replier or the poster', async () => {
+    await seedReply();
+    for (const uid of ['a', 'b', 'c']) {
+      await assertFails(setDoc(replyAt(google(uid), `new-${uid}`), reply(uid)));
+      await assertFails(updateDoc(replyAt(google(uid), 'r1'), { text: 'edited' }));
+      await assertFails(deleteDoc(replyAt(google(uid), 'r1')));
+    }
+  });
+
+  it('replies: no collection-group read, even of your own', async () => {
+    await seedReply();
+    await assertFails(getDocs(collectionGroup(google('b'), 'cityReplies')));
+    await assertFails(getDocs(query(collectionGroup(google('c'), 'cityReplies'), where('uid', '==', 'c'))));
+  });
+
+  const across = (db, uid) => query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50));
+
+  it('Mine: a member lists their own answers across posts, whatever the visibility', async () => {
+    await seedAnswers();
+    await seed((db) => setDoc(doc(db, 'cityPosts/p2/cityResponses/d'), { ...answer('d', 'none'), postId: 'p2' }));
+    for (const uid of ['c', 'd', 'e']) await assertSucceeds(getDocs(across(google(uid), uid)));
+    assert.equal((await getDocs(across(google('d'), 'd'))).size, 2);
+    assert.equal((await assertSucceeds(getDocs(across(google('b'), 'b')))).size, 0);
+  });
+
+  it("Mine: nobody lists another member's answers or the whole group", async () => {
+    await seedAnswers();
+    await assertFails(getDocs(across(google('d'), 'c')));
+    await assertFails(getDocs(across(google('a'), 'd'))); // the post author included
+    await assertFails(getDocs(across(signedOut(), 'c')));
+    await assertFails(getDocs(collectionGroup(google('d'), 'cityResponses')));
+    await assertFails(getDocs(query(collectionGroup(google('d'), 'cityResponses'), where('visibility', '==', 'everyone'))));
+  });
+
+  it('daily quotas are closed to clients, even their owner', async () => {
+    await seed((db) => setDoc(doc(db, 'cityQuotas/b_2026-11-29'), { uid: 'b', day: '2026-11-29', replies: 1, answers: 0 }));
+    const own = doc(google('b'), 'cityQuotas/b_2026-11-29');
+    await assertFails(getDoc(own));
+    await assertFails(getDocs(query(collection(google('b'), 'cityQuotas'), where('uid', '==', 'b'))));
+    await assertFails(setDoc(own, { replies: 0 }));
+    await assertFails(deleteDoc(own));
   });
 });
 
