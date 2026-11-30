@@ -104,7 +104,6 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         if (run !== latest.current) return;
         // The old list may hold someone blocked since it was read.
         setList(null);
-        setLost([]);
         setFailed(true);
       } finally {
         if (run === latest.current) running.current = null;

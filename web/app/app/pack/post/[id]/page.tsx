@@ -88,7 +88,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
   } else if (data === null) {
     body = (
       <Gate heading="That post is gone.">
-        <Link href="/app/pack" className="btn-secondary inline-flex min-h-[44px] items-center">Back to your neighbors</Link>
+        <Link href="/app/pack?view=feed" className="btn-secondary inline-flex min-h-[44px] items-center">Back to your neighbors</Link>
       </Gate>
     );
   } else if (data) {
@@ -112,7 +112,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
     <div className="mx-auto min-h-screen w-full max-w-xl">
       <header className="flex h-14 items-center gap-2 px-4">
         <Link
-          href="/app/pack"
+          href="/app/pack?view=feed"
           aria-label="Back to your neighbors"
           className="flex h-11 w-11 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream text-brown shadow-[0_3px_0_rgba(42,31,74,0.28)]"
         >

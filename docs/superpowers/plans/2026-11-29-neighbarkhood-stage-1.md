@@ -272,8 +272,11 @@ Same interfaces, behavior and states as Task 5, using `ReportProfileMenu`, `load
 ## Release order (only on the owner's go-ahead)
 
 1. Firestore indexes, and wait until they finish building.
-2. Rules and functions.
+2. Rules.
 3. Web.
-4. iPhone build.
+4. Functions.
+5. iPhone build.
+
+Web answer taps show an error until functions are deployed; shipping functions before web would send the found-dog push to a page that doesn't exist yet.
 
 Older iPhone builds keep the old feed and keep working.

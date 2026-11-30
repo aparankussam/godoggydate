@@ -18,7 +18,7 @@ interface Loaded { post: CityPost; dog?: PackDayAttendee; blocked: Set<string> }
 
 function goBack() {
   if (router.canGoBack()) router.back();
-  else router.replace('/(tabs)/pack');
+  else router.replace('/(tabs)/pack?view=feed');
 }
 
 export default function CityPostScreen() {
@@ -56,7 +56,7 @@ export default function CityPostScreen() {
   if (!sessionLoading && !user) {
     body = <Gate heading="Sign in to see this post"><PinkButton label="Sign in or sign up" onPress={() => router.replace('/welcome')} /></Gate>;
   } else if (data === null) {
-    body = <Gate heading="That post is gone."><PaperButton label="Back to your neighbors" onPress={() => router.replace('/(tabs)/pack')} /></Gate>;
+    body = <Gate heading="That post is gone."><PaperButton label="Back to your neighbors" onPress={() => router.replace('/(tabs)/pack?view=feed')} /></Gate>;
   } else if (data && uid) {
     // A failed refresh keeps what's already on screen.
     body = (

@@ -39,8 +39,7 @@ function callable<Req, Res>(name: string) {
 /** Callable errors carry the server's plain-language message. Transport
  *  failures carry only a bare code ("internal", "unavailable",
  *  "deadline-exceeded", "INVALID_ARGUMENT"), which reads as gibberish, so
- *  those get the fallback. Web checks for "internal" alone; phones drop
- *  connections more often. Every message packDay.ts throws has a space. */
+ *  those get the fallback. Every message packDay.ts throws has a space. */
 export function packDayErrorMessage(error: unknown, fallback: string): string {
   const message = error instanceof Error ? error.message : '';
   return message && !/^[a-z]+([-_][a-z]+)*$/i.test(message) ? message : fallback;

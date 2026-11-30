@@ -1,7 +1,8 @@
 // mobile/lib/cityFeed.ts
-// Client wiring for the city feed. Reads come straight from Firestore (live
-// posts only: the query filters expiresAtMs > now); posting and closing a post
-// go through callables, which run the content filter and the new-account check
+// Client wiring for the city feed. Reads come straight from Firestore (page
+// queries order by createdAtMs and filter expiry on the client; counts filter
+// expiry in the query); posting and closing a post go through callables, which
+// run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';

@@ -1,9 +1,9 @@
 // web/lib/cityFeed.ts
 // Client wiring for the city feed; mirrors mobile/lib/cityFeed.ts. Reads come
-// straight from Firestore (live posts only: the query filters expiresAtMs > now);
-// posting and closing a post go through callables, which run the content filter
-// and the new-account check (firebase/functions/src/cityFeed.ts). Rules:
-// shared/cityFeed.ts.
+// straight from Firestore (page queries order by createdAtMs and filter expiry
+// on the client; counts filter expiry in the query); posting and closing a post
+// go through callables, which run the content filter and the new-account check
+// (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import { collection, doc, getCountFromServer, getDoc, getDocs, limit, orderBy, query, startAfter, where } from 'firebase/firestore';
 import type { QueryConstraint } from 'firebase/firestore';
