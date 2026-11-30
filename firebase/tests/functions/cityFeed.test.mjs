@@ -91,7 +91,7 @@ describe('city feed replies and answers', () => {
     assert.deepEqual(post.lastReply,
       { id: replyId, uid: replier.uid, dogName: 'Mochi', text: 'See you there', createdAtMs: reply.createdAtMs });
     assert.ok(post.activityAtMs >= before);
-    assert.ok(post.followersPushedAtMs >= before);
+    assert.equal(post.followersPushedAtMs, undefined); // nobody follows yet
     assert.equal((await read(`cityQuotas/${replier.uid}_${day()}`)).replies, 1);
   });
 
@@ -125,6 +125,23 @@ describe('city feed replies and answers', () => {
     assert.equal((await read(`cityPosts/${postId}`)).pushedAtMs, first);
   });
 
+  test('the follower push slot is claimed only when someone can be told', async () => {
+    const [author, replier, blocked] = [await member(), await member(), await member()];
+    const postId = await livePost(author.uid);
+    await replier.reply({ postId, text: 'Which gate?' });
+    await replier.reply({ postId, text: 'Anyone?' });
+    assert.equal((await read(`cityPosts/${postId}`)).followersPushedAtMs, undefined);
+    const before = Date.now();
+    await author.reply({ postId, text: 'North gate' });
+    assert.ok((await read(`cityPosts/${postId}`)).followersPushedAtMs >= before);
+    // A follower the replier has blocked doesn't count.
+    const other = await livePost(author.uid);
+    await seed(`cityPosts/${other}/cityResponses/${blocked.uid}`, { uid: blocked.uid, kind: 'in' });
+    await seed(`blocks/${replier.uid}/blocked/${blocked.uid}`, {});
+    await replier.reply({ postId: other, text: 'Hello' });
+    assert.equal((await read(`cityPosts/${other}`)).followersPushedAtMs, undefined);
+  });
+
   test('removeCityReply: only the poster, and the preview falls back', async () => {
     const [author, replier] = [await member(), await member()];
     const postId = await livePost(author.uid);
@@ -135,12 +152,14 @@ describe('city feed replies and answers', () => {
     let post = await read(`cityPosts/${postId}`);
     assert.equal(post.replyCount, 1);
     assert.equal(post.lastReply.id, older);
+    assert.equal(post.activityAtMs, post.lastReply.createdAtMs);
     await author.remove({ postId, replyId: newer }); // already gone: no second decrement
     assert.equal((await read(`cityPosts/${postId}`)).replyCount, 1);
     await author.remove({ postId, replyId: older });
     post = await read(`cityPosts/${postId}`);
     assert.equal(post.replyCount, 0);
     assert.equal('lastReply' in post, false);
+    assert.equal(post.activityAtMs, post.createdAtMs);
     assert.deepEqual(await list(`cityPosts/${postId}/cityReplies`), []);
   });
 

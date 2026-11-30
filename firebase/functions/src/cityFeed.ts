@@ -75,8 +75,8 @@ function assertCleanText(value: string): void {
 /** True when the post's last push of this sort is old enough to send another. */
 const pushDue = (lastMs: unknown, nowMs: number) => nowMs - Number(lastMs ?? 0) >= CITY_FEED_LIMITS.postPushGapMs;
 
-/** Removes one reply and falls the post's count and preview back to what's
- *  left. False when the reply was already gone. */
+/** Removes one reply and falls the post's count, preview and activity time back
+ *  to what's left. False when the reply was already gone. */
 export async function deleteCityReply(db: FirebaseFirestore.Firestore, postId: string, replyId: string): Promise<boolean> {
   const postRef = db.doc(`cityPosts/${postId}`);
   const replies = postRef.collection('cityReplies');
@@ -87,9 +87,13 @@ export async function deleteCityReply(db: FirebaseFirestore.Firestore, postId: s
     tx.delete(reply.ref);
     if (post.exists) {
       const left = newest.docs.find((d) => d.id !== replyId);
+      const wasLatest = Number(reply.get('createdAtMs')) >= Number(post.get('activityAtMs') ?? 0);
       tx.update(postRef, {
         replyCount: Math.max(0, Number(post.get('replyCount') ?? 0) - 1),
         lastReply: left ? toCityReply(left.id, left.data()) : FieldValue.delete(),
+        ...(wasLatest ? {
+          activityAtMs: Math.max(Number(left?.get('createdAtMs') ?? 0), Number(post.get('closedAtMs') ?? 0), Number(post.get('createdAtMs') ?? 0)),
+        } : {}),
       });
     }
     return true;
@@ -294,6 +298,9 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     const replyRef = postRef.collection('cityReplies').doc();
     const now = Date.now();
     const quota = quotaFor(uid, now);
+    // Known before the transaction, so an empty audience doesn't use up the hour's follower push.
+    const followers = await followersOf(postRef, uid, blocked)
+      .catch((error) => { console.warn('cityFeed: follower lookup failed', { postId, error }); return [] as string[]; });
     const claimed = await db.runTransaction(async (tx) => {
       const [postSnap, quotaSnap] = await tx.getAll(postRef, quota.ref);
       const post = postSnap.data();
@@ -313,7 +320,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       }
       const pushPoster = uid !== post.authorUid && pushDue(post.pushedAtMs, now);
       // The poster's own replies reach followers too ("running late").
-      const pushFollowers = pushDue(post.followersPushedAtMs, now);
+      const pushFollowers = followers.length > 0 && pushDue(post.followersPushedAtMs, now);
       const reply = { uid, dogName: name, text, createdAtMs: now };
       tx.set(replyRef, { ...reply, postId });
       tx.set(quota.ref, { uid, day: quota.day, replies: used + 1 }, { merge: true });
@@ -328,22 +335,12 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     });
 
     const body = `${name}: ${shorten(text, 100)}`;
-    try {
-      if (claimed.pushPoster) await pushPost(claimed.authorUid, postId, 'New reply on your post', body, 'direct');
-      if (claimed.pushFollowers) {
-        // shortcut: reads the first 50 answers and newest 200 replies; page them if a post ever gets that busy.
-        const [answers, replies] = await Promise.all([
-          postRef.collection('cityResponses').limit(MAX_FOLLOWERS_PUSHED).get(),
-          postRef.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(200).get(),
-        ]);
-        const followers = [...new Set([...replies.docs, ...answers.docs].map((d) => d.get('uid') as string))]
-          .filter((f) => f !== uid && f !== claimed.authorUid && !blocked.has(f))
-          .slice(0, MAX_FOLLOWERS_PUSHED);
-        await Promise.all(followers.map((f) => pushPost(f, postId, 'New reply on a post you follow', body, 'social')
-          .catch((error) => console.warn('cityFeed: follower push failed', { postId, uid: f, error }))));
-      }
-    } catch (error) {
-      console.warn('cityFeed: reply push failed', { postId, error }); // the reply stands
+    const failed = (to: string) => (error: unknown) => console.warn('cityFeed: reply push failed', { postId, uid: to, error }); // the reply stands
+    if (claimed.pushPoster) {
+      await pushPost(claimed.authorUid, postId, 'New reply on your post', body, 'direct').catch(failed(claimed.authorUid));
+    }
+    if (claimed.pushFollowers) {
+      await Promise.all(followers.map((f) => pushPost(f, postId, 'New reply on a post you follow', body, 'social').catch(failed(f))));
     }
     return { replyId: replyRef.id };
   });
@@ -437,6 +434,20 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
         }
       }
     });
+
+  /** Who else answered or replied to a post: not the replier, the author or
+   *  anyone blocked either way with the replier. */
+  async function followersOf(postRef: FirebaseFirestore.DocumentReference, uid: string, blocked: ReadonlySet<string>) {
+    // shortcut: reads the first 50 answers and newest 200 replies; page them if a post ever gets that busy.
+    const [post, answers, replies] = await Promise.all([
+      postRef.get(),
+      postRef.collection('cityResponses').limit(MAX_FOLLOWERS_PUSHED).get(),
+      postRef.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(200).get(),
+    ]);
+    return [...new Set([...replies.docs, ...answers.docs].map((d) => d.get('uid') as string))]
+      .filter((f) => f !== uid && f !== post.get('authorUid') && !blocked.has(f))
+      .slice(0, MAX_FOLLOWERS_PUSHED);
+  }
 
   function quotaFor(uid: string, nowMs: number) {
     const day = pushDayKey(nowMs);
