@@ -1,7 +1,7 @@
 // web/lib/discover.ts
 // Feed helpers for real-user discovery with demo-profile fallback.
 
-import { collection, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
 import { SEED_DOGS, SEED_DISTANCES } from '../../shared/data/seedDogs';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
@@ -300,12 +300,7 @@ function placeFromLocation(location: string | undefined): { city?: string; state
 function toCandidate(id: string, data: SavedDogProfile): Candidate | null {
   if (id.startsWith('UID_')) return null;
   if (isSeedUserId(id)) return null;
-  const normalized: SavedDogProfile = {
-    ...data,
-    playStyles: Array.isArray(data.playStyles) ? data.playStyles : [],
-    photos: Array.isArray(data.photos) ? data.photos : [],
-    temperament: Array.isArray(data.temperament) ? data.temperament : [],
-  };
+  const normalized = withArrays(data);
   // Strict completeness only. The previous looser fallback
   // (name + size + energyLevel) admitted photoless profiles, which
   // looked broken in the deck. Mobile already required strict
@@ -313,10 +308,39 @@ function toCandidate(id: string, data: SavedDogProfile): Candidate | null {
   // Note: isProfileComplete now treats lat/lng as a valid location,
   // so ZIP-only profiles that have granted geolocation still pass.
   if (!isProfileComplete(normalized)) return null;
+  return asCandidate(id, normalized);
+}
+
+function withArrays(data: SavedDogProfile): SavedDogProfile {
   return {
-    ...toFullProfile(normalized, id),
-    city: normalized.city?.trim() || undefined,
-    state: normalized.state?.trim().toUpperCase() || undefined,
+    ...data,
+    playStyles: Array.isArray(data.playStyles) ? data.playStyles : [],
+    photos: Array.isArray(data.photos) ? data.photos : [],
+    temperament: Array.isArray(data.temperament) ? data.temperament : [],
+  };
+}
+
+function asCandidate(id: string, saved: SavedDogProfile): Candidate {
+  return {
+    ...toFullProfile(saved, id),
+    city: saved.city?.trim() || undefined,
+    state: saved.state?.trim().toUpperCase() || undefined,
+  };
+}
+
+/** One dog by id, scored against the viewer's; null when there is no profile.
+ *  Unmeasured distance reads as "same city": it was opened from the city's feed. */
+export async function loadFeedDog(
+  baseDog: DogProfile,
+  dogId: string,
+): Promise<{ dog: DiscoverFeedDog; complete: boolean; memorial: boolean } | null> {
+  const snap = await getDoc(doc(getFirebase().db, 'dogs', dogId));
+  if (!snap.exists()) return null;
+  const saved = withArrays(snap.data() as SavedDogProfile);
+  return {
+    dog: toFeedDog(baseDog, asCandidate(dogId, saved), false, 'city'),
+    complete: toCandidate(dogId, saved) !== null,
+    memorial: !!saved.memorialSince,
   };
 }
 

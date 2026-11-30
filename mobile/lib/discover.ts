@@ -202,6 +202,19 @@ function normalizeSavedProfile(value: SavedDogProfile): SavedDogProfile {
   };
 }
 
+/** One dog by id, scored against the viewer's; null when there is no profile. */
+export async function loadDiscoverDog(
+  viewerId: string,
+  viewer: SavedDogProfile,
+  dogId: string,
+): Promise<{ dog: DiscoverDog; complete: boolean; memorial: boolean } | null> {
+  const snap = await getDoc(doc(getFirebase().db, 'dogs', dogId));
+  if (!snap.exists()) return null;
+  const saved = normalizeSavedProfile(snap.data() as SavedDogProfile);
+  const baseDog = toFullProfile(normalizeSavedProfile(viewer), viewerId);
+  return { dog: toDiscoverDog(baseDog, dogId, saved), complete: isProfileComplete(saved), memorial: !!saved.memorialSince };
+}
+
 export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
