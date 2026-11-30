@@ -70,7 +70,7 @@ export async function createCityPost(input: { template: PostTemplate; text: stri
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */
-// shortcut: 'claim' is accepted until PostCard drops "Mark claimed".
+// shortcut: 'claim' is accepted until the web PostCard drops "Mark claimed".
 export async function updateCityPost(postId: string, action: EndingAction | 'claim'): Promise<void> {
   await callable<{ postId: string; action: string }, { ok: boolean }>('updateCityPost')({ postId, action });
 }
@@ -124,7 +124,7 @@ export async function loadCategoryCounts(
       const showsNewest = liveCount > 0 && (template === 'heads_up' || template === 'found_dog');
       // A page also holds recently closed posts; a tile only quotes a live one.
       const newest = showsNewest
-        ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()))
+        ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()) && !p.closedAtMs)
         : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
       return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
@@ -191,6 +191,7 @@ export async function loadMine(
   const [own, answers] = await Promise.all([
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
     // Must match the collection-group rule in firestore.rules exactly.
+    // shortcut: reads 50 answers, unordered, ended posts included; page them once a member can pass 50.
     getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
   ]);
   const joined = await Promise.all(answers.docs.map(async (d) => {
@@ -203,7 +204,7 @@ export async function loadMine(
   }));
   return {
     posts: own.docs.map((d) => toCityPost(d.id, d.data()))
-      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()))
+      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
       .sort((a, b) => b.activityAtMs - a.activityAtMs),
     joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
   };
