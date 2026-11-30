@@ -96,6 +96,17 @@ test('an unchanged date keeps the stored month anchor', () => {
   assert.equal(form.editPatch(r, from, { ...from, time: '15:00' }, 'Asia/Kolkata').anchorDay, 28);
 });
 
+test('a stale form does not undo Done through an untouched date or time', () => {
+  const done = { ...legacy, dueDate: t(2027, 12, 10, 12) };
+  const repeated = form.editPatch(done, was, { ...was, repeat: { every: 1, unit: 'month' } }, NY);
+  assert.deepEqual([repeated.dueDate, repeated.time, repeated.anchorDay], [t(2027, 12, 10, 9), '09:00', 10]);
+  const timed = form.editPatch(done, was, { ...was, time: '15:00' }, NY);
+  assert.deepEqual([timed.dueDate, timed.time], [t(2027, 12, 10, 15), '15:00']);
+  // A changed date keeps the time stored now.
+  const dated = form.editPatch({ ...done, time: '11:00' }, was, { ...was, date: '2027-12-20' }, NY);
+  assert.deepEqual([dated.dueDate, dated.time], [t(2027, 12, 20, 11), '11:00']);
+});
+
 test('repeat changes', () => {
   // Without a stored zone, the schedule is written too.
   assert.deepEqual(form.editPatch(legacy, was, { ...was, repeat: { every: 1, unit: 'month' } }, NY), {
@@ -179,8 +190,27 @@ test('summary of a new medicine whose time has gone reads as tomorrow', () => {
   const now = t(2026, 11, 30, 10);
   const med: ReminderDraft = { ...base, type: 'medication', date: '2026-11-30', time: '08:00' };
   assert.equal(form.summarySentence(med, NY, now), 'Tue, Dec 1 at 8:00 AM. Repeats daily. Then Dec 2, Dec 3.');
-  // An edit describes the draft as it is.
-  assert.equal(form.summarySentence(med, NY, now, false), 'Mon, Nov 30 at 8:00 AM. Repeats daily. Then Dec 1, Dec 2.');
+  // An existing medicine is not moved, even one saved without a repeat.
+  const r: Reminder = { id: 'm', label: 'Walk', type: 'medication', dueDate: t(2026, 11, 30, 8), createdAt: 0 };
+  assert.equal(
+    form.summarySentence(med, NY, now, { r, initial: form.draftFromReminder(r) }),
+    'Mon, Nov 30 at 8:00 AM. Repeats daily. Then Dec 1, Dec 2.',
+  );
+});
+
+test('an edit summary shows what the save will do', () => {
+  const now = t(2026, 11, 30);
+  const read = (r: Reminder, change: Partial<ReminderDraft>) => {
+    const initial = form.draftFromReminder(r);
+    return form.summarySentence({ ...initial, ...change }, NY, now, { r, initial });
+  };
+  const monthly: Reminder = { ...india, timeZone: NY, dueDate: t(2027, 2, 28), repeat: { every: 1, unit: 'month' }, anchorDay: 31 };
+  assert.equal(read(monthly, {}), 'Sun, Feb 28, 2027 at 9:00 AM. Repeats monthly. Then Mar 31, 2027, Apr 30, 2027.');
+  assert.equal(read(monthly, { time: '15:00' }), 'Sun, Feb 28, 2027 at 3:00 PM. Repeats monthly. Then Mar 31, 2027, Apr 30, 2027.');
+  const leap: Reminder = { ...monthly, dueDate: t(2031, 2, 28), repeat: { every: 1, unit: 'year' }, anchorDay: 29 };
+  assert.equal(read(leap, { time: '15:00' }), 'Fri, Feb 28, 2031 at 3:00 PM. Repeats yearly. Then Feb 29, 2032, Feb 28, 2033.');
+  // An older reminder shows its typed time, not the clock inside dueDate.
+  assert.equal(read(legacy, {}), 'Thu, Dec 10 at 9:00 AM. Repeats every 365 days. Then Dec 10, 2027, Dec 9, 2028.');
 });
 
 test('summary sentence', () => {

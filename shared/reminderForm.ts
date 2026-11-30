@@ -157,9 +157,16 @@ export function editPatch(r: Reminder, initial: ReminderDraft, d: ReminderDraft,
   // A repeat set on a reminder without a zone needs one to follow the calendar.
   const reschedule =
     d.date !== initial.date || d.time !== initial.time || (repeatChanged && !isTimeZone(r.timeZone));
-  if (reschedule) {
-    patch.dueDate = instantOf(draftWall(d)!, zone);
-    patch.time = d.time;
+  // An untouched date or time comes from the reminder as it is now: the form may
+  // have been opened before a Done elsewhere moved it.
+  const cur = draftFromReminder(r);
+  const time = d.time !== initial.time ? d.time : cur.time;
+  const wall = reschedule
+    ? draftWall({ ...d, date: d.date !== initial.date ? d.date : cur.date, time })!
+    : undefined;
+  if (wall) {
+    patch.dueDate = instantOf(wall, zone);
+    patch.time = time;
     patch.timeZone = zone;
     patch.notifiedAt = null;
   }
@@ -170,11 +177,11 @@ export function editPatch(r: Reminder, initial: ReminderDraft, d: ReminderDraft,
     patch.anchorDay = null;
     if (!repeat) patch.currentStreak = null;
   }
-  if (repeat && byMonth(repeat) && (reschedule || repeatChanged)) {
+  if (repeat && byMonth(repeat) && (wall || repeatChanged)) {
     // On an unchanged date the shown day can be a short month's clamp (Feb 28 for 31).
     const keep = d.date === initial.date && zone === r.timeZone ? r.anchorDay : undefined;
-    patch.anchorDay = reschedule
-      ? keep ?? draftWall(d)!.day
+    patch.anchorDay = wall
+      ? keep ?? wall.day
       : r.anchorDay ?? wallTimeIn(r.dueDate, r.timeZone!).day;
   }
   return patch;
@@ -197,13 +204,22 @@ export function groupReminders(rs: Reminder[], now: number = Date.now()): { titl
   return groups.filter((g) => g.items.length);
 }
 
-/** One plain sentence about the draft, or '' while it is incomplete.
- *  `isNew` false (an edit) describes the date as typed. */
-export function summarySentence(d: ReminderDraft, zone: string, now: number = Date.now(), isNew = true): string {
+/** One plain sentence about the draft, or '' while it is incomplete. Pass
+ *  `edit` for an existing reminder, to describe what saving it will leave. */
+export function summarySentence(
+  d: ReminderDraft,
+  zone: string,
+  now: number = Date.now(),
+  edit?: { r: Reminder; initial: ReminderDraft },
+): string {
   const wall = draftWall(d);
   const repeat = repeatOf(d);
   if (!wall || (repeat && !isRepeat(repeat))) return '';
-  const due = isNew ? newDueDate(d.type, wall, zone, now) : instantOf(wall, zone);
+  // nextDueAfter reads the nulls an edit patch removes fields with as absent.
+  const saved = edit ? ({ ...edit.r, ...editPatch(edit.r, edit.initial, d, zone) } as Reminder) : undefined;
+  const due = saved
+    ? instantOf(draftWall(draftFromReminder(saved))!, zone)
+    : newDueDate(d.type, wall, zone, now);
   const shortDate = (ms: number) => {
     const x = new Date(ms);
     const year = x.getFullYear() === new Date(now).getFullYear() ? '' : `, ${x.getFullYear()}`;
@@ -212,7 +228,10 @@ export function summarySentence(d: ReminderDraft, zone: string, now: number = Da
   const first = `${WEEKDAYS[new Date(due).getDay()]}, ${shortDate(due)} at ${formatDoseTime(due)}.`;
   if (!repeat) return `${first} Happens once.`;
   const how = repeat.every === 1 ? UNIT_ADVERB[repeat.unit].toLowerCase() : `every ${repeat.every} ${repeat.unit}s`;
-  const schedule = { dueDate: due, time: d.time, repeat, anchorDay: wall.day, timeZone: zone };
+  // An old medicine can be stored with no repeat of its own; it is still daily.
+  const schedule = saved
+    ? { ...saved, recurrenceDays: saved.recurrenceDays ?? repeatDays(repeat) }
+    : { dueDate: due, time: d.time, repeat, anchorDay: wall.day, timeZone: zone };
   const second = nextDueAfter(schedule, due)!;
   const third = nextDueAfter(schedule, second)!;
   return `${first} Repeats ${how}. Then ${shortDate(second)}, ${shortDate(third)}.`;
