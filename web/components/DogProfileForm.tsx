@@ -894,14 +894,12 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
         // a date the owner just deleted sitting in Firestore.
         //
         // TODO(reminders): once a rabies expiry is saved here, seed a Cadence
-        // reminder from it — call createReminder(uid, { type: 'rabies', label:
-        // 'Rabies booster', dueDate: <local-midnight ms of rabiesExpiry>,
-        // recurrenceDays: 365 }) from web/lib/reminders.ts. Deliberately not
+        // reminder from it — call createReminder(uid, createFields(draft, zone))
+        // (web/lib/reminders.ts, shared/reminderForm.ts) with a newDraft of the
+        // rabies preset dated rabiesExpiry. Deliberately not
         // wired up in this change (reminders.ts is owned elsewhere), and it
         // needs two decisions first: don't create a duplicate when the owner
-        // re-saves an unchanged date, and derive dueDate with
-        // parseLocalIsoDate(...).getTime() so the reminder doesn't fire a day
-        // early west of Greenwich.
+        // re-saves an unchanged date, and which time of day it is due.
         // Typed as US MM/DD/YYYY, stored as 'YYYY-MM-DD' — stored shape
         // unchanged. getValidationErrors() has already blocked a non-empty
         // unparseable value, so null here means the owner really did clear it.
