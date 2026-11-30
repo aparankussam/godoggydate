@@ -6,7 +6,7 @@
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
 
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 import { collection, collectionGroup, doc, getCountFromServer, getDoc, getDocs, limit, onSnapshot, orderBy, query, startAfter, where } from 'firebase/firestore';
 import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
@@ -25,7 +25,7 @@ import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
 import { milesBetween } from './discover';
 import { countCityPlaces } from './places';
-import { uploadDataAt } from './storage';
+import { uploadPhotoAt } from './storage';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -94,7 +94,14 @@ export async function createCityPost(input: {
 export async function uploadPostPhoto(uid: string, uri: string): Promise<string> {
   const clean = stripJpegMetadata(await new File(uri).bytes());
   if (!clean) throw new Error('This photo format isn’t supported here. Please pick another photo.');
-  return uploadDataAt(`cityPosts/${uid}/${Date.now()}.jpg`, clean, 'image/jpeg');
+  // React Native can't make a Blob from bytes, so the clean copy goes up from a temp file.
+  const tmp = new File(Paths.cache, `post-photo-${Date.now()}.jpg`);
+  tmp.write(clean);
+  try {
+    return await uploadPhotoAt(`cityPosts/${uid}/${Date.now()}.jpg`, tmp.uri, 'image/jpeg');
+  } finally {
+    try { tmp.delete(); } catch { /* cache is cleared by the system anyway */ }
+  }
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */

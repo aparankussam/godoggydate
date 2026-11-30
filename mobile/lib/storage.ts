@@ -41,8 +41,8 @@ export async function uploadPhotoAt(path: string, uri: string, mimeType = 'image
   return uploadDataAt(path, await uriToBlob(uri), mimeType);
 }
 
-/** Uploads photo bytes to a Storage path and returns its download URL. */
-export function uploadDataAt(path: string, data: Blob | Uint8Array, mimeType: string): Promise<string> {
+/** Uploads a photo Blob to a Storage path (React Native can't upload raw bytes: its Blob can't be made from them) and returns its download URL. */
+export function uploadDataAt(path: string, data: Blob, mimeType: string): Promise<string> {
   const { storage } = getFirebase();
   const fileRef = ref(storage, path);
 
