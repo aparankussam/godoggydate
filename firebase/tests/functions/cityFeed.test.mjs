@@ -502,3 +502,101 @@ describe('picks and private chats', () => {
     assert.deepEqual(await list(`cityChats/${chatId}/messages`), []);
   });
 });
+
+describe('pick endings, chat cleanup and chat evidence', () => {
+  const update = (uid, data) => server.updateCityPost.run(data, as(uid));
+
+  test('pick endings need a live pick', async () => {
+    const author = await member();
+    const postId = await livePost(author.uid, { template: 'free_lend' });
+    await fails(author.update({ postId, action: 'gifted' }), 'failed-precondition', 'Pick someone first.');
+    await fails(author.update({ postId, action: 'sorted' }), 'invalid-argument', 'That doesn’t fit this post.');
+    const { author: poster, postId: repicked, chatId } = await pickedPost();
+    await seed(`cityChats/${chatId}`, { ...(await read(`cityChats/${chatId}`)), endedAtMs: Date.now(), endedReason: 'repicked' });
+    await refuses(update(poster, { postId: repicked, action: 'gifted' }), 'failed-precondition', 'Pick someone first.');
+    assert.equal((await read(`cityPosts/${postId}`)).closedAtMs, undefined);
+  });
+
+  test('gifted names the dog, sorted and reunited don’t, and the chat turns read-only', async () => {
+    const gift = await pickedPost();
+    await update(gift.author, { postId: gift.postId, action: 'gifted' });
+    const post = await read(`cityPosts/${gift.postId}`);
+    assert.equal(post.outcome, 'gifted');
+    assert.deepEqual(post.giftedTo, { uid: gift.asker, dogName: 'Mochi' });
+    const chat = await read(`cityChats/${gift.chatId}`);
+    assert.ok(chat.endedAtMs > 0);
+    assert.equal(chat.endedReason, 'closed');
+    await refuses(server.sendCityChat.run({ chatId: gift.chatId, text: 'Thanks!' }, as(gift.asker)), 'failed-precondition', 'This chat is closed.');
+    for (const [template, kind, action] of [['sitter_swap', 'help', 'sorted'], ['found_dog', 'mine', 'reunited']]) {
+      const p = await pickedPost(template, kind);
+      await update(p.author, { postId: p.postId, action });
+      const closed = await read(`cityPosts/${p.postId}`);
+      assert.equal(closed.outcome, action);
+      assert.equal(closed.giftedTo, undefined);
+      assert.equal((await read(`cityChats/${p.chatId}`)).endedReason, 'closed');
+    }
+  });
+
+  test('any ending closes the chat, including claim from older builds', async () => {
+    const p = await pickedPost();
+    await update(p.author, { postId: p.postId, action: 'claim' });
+    assert.equal((await read(`cityPosts/${p.postId}`)).outcome, 'closed');
+    assert.ok((await read(`cityChats/${p.chatId}`)).endedAtMs > 0);
+  });
+
+  test('delete removes the post’s chats', async () => {
+    const p = await pickedPost();
+    const other = (await member()).uid;
+    await server.respondCityPost.run({ postId: p.postId, kind: null }, as(p.asker)); // still allowed
+    await seed(`cityPosts/${p.postId}/cityResponses/${other}`, { uid: other, kind: 'want' });
+    await server.sendCityChat.run({ chatId: p.chatId, text: 'Hi' }, as(p.author));
+    const second = (await server.pickCityPost.run({ postId: p.postId, uid: other }, as(p.author))).chatId;
+    assert.equal((await chatsOf(p.postId)).length, 2);
+    await update(p.author, { postId: p.postId, action: 'delete' });
+    assert.deepEqual(await chatsOf(p.postId), []);
+    for (const id of [p.chatId, second]) assert.deepEqual(await list(`cityChats/${id}/messages`), []);
+  });
+
+  test('hourly cleanup removes chats 7 days after the pick', async () => {
+    const [old, fresh] = [randomUUID(), randomUUID()];
+    const base = { postId: randomUUID(), memberUids: ['a', 'm'], endedAtMs: 0 };
+    await seed(`cityChats/${old}`, { ...base, expiresAtMs: Date.now() - 1 });
+    await seed(`cityChats/${old}/messages/m1`, { uid: 'a', text: 'Hi', createdAtMs: 1 });
+    await seed(`cityChats/${fresh}`, { ...base, expiresAtMs: Date.now() + HOUR });
+    await server.cleanupCityFeed.run({}, {});
+    assert.equal(await read(`cityChats/${old}`), undefined);
+    assert.deepEqual(await list(`cityChats/${old}/messages`), []);
+    assert.ok(await read(`cityChats/${fresh}`));
+  });
+
+  test('account deletion removes chats and frees the pick', async () => {
+    const p = await pickedPost();
+    await server.sendCityChat.run({ chatId: p.chatId, text: 'Hi' }, as(p.author));
+    const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, p.asker, { dryRun: true });
+    assert.ok(await read(`cityChats/${p.chatId}`));
+    assert.equal((await read(`cityPosts/${p.postId}`)).chatId, p.chatId);
+    await deleteUserData(deps, p.asker);
+    assert.equal(await read(`cityChats/${p.chatId}`), undefined);
+    assert.deepEqual(await list(`cityChats/${p.chatId}/messages`), []);
+    const post = await read(`cityPosts/${p.postId}`);
+    assert.equal(post.pickedAtMs, 0);
+    assert.equal(post.chatId, null);
+  });
+
+  test('a report on a private chat keeps the chat as evidence', async () => {
+    const p = await pickedPost();
+    await server.sendCityChat.run({ chatId: p.chatId, text: 'Rude words' }, as(p.asker));
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, {
+      reporterId: p.author, targetUserId: p.asker, reason: 'spam', source: 'cityChat', chatId: p.chatId,
+    });
+    let evidence;
+    for (let i = 0; i < 100 && !evidence; i += 1) {
+      await new Promise((r) => setTimeout(r, 200));
+      evidence = await read(`safetyEvidence/${reportId}`);
+    }
+    assert.equal(evidence?.cityChat?.chat?.postId, p.postId);
+    assert.equal(evidence.cityChat.messages[0].text, 'Rude words');
+  });
+});

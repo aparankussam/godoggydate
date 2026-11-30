@@ -17,6 +17,7 @@
 // and moderationLog.
 
 import { applyResponse } from './cityFeedRules';
+import { deleteCityChat } from './cityChats';
 import { deleteCityReply } from './cityReplies';
 
 /** The slice of a Storage bucket this needs. */
@@ -209,6 +210,16 @@ export async function deleteUserData(
     }
   } catch (error) {
     warn('could not delete city post replies', error);
+  }
+
+  // Their private chats from picks, either side; a pick on someone else's post is freed.
+  try {
+    const chats = await db.collection('cityChats').where('memberUids', 'array-contains', uid).get();
+    if (!dryRun) {
+      for (const d of chats.docs) await deleteCityChat(db, d.id);
+    }
+  } catch (error) {
+    warn('could not delete private chats', error);
   }
 
   if (!dryRun) {

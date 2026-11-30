@@ -21,6 +21,7 @@ import {
   chatOther,
   CITY_FEED_LIMITS,
   closeOutcome,
+  pickEnding,
   PICK_KINDS,
   POST_RESPONSES,
   POST_TEMPLATES,
@@ -39,6 +40,7 @@ import {
   type ResponseCounts,
   type ResponseKind,
 } from './cityFeedRules';
+import { deleteCityChat } from './cityChats';
 import { deleteCityReply } from './cityReplies';
 import type { PushKind } from './notifyLimit';
 import { claimPushSlot, pushDayKey } from './notifyLimit';
@@ -49,7 +51,7 @@ const DAY_MS = 24 * HOUR_MS;
 // 'cheer' is for closed posts, so POST_RESPONSES doesn't list it.
 const RESPONSE_KINDS: ReadonlySet<unknown> = new Set(['cheer', ...Object.values(POST_RESPONSES).flat().map((r) => r.kind)]);
 const MAX_FOLLOWERS_PUSHED = 50;
-const UPDATE_ACTIONS: ReadonlySet<unknown> = new Set(['close', 'answered', 'all_clear', 'cancel', 'claim', 'delete']);
+const UPDATE_ACTIONS: ReadonlySet<unknown> = new Set(['close', 'answered', 'all_clear', 'cancel', 'claim', 'gifted', 'sorted', 'reunited', 'delete']);
 const isPostId = (id: string) => !!id && id.length <= 64 && !id.includes('/');
 const CONTACT_PATTERN = /https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|me|app)\b|@|\b\d{3}[\s.-]?\d{3}[\s.-]?\d{4}\b/i;
 const CONTACT_MESSAGE = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
@@ -192,16 +194,27 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       await ref.update({ claimed: true, expiresAtMs: Date.now() })
         .catch(() => undefined); // already deleted: carry on
       await db.recursiveDelete(ref);
+      const chats = await db.collection('cityChats').where('postId', '==', postId).get();
+      await Promise.all(chats.docs.map((d) => deleteCityChat(db, d.id)));
       return { ok: true };
     }
     const outcome = closeOutcome(snap.data()?.template, action);
     if (!outcome) throw new HttpsError('invalid-argument', 'That doesn’t fit this post.');
     const closed = await db.runTransaction(async (tx) => {
       const post = (await tx.get(ref)).data();
+      const chat = typeof post?.chatId === 'string' && post.chatId ? await tx.get(db.doc(`cityChats/${post.chatId}`)) : null;
       if (!post || post.closedAtMs) return null; // the first ending stands
       const now = Date.now();
       if (post.expiresAtMs <= now) throw new HttpsError('failed-precondition', 'This post has already ended.');
-      tx.update(ref, { claimed: true, closedAtMs: now, outcome, expiresAtMs: now, activityAtMs: now });
+      const liveChat = chat?.exists && !chat.get('endedAtMs') ? chat : null;
+      if (outcome === pickEnding(post.template) && !liveChat) throw new HttpsError('failed-precondition', 'Pick someone first.');
+      // Every ending turns the chat read-only, 'claim' from older builds too.
+      if (liveChat) tx.update(liveChat.ref, { endedAtMs: now, endedReason: 'closed' });
+      tx.update(ref, {
+        claimed: true, closedAtMs: now, outcome, expiresAtMs: now, activityAtMs: now,
+        ...(outcome === 'gifted' && liveChat
+          ? { giftedTo: { uid: liveChat.get('pickedUid'), dogName: liveChat.get('pickedDogName') } } : {}),
+      });
       return post;
     });
     if (closed && outcome === 'cancelled') {
@@ -491,6 +504,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       if (stale.size > 0) await batch.commit();
     }
     await Promise.all(old.docs.map((d) => db.recursiveDelete(d.ref))); // takes the answers and replies too
+    // Private chats go 7 days after the pick, read-only or not.
+    const oldChats = await db.collection('cityChats').where('expiresAtMs', '<', now).limit(400).get();
+    await Promise.all(oldChats.docs.map((d) => deleteCityChat(db, d.id)
+      .catch((error) => console.warn('cityFeed: chat cleanup failed', { chatId: d.id, error }))));
 
     const ending = await db.collection('cityPosts')
       .where('expiresAtMs', '>', now + 22 * HOUR_MS).where('expiresAtMs', '<=', now + 24 * HOUR_MS).get();
