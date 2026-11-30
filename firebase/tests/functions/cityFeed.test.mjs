@@ -9,7 +9,7 @@ import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 
 const projectId = 'demo-godoggydate';
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
@@ -52,7 +52,8 @@ const list = (path) => admin(async (db) => (await getDocs(collection(db, path)))
 
 function completeDog(city) {
   return {
-    photos: ['a.jpg', 'b.jpg', 'c.jpg'], name: 'Mochi', breed: 'Corgi', age: '3', sex: 'female',
+    // Placeholders, not URLs: onDogProfileWriteModerate strips foreign photo URLs, which raced the tests.
+    photos: ['_placeholder_', '_placeholder_', '_placeholder_'], name: 'Mochi', breed: 'Corgi', age: '3', sex: 'female',
     size: 'small', energyLevel: 3, temperament: ['friendly'], city, state: 'TX',
   };
 }
@@ -73,6 +74,8 @@ async function member() {
     remove: call('removeCityReply'),
     respond: call('respondCityPost'),
     update: call('updateCityPost'),
+    pick: call('pickCityPost'),
+    chat: call('sendCityChat'),
   };
 }
 
@@ -87,7 +90,26 @@ async function livePost(authorUid, over = {}) {
   return id;
 }
 
+const chatsOf = (postId) => admin(async (db) =>
+  (await getDocs(query(collection(db, 'cityChats'), where('postId', '==', postId)))).docs.map((d) => ({ id: d.id, ...d.data() })));
+const as = (uid) => ({ auth: { uid } });
+
+/** A post by "Otis" with one asker ("Mochi") the poster has picked, all run in-process so pushes are captured. */
+async function pickedPost(template = 'free_lend', kind = 'want') {
+  // Real accounts: onDogProfileFounding deletes dogs whose uid has none.
+  const [author, asker] = [(await member()).uid, (await member()).uid];
+  await seed(`dogs/${author}`, { ...completeDog('Testville'), name: 'Otis' });
+  const postId = await livePost(author, { template, text: 'Dog crate' });
+  await server.respondCityPost.run({ postId, kind }, as(asker));
+  pushes.length = 0;
+  const { chatId } = await server.pickCityPost.run({ postId, uid: asker }, as(author));
+  return { author, asker, postId, chatId };
+}
+
 const day = () => new Date().toISOString().slice(0, 10);
+/** Like fails, for a callable run in-process. */
+const refuses = (promise, code, message) =>
+  assert.rejects(promise, (e) => { assert.deepEqual([e.code, e.message], [code, message]); return true; });
 const fails = (promise, code, message) =>
   assert.rejects(promise, (e) => {
     // The SDK appends the HTTP status, e.g. " [400]".
@@ -206,8 +228,8 @@ describe('city feed replies and answers', () => {
   });
 
   test('the push for an answer nobody may see names no one', async () => {
-    const [author, answerer] = [randomUUID(), randomUUID()];
-    await seed(`dogs/${answerer}`, completeDog('Testville'));
+    // A real account: onDogProfileFounding deletes dogs whose uid has none.
+    const [author, answerer] = [randomUUID(), (await member()).uid];
     const postId = await livePost(author, { template: 'ask' });
     pushes.length = 0;
     await server.respondCityPost.run({ postId, kind: 'same' }, { auth: { uid: answerer } });
@@ -360,5 +382,123 @@ describe('city feed endings and cleanup', () => {
     assert.equal(evidence?.cityPost?.text, 'Walk at 6?');
     assert.equal(evidence.cityReply.text, 'Rude words');
     assert.equal(evidence.cityReply.id, replyId);
+  });
+});
+
+describe('picks and private chats', () => {
+  const chatData = (chatId) => ({ type: 'cityChat', chatId, link: `https://godoggydate.com/app/pack/chats/${chatId}` });
+
+  test('picking opens a chat and marks the post claimed without a name', async () => {
+    const { author, asker, postId, chatId } = await pickedPost();
+    const chat = await read(`cityChats/${chatId}`);
+    const post = await read(`cityPosts/${postId}`);
+    assert.deepEqual(chat.memberUids, [author, asker]);
+    assert.deepEqual([chat.postId, chat.template, chat.postText, chat.posterUid, chat.posterDogName, chat.pickedUid, chat.pickedDogName],
+      [postId, 'free_lend', 'Dog crate', author, 'Otis', asker, 'Mochi']);
+    assert.equal(chat.endedAtMs, 0);
+    assert.equal(chat.expiresAtMs - chat.pickedAtMs, 7 * 24 * HOUR);
+    assert.equal(chat.postExpiresAtMs, post.expiresAtMs);
+    assert.ok(post.pickedAtMs > 0);
+    assert.equal(post.chatId, chatId);
+    assert.equal(JSON.stringify(post).includes(asker), false);
+    assert.deepEqual(pushes, [{
+      uid: asker, kind: 'direct', title: 'You’ve been picked',
+      body: 'Otis’s human picked you for their Up for Grabs post. Say hi in your private chat.', data: chatData(chatId),
+    }]);
+  });
+
+  test('pick refusals', async () => {
+    const members = [];
+    for (let i = 0; i < 6; i += 1) members.push(await member());
+    const [author, asker, other, seen, blocker, blockee] = members;
+    const postId = await livePost(author.uid, { template: 'free_lend' });
+    await asker.respond({ postId, kind: 'want' });
+    await fails(other.pick({ postId, uid: asker.uid }), 'permission-denied', 'Only the poster can pick.');
+    await fails(author.pick({ postId, uid: author.uid }), 'invalid-argument', 'Pick someone else.');
+    const ask = await livePost(author.uid, { template: 'ask' });
+    await fails(author.pick({ postId: ask, uid: asker.uid }), 'invalid-argument', 'This post doesn’t take a pick.');
+    await fails(author.pick({ postId, uid: other.uid }), 'failed-precondition', 'That neighbor isn’t asking anymore.');
+    const found = await livePost(author.uid, { template: 'found_dog' });
+    await seen.respond({ postId: found, kind: 'seen' });
+    await fails(author.pick({ postId: found, uid: seen.uid }), 'failed-precondition', 'That neighbor isn’t asking anymore.');
+    await blocker.respond({ postId, kind: 'want' });
+    await blockee.respond({ postId, kind: 'want' });
+    await seed(`blocks/${blocker.uid}/blocked/${author.uid}`, {});
+    await seed(`blocks/${author.uid}/blocked/${blockee.uid}`, {});
+    for (const m of [blocker, blockee]) {
+      await fails(author.pick({ postId, uid: m.uid }), 'failed-precondition', 'You can’t pick this member.');
+    }
+    const closed = await livePost(author.uid, { template: 'free_lend', claimed: true, closedAtMs: Date.now(), expiresAtMs: Date.now() });
+    await seed(`cityPosts/${closed}/cityResponses/${asker.uid}`, { uid: asker.uid, kind: 'want' });
+    await fails(author.pick({ postId: closed, uid: asker.uid }), 'failed-precondition', 'This post has ended.');
+    assert.deepEqual(await chatsOf(postId), []);
+  });
+
+  test('picking the same member twice keeps one chat', async () => {
+    const [author, asker] = [await member(), await member()];
+    const postId = await livePost(author.uid, { template: 'sitter_swap' });
+    await asker.respond({ postId, kind: 'help' });
+    const [first, second] = [await author.pick({ postId, uid: asker.uid }), await author.pick({ postId, uid: asker.uid })];
+    assert.equal(second.chatId, first.chatId);
+    assert.deepEqual((await chatsOf(postId)).map((c) => c.id), [first.chatId]);
+  });
+
+  test('pick again ends the earlier chat', async () => {
+    const [author, a, b] = [await member(), await member(), await member()];
+    const postId = await livePost(author.uid, { template: 'free_lend' });
+    await a.respond({ postId, kind: 'want' });
+    await b.respond({ postId, kind: 'want' });
+    const chatA = (await author.pick({ postId, uid: a.uid })).chatId;
+    const chatB = (await author.pick({ postId, uid: b.uid })).chatId;
+    assert.notEqual(chatB, chatA);
+    const ended = await read(`cityChats/${chatA}`);
+    assert.ok(ended.endedAtMs > 0);
+    assert.equal(ended.endedReason, 'repicked');
+    assert.equal((await read(`cityPosts/${postId}`)).chatId, chatB);
+    await fails(a.chat({ chatId: chatA, text: 'hi' }), 'failed-precondition', 'This chat is closed.');
+    assert.deepEqual(await list(`cityChats/${chatA}/messages`), []);
+  });
+
+  test('a picked post refuses new answers from others', async () => {
+    const [author, asker, third] = [await member(), await member(), await member()];
+    const postId = await livePost(author.uid, { template: 'free_lend' });
+    await asker.respond({ postId, kind: 'want' });
+    await author.pick({ postId, uid: asker.uid });
+    await fails(third.respond({ postId, kind: 'want' }), 'failed-precondition', 'This one is already taken care of.');
+    assert.deepEqual(await asker.respond({ postId, kind: null }), { counts: { want: 0 } });
+    assert.ok((await third.reply({ postId, text: 'Is it still there?' })).replyId);
+  });
+
+  test('chat messages: saved, filtered, pushed once per ten minutes', async () => {
+    const { author, asker, chatId } = await pickedPost();
+    pushes.length = 0;
+    const { messageId } = await server.sendCityChat.run({ chatId, text: ' See you  at 5 ' }, as(author));
+    const message = await read(`cityChats/${chatId}/messages/${messageId}`);
+    assert.deepEqual(message, { uid: author, dogName: 'Otis', text: 'See you at 5', createdAtMs: message.createdAtMs });
+    const chat = await read(`cityChats/${chatId}`);
+    assert.deepEqual(chat.lastMessage, { id: messageId, ...message });
+    assert.equal(chat.pushedAtMs[asker], message.createdAtMs);
+    assert.deepEqual(pushes, [{ uid: asker, kind: 'direct', title: 'New message', body: 'Otis: See you at 5', data: chatData(chatId) }]);
+    await server.sendCityChat.run({ chatId, text: 'Bring the leash' }, as(author));
+    assert.equal(pushes.length, 1);
+    const contact = 'Leave links and contact details out. Neighbors can reach you through a Pack Day or a match.';
+    for (const text of ['call me 555 123 4567', 'www.example.com']) {
+      await refuses(server.sendCityChat.run({ chatId, text }, as(author)), 'invalid-argument', contact);
+    }
+    const third = (await member()).uid;
+    await refuses(server.sendCityChat.run({ chatId, text: 'Hi' }, as(third)), 'permission-denied', 'This chat isn’t yours.');
+    await seed(`cityQuotas/${asker}_${day()}`, { uid: asker, day: day(), chats: 200 });
+    await refuses(server.sendCityChat.run({ chatId, text: 'Hi' }, as(asker)), 'resource-exhausted',
+      'You’ve sent a lot of messages today. Try again tomorrow.');
+    await refuses(server.sendCityChat.run({ chatId: randomUUID(), text: 'Hi' }, as(author)), 'not-found', 'That chat is gone.');
+    assert.equal((await list(`cityChats/${chatId}/messages`)).length, 2);
+    assert.equal((await read(`cityQuotas/${author}_${day()}`)).chats, 2);
+  });
+
+  test('blocked members can’t message', async () => {
+    const { author, asker, chatId } = await pickedPost();
+    await seed(`blocks/${asker}/blocked/${author}`, {});
+    await refuses(server.sendCityChat.run({ chatId, text: 'Hi' }, as(author)), 'failed-precondition', 'You can’t message this member.');
+    assert.deepEqual(await list(`cityChats/${chatId}/messages`), []);
   });
 });

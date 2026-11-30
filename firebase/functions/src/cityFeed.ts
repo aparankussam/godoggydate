@@ -8,6 +8,8 @@
 // (cityPosts/{id}/cityReplies/) through replyCityPost and removeCityReply.
 // Daily limits on both are counted in cityQuotas/{uid}_{day}. Pure rules live
 // in ./cityFeedRules.ts (a copy of shared/cityFeed.ts). Pushes go through the global cap in ./notifyLimit.ts.
+// Picks (pickCityPost) open a members-only cityChats/{chatId}; its messages go
+// only through sendCityChat. The post keeps pickedAtMs and chatId, never who.
 
 import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
@@ -15,8 +17,11 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import {
   applyResponse,
+  chatGate,
+  chatOther,
   CITY_FEED_LIMITS,
   closeOutcome,
+  PICK_KINDS,
   POST_RESPONSES,
   POST_TEMPLATES,
   postEligibility,
@@ -24,7 +29,9 @@ import {
   replyGate,
   responseGate,
   shorten,
+  toCityChat,
   toCityReply,
+  validateChatMessage,
   validatePostFields,
   validateReply,
   type CloseAction,
@@ -236,7 +243,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
           uid,
           expiresAtMs: post.expiresAtMs,
           closedAtMs: Number(post.closedAtMs ?? 0),
-          claimed: post.claimed === true,
+          // A standing pick takes no new one-taps from others; older builds see the same refusal.
+          claimed: post.claimed === true || Number(post.pickedAtMs ?? 0) > 0,
           nowMs: now,
           profileComplete: isCompleteDog(dog?.data()),
           blocked: blocked.has(post.authorUid),
@@ -344,6 +352,114 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       await Promise.all(followers.map((f) => pushPost(f, postId, 'New reply on a post you follow', body, 'social').catch(failed(f))));
     }
     return { replyId: replyRef.id };
+  });
+
+  /** The poster picks one member who asked. Opens a private chat (or returns
+   *  the open one with that member) and ends any earlier chat on the post. */
+  const pickCityPost = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const postId = typeof data?.postId === 'string' ? data.postId : '';
+    const target = typeof data?.uid === 'string' ? data.uid : '';
+    if (!isPostId(postId) || !isPostId(target)) throw new HttpsError('invalid-argument', 'Invalid request.');
+    if (target === uid) throw new HttpsError('invalid-argument', 'Pick someone else.');
+    const [targetDog, blocked] = await Promise.all([db.doc(`dogs/${target}`).get(), blockedPair(uid, target)]);
+    const postRef = db.doc(`cityPosts/${postId}`);
+    const answerRef = postRef.collection('cityResponses').doc(target);
+    const picked = await db.runTransaction(async (tx) => {
+      const [postSnap, answerSnap] = await tx.getAll(postRef, answerRef);
+      const post = postSnap.data();
+      if (!post) throw new HttpsError('not-found', 'That post is gone.');
+      const current = typeof post.chatId === 'string' && post.chatId ? await tx.get(db.doc(`cityChats/${post.chatId}`)) : null;
+      if (post.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the poster can pick.');
+      const kind = PICK_KINDS[post.template as PostTemplate];
+      if (!kind) throw new HttpsError('invalid-argument', 'This post doesn’t take a pick.');
+      const now = Date.now();
+      if (post.closedAtMs || post.claimed === true || post.expiresAtMs <= now) {
+        throw new HttpsError('failed-precondition', 'This post has ended.');
+      }
+      if (blocked) throw new HttpsError('failed-precondition', 'You can’t pick this member.');
+      if (answerSnap.get('kind') !== kind) throw new HttpsError('failed-precondition', 'That neighbor isn’t asking anymore.');
+      if (current?.exists && current.get('pickedUid') === target && !current.get('endedAtMs')) {
+        return { chatId: current.id, post: null }; // a double tap: same chat, no second push
+      }
+      const chatRef = db.collection('cityChats').doc();
+      tx.set(chatRef, {
+        postId,
+        template: post.template,
+        postText: shorten(String(post.text ?? ''), 120),
+        posterUid: uid,
+        posterDogName: String(post.authorDogName || 'A dog'),
+        pickedUid: target,
+        pickedDogName: dogName(targetDog.data()),
+        memberUids: [uid, target],
+        pickedAtMs: now,
+        expiresAtMs: now + CITY_FEED_LIMITS.chatLifeMs,
+        postExpiresAtMs: post.expiresAtMs,
+        endedAtMs: 0,
+        pushedAtMs: {},
+      });
+      if (current?.exists && !current.get('endedAtMs')) tx.update(current.ref, { endedAtMs: now, endedReason: 'repicked' });
+      tx.update(postRef, { pickedAtMs: now, chatId: chatRef.id });
+      return { chatId: chatRef.id, post };
+    });
+    if (picked.post) {
+      const label = POST_TEMPLATES[picked.post.template as PostTemplate].label;
+      await pushChat(target, picked.chatId, 'You’ve been picked',
+        `${picked.post.authorDogName}’s human picked you for their ${label} post. Say hi in your private chat.`)
+        .catch((error) => console.warn('cityFeed: pick push failed', { postId, error })); // the pick stands
+    }
+    return { chatId: picked.chatId };
+  });
+
+  /** A message in a private chat, filtered like posts. Pushes the other member
+   *  at most once per chatPushGapMs. */
+  const sendCityChat = functions.https.onCall(async (data, context) => {
+    const uid = context.auth?.uid;
+    if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+    const chatId = typeof data?.chatId === 'string' ? data.chatId : '';
+    if (!isPostId(chatId)) throw new HttpsError('invalid-argument', 'Invalid request.');
+    const checked = validateChatMessage(data?.text);
+    if (!checked.ok) throw new HttpsError('invalid-argument', checked.message);
+    const text = checked.value;
+    assertCleanText(text);
+
+    const chatRef = db.doc(`cityChats/${chatId}`);
+    const first = await chatRef.get();
+    if (!first.exists) throw new HttpsError('not-found', 'That chat is gone.');
+    // Members never change, so the other member is known before the transaction.
+    const other = chatOther(toCityChat(chatId, first.data() ?? {}), uid).uid;
+    const [dog, blocked] = await Promise.all([db.doc(`dogs/${uid}`).get(), blockedPair(uid, other)]);
+    const name = dogName(dog.data());
+    const messageRef = chatRef.collection('messages').doc();
+    const now = Date.now();
+    const quota = quotaFor(uid, now);
+    const push = await db.runTransaction(async (tx) => {
+      const [chatSnap, quotaSnap] = await tx.getAll(chatRef, quota.ref);
+      const raw = chatSnap.data();
+      if (!raw) throw new HttpsError('not-found', 'That chat is gone.');
+      const chat = toCityChat(chatId, raw);
+      const gate = chatGate({ chat, uid, nowMs: now, blocked });
+      if (!gate.ok) {
+        throw new HttpsError(chat.memberUids.includes(uid) ? 'failed-precondition' : 'permission-denied', gate.message);
+      }
+      const used = Number(quotaSnap.get('chats') ?? 0);
+      if (used >= CITY_FEED_LIMITS.maxChatMessagesPerDay) {
+        throw new HttpsError('resource-exhausted', 'You’ve sent a lot of messages today. Try again tomorrow.');
+      }
+      const pushedAt = Number((raw.pushedAtMs as Record<string, unknown> | undefined)?.[other] ?? 0);
+      const due = now - pushedAt >= CITY_FEED_LIMITS.chatPushGapMs;
+      const message = { uid, dogName: name, text, createdAtMs: now };
+      tx.set(messageRef, message);
+      tx.set(quota.ref, { uid, day: quota.day, chats: used + 1 }, { merge: true });
+      tx.update(chatRef, { lastMessage: { id: messageRef.id, ...message }, ...(due ? { [`pushedAtMs.${other}`]: now } : {}) });
+      return due;
+    });
+    if (push) {
+      await pushChat(other, chatId, 'New message', `${name}: ${shorten(text, 100)}`)
+        .catch((error) => console.warn('cityFeed: chat push failed', { chatId, error })); // the message stands
+    }
+    return { messageId: messageRef.id };
   });
 
   /** The poster takes a reply off their post. */
@@ -496,6 +612,17 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     return sendLimitedPush(uid, { title, body, data }, kind);
   }
 
+  function pushChat(uid: string, chatId: string, title: string, body: string) {
+    const data = { type: 'cityChat', chatId, link: `https://godoggydate.com/app/pack/chats/${chatId}` };
+    return sendLimitedPush(uid, { title, body, data }, 'direct');
+  }
+
+  /** Blocked either way, read from both members' own block lists (blockedBy is a mirror written later). */
+  async function blockedPair(a: string, b: string): Promise<boolean> {
+    const [ab, ba] = await Promise.all([db.doc(`blocks/${a}/blocked/${b}`).get(), db.doc(`blocks/${b}/blocked/${a}`).get()]);
+    return ab.exists || ba.exists;
+  }
+
   async function blockedSet(uid: string): Promise<Set<string>> {
     const [a, b] = await Promise.all([
       db.collection(`blocks/${uid}/blocked`).get(),
@@ -505,6 +632,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
   }
 
   return {
-    createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, cleanupCityFeed, sendCityFeedDigest,
+    createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, pickCityPost, sendCityChat,
+    cleanupCityFeed, sendCityFeedDigest,
   };
 }
