@@ -20,14 +20,20 @@ let env;
 // The built functions run in this process too, so scheduled jobs can be fired and
 // pushes captured. Pinned to the emulator before firebase-admin loads.
 process.env.FIRESTORE_EMULATOR_HOST ??= '127.0.0.1:8080';
+process.env.FIREBASE_AUTH_EMULATOR_HOST ??= '127.0.0.1:9099';
 const fromFunctions = createRequire(new URL('../../functions/package.json', import.meta.url));
 const adminSdk = fromFunctions('firebase-admin');
-const serverApp = adminSdk.initializeApp({ projectId }, 'server');
+// The default app, so createCityPost's admin.auth() (account age) reaches the auth emulator.
+const serverApp = adminSdk.initializeApp({ projectId });
 const serverDb = serverApp.firestore();
 const pushes = [];
+const deletedFiles = [];
+const bucketName = 'demo-godoggydate.appspot.com';
 const server = fromFunctions('./lib/cityFeed.js').makeCityFeedFunctions({
   db: serverDb,
   sendLimitedPush: async (uid, payload, kind) => { pushes.push({ uid, ...payload, kind }); return true; },
+  photoUrlPolicy: () => ({ buckets: [bucketName], allowEmulator: true }),
+  bucket: { file: (path) => ({ delete: async () => { deletedFiles.push(path); } }) },
 });
 const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
 const { deleteCityChat } = fromFunctions('./lib/cityChats.js');
@@ -707,5 +713,120 @@ describe('stage 4 security review', () => {
     assert.equal((await chatsOf(p.postId)).length, 1);
     await server.updateCityPost.run({ postId: p.postId, action: 'delete' }, as(p.author));
     assert.deepEqual(await chatsOf(p.postId), []);
+  });
+});
+
+/** A member who may post now: their account is new, so they check in at a Pack Day. */
+async function poster() {
+  const m = await member();
+  const eventId = randomUUID();
+  await seed(`packDays/${eventId}`, { attendeeUids: [m.uid], status: 'done', city: 'Elsewhere', title: 'Walk' });
+  await seed(`packDays/${eventId}/checkins/${m.uid}`, { uid: m.uid });
+  return m;
+}
+const photoUrl = (uid, bucket = bucketName) =>
+  `http://127.0.0.1:9199/v0/b/${bucket}/o/cityPosts%2F${uid}%2F1.jpg?alt=media`;
+const localParts = (ms) => {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return { localDate: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, localTime: `${p(d.getHours())}:${p(d.getMinutes())}` };
+};
+
+describe('stage 5 posting', () => {
+  const create = (uid, data) => server.createCityPost.run(data, as(uid));
+
+  test('walk with a start time expires two hours after it starts', async () => {
+    const { uid } = await poster();
+    const startsAtMs = Date.now() + 3 * HOUR;
+    const { postId } = await create(uid, { template: 'walk_buddy', text: '', place: 'Zilker', startsAtMs, ...localParts(startsAtMs) });
+    const post = await read(`cityPosts/${postId}`);
+    assert.equal(post.startsAtMs, startsAtMs);
+    assert.equal(post.localTime, localParts(startsAtMs).localTime);
+    assert.equal(post.localDate, localParts(startsAtMs).localDate);
+    assert.equal(post.expiresAtMs, startsAtMs + 2 * HOUR);
+    assert.equal(post.text, '');
+  });
+
+  test('walk refusals', async () => {
+    const { uid } = await poster();
+    const walk = (startsAtMs, over = {}) =>
+      create(uid, { template: 'walk_buddy', text: '', place: 'Zilker', startsAtMs, ...localParts(startsAtMs), ...over });
+    await refuses(walk(Date.now() - 60_000), 'invalid-argument', 'Pick a time that hasn’t passed.');
+    await refuses(walk(Date.now() + 9 * 24 * HOUR), 'invalid-argument', 'Walks can be planned up to 7 days ahead.');
+    await refuses(walk(Date.now() + HOUR, { localTime: '5pm' }), 'invalid-argument', 'Pick a day and a time.');
+  });
+
+  test('older builds\' walks', async () => {
+    const { uid } = await poster();
+    const { postId } = await create(uid, { template: 'walk_buddy', text: 'Walk at 6?', place: 'Zilker' });
+    const post = await read(`cityPosts/${postId}`);
+    assert.equal(post.expiresAtMs, post.createdAtMs + 24 * HOUR);
+    assert.equal('startsAtMs' in post, false);
+  });
+
+  test('sitter swap keeps need or offer', async () => {
+    const { uid } = await poster();
+    const offer = (await create(uid, { template: 'sitter_swap', text: 'Free Friday night', place: '', swap: 'offer' })).postId;
+    assert.equal((await read(`cityPosts/${offer}`)).swap, 'offer');
+    const plain = (await create(uid, { template: 'sitter_swap', text: 'Need help Sat', place: '' })).postId;
+    assert.equal('swap' in (await read(`cityPosts/${plain}`)), false);
+  });
+
+  test('photos: own folder only', async () => {
+    const [{ uid }, other] = [await poster(), await member()];
+    const { postId } = await create(uid, { template: 'free_lend', text: 'Dog crate', place: '', photoUrl: photoUrl(uid) });
+    const post = await read(`cityPosts/${postId}`);
+    assert.equal(post.photoUrl, photoUrl(uid));
+    assert.equal(post.photoPath, `cityPosts/${uid}/1.jpg`);
+    await refuses(create(uid, { template: 'ask', text: 'Vet?', place: '', photoUrl: photoUrl(uid) }),
+      'invalid-argument', 'Photos go on Up for Grabs and Found a Pup only.');
+    const bad = 'That photo didn’t upload properly. Try adding it again.';
+    await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(other.uid) }), 'invalid-argument', bad);
+    await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(uid, 'other.appspot.com') }), 'invalid-argument', bad);
+    deletedFiles.length = 0;
+    await server.updateCityPost.run({ postId, action: 'delete' }, as(uid));
+    assert.deepEqual(deletedFiles, [`cityPosts/${uid}/1.jpg`]);
+  });
+
+  test('hourly cleanup deletes the photo of an old post', async () => {
+    const author = randomUUID();
+    const postId = await livePost(author, { template: 'free_lend', expiresAtMs: Date.now() - 30 * HOUR, photoPath: `cityPosts/${author}/9.jpg` });
+    deletedFiles.length = 0;
+    await server.cleanupCityFeed.run({}, {});
+    assert.ok(deletedFiles.includes(`cityPosts/${author}/9.jpg`));
+    assert.equal(await read(`cityPosts/${postId}`), undefined);
+  });
+
+  test('walk reminder: once, to the poster and everyone in', async () => {
+    const [author, mochi, rex] = [(await member()).uid, (await member()).uid, (await member()).uid];
+    await seed(`dogs/${rex}`, { ...completeDog('Testville'), name: 'Rex' });
+    const now = Date.now();
+    const startsAtMs = now + 40 * 60 * 1000;
+    const walk = { place: 'Zilker', localTime: '17:30', localDate: '2026-12-01', startsAtMs, createdAtMs: startsAtMs - 3 * HOUR, expiresAtMs: startsAtMs + 2 * HOUR };
+    const postId = await livePost(author, walk);
+    for (const uid of [mochi, rex]) await seed(`cityPosts/${postId}/cityResponses/${uid}`, { uid, kind: 'in' });
+    await seed(`blocks/${author}/blocked/${rex}`, {});
+    const late = await livePost(author, { ...walk, createdAtMs: startsAtMs - 20 * 60 * 1000 });
+    const closed = await livePost(author, { ...walk, closedAtMs: now, claimed: true });
+    pushes.length = 0;
+    await server.remindCityWalks.run({}, {});
+    await server.remindCityWalks.run({}, {});
+    const mine = pushes.filter((p) => [postId, late, closed].includes(p.data.postId));
+    assert.deepEqual(mine.map((p) => p.uid).sort(), [author, mochi].sort());
+    const toAuthor = mine.find((p) => p.uid === author);
+    assert.deepEqual(toAuthor, {
+      uid: author, kind: 'reminder', title: 'Walk in an hour', body: 'Zilker at 5:30 PM. Mochi is in',
+      data: { type: 'cityPost', postId, link: `https://godoggydate.com/app/pack/post/${postId}` },
+    });
+    assert.ok((await read(`cityPosts/${postId}`)).walkRemindedAtMs > 0);
+    assert.equal((await read(`cityPosts/${late}`)).walkRemindedAtMs, undefined);
+  });
+
+  test('account deletion empties the member’s post photo folder', async () => {
+    const leaver = await member();
+    const prefixes = [];
+    const deps = { db: serverDb, bucket: { deleteFiles: async ({ prefix }) => { prefixes.push(prefix); } }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, leaver.uid);
+    assert.ok(prefixes.includes(`cityPosts/${leaver.uid}/`));
   });
 });

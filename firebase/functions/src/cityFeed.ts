@@ -15,14 +15,18 @@ import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
+import { storagePhotoObjectPath, type PhotoUrlPolicy } from './photoUrl';
 import {
   applyResponse,
   chatGate,
   chatOther,
   CITY_FEED_LIMITS,
+  clockLabel,
   closeOutcome,
+  countsTowardLimit,
   hasContactDetails,
   pickEnding,
+  PHOTO_TEMPLATES,
   PICK_KINDS,
   POST_RESPONSES,
   POST_TEMPLATES,
@@ -30,12 +34,14 @@ import {
   postExpiresAtMs,
   replyGate,
   responseGate,
+  responseLine,
   shorten,
   toCityChat,
   toCityReply,
   validateChatMessage,
   validatePostFields,
   validateReply,
+  walkStartProblem,
   type CloseAction,
   type PostTemplate,
   type ResponseCounts,
@@ -63,6 +69,10 @@ export interface CityFeedDeps {
     payload: { title: string; body: string; data: Record<string, string> },
     kind: PushKind,
   ) => Promise<boolean>;
+  /** Which Storage URLs count as this project's (post photos). */
+  photoUrlPolicy: () => PhotoUrlPolicy;
+  /** Where post photos live, so they go with their post. */
+  bucket: { file(path: string): { delete(opts?: { ignoreNotFound?: boolean }): Promise<unknown> } };
 }
 
 function isCompleteDog(dog: FirebaseFirestore.DocumentData | undefined): boolean {
@@ -87,23 +97,52 @@ function assertCleanText(value: string): void {
   if (!checkContent(value).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
 }
 
+/** True if this member checked in at any Pack Day. Check-ins live at
+ *  packDays/{eventId}/checkins/{uid}; if that feature isn't deployed the
+ *  lookup finds nothing and the account-age rule alone applies. */
+async function attendedPackDay(db: FirebaseFirestore.Firestore, uid: string): Promise<boolean> {
+  try {
+    const mine = await db.collection('packDays').where('attendeeUids', 'array-contains', uid).limit(20).get();
+    for (const d of mine.docs) {
+      if ((await d.ref.collection('checkins').doc(uid).get()).exists) return true;
+    }
+  } catch (error) {
+    console.warn('cityFeed: check-in lookup failed', { uid, error });
+  }
+  return false;
+}
+
+/** The posting rule (complete profile with a city, and account age or a Pack Day
+ *  check-in). Throws failed-precondition with the postEligibility message. */
+export async function checkPostingGate(
+  db: FirebaseFirestore.Firestore, uid: string,
+): Promise<{ dog: FirebaseFirestore.DocumentData; city: string }> {
+  const dog = (await db.doc(`dogs/${uid}`).get()).data();
+  const city = ((dog?.city as string | undefined) ?? '').trim();
+  const authUser = await admin.auth().getUser(uid);
+  const accountAgeMs = Date.now() - new Date(authUser.metadata.creationTime).getTime();
+  const complete = isCompleteDog(dog) && !!city;
+  // Only look up check-ins when they could change the answer.
+  const needsCheckin = complete && accountAgeMs < CITY_FEED_LIMITS.minAccountAgeDays * DAY_MS;
+  const gate = postEligibility({
+    profileComplete: complete,
+    accountAgeMs,
+    attendedPackDay: needsCheckin ? await attendedPackDay(db, uid) : false,
+  });
+  if (!gate.ok) throw new HttpsError('failed-precondition', gate.message);
+  return { dog: dog ?? {}, city };
+}
+
 /** True when the post's last push of this sort is old enough to send another. */
 const pushDue = (lastMs: unknown, nowMs: number) => nowMs - Number(lastMs ?? 0) >= CITY_FEED_LIMITS.postPushGapMs;
 
-export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
-  /** True if this member checked in at any Pack Day. Check-ins live at
-   *  packDays/{eventId}/checkins/{uid}; if that feature isn't deployed the
-   *  lookup finds nothing and the account-age rule alone applies. */
-  async function attendedPackDay(uid: string): Promise<boolean> {
-    try {
-      const mine = await db.collection('packDays').where('attendeeUids', 'array-contains', uid).limit(20).get();
-      for (const d of mine.docs) {
-        if ((await d.ref.collection('checkins').doc(uid).get()).exists) return true;
-      }
-    } catch (error) {
-      console.warn('cityFeed: check-in lookup failed', { uid, error });
-    }
-    return false;
+export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, bucket }: CityFeedDeps) {
+  /** Removes a post's photo from Storage; a failure is only logged. */
+  async function deletePostPhoto(post: FirebaseFirestore.DocumentData | undefined) {
+    const path = post?.photoPath;
+    if (typeof path !== 'string' || !path.startsWith('cityPosts/')) return;
+    await bucket.file(path).delete({ ignoreNotFound: true })
+      .catch((error) => console.warn('cityFeed: photo delete failed', { path, error }));
   }
 
   const createCityPost = functions.https.onCall(async (data, context) => {
@@ -111,27 +150,31 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     if (!uid) throw new HttpsError('unauthenticated', 'Sign in to post.');
     const fields = validatePostFields(data ?? {});
     if (!fields.ok) throw new HttpsError('invalid-argument', fields.message);
-    const { template, text, place, category } = fields.value;
-    for (const value of [text, place]) assertCleanText(value);
+    const { template, text, place, category, startsAtMs, localDate, localTime, swap } = fields.value;
+    if (startsAtMs) {
+      const problem = walkStartProblem(startsAtMs, Date.now());
+      if (problem) throw new HttpsError('invalid-argument', problem);
+    }
+    for (const value of [text, place]) if (value) assertCleanText(value);
+    // A photo must be this project's Storage object in the caller's own folder.
+    const photoUrl = typeof data?.photoUrl === 'string' && data.photoUrl ? data.photoUrl : '';
+    let photoPath = '';
+    if (photoUrl) {
+      if (!PHOTO_TEMPLATES.includes(template)) {
+        throw new HttpsError('invalid-argument', 'Photos go on Up for Grabs and Found a Pup only.');
+      }
+      photoPath = storagePhotoObjectPath(photoUrl, photoUrlPolicy()) ?? '';
+      if (!photoPath.startsWith(`cityPosts/${uid}/`) || photoPath.includes('..')) {
+        throw new HttpsError('invalid-argument', 'That photo didn’t upload properly. Try adding it again.');
+      }
+    }
 
-    const dogSnap = await db.doc(`dogs/${uid}`).get();
-    const dog = dogSnap.data();
-    const city = ((dog?.city as string | undefined) ?? '').trim();
-    const authUser = await admin.auth().getUser(uid);
-    const accountAgeMs = Date.now() - new Date(authUser.metadata.creationTime).getTime();
-    const complete = isCompleteDog(dog) && !!city;
-    // Only look up check-ins when they could change the answer.
-    const needsCheckin = complete && accountAgeMs < CITY_FEED_LIMITS.minAccountAgeDays * DAY_MS;
-    const gate = postEligibility({
-      profileComplete: complete,
-      accountAgeMs,
-      attendedPackDay: needsCheckin ? await attendedPackDay(uid) : false,
-    });
-    if (!gate.ok) throw new HttpsError('failed-precondition', gate.message);
+    const { dog, city } = await checkPostingGate(db, uid);
 
     const now = Date.now();
     const live = await db.collection('cityPosts').where('authorUid', '==', uid).get();
-    if (live.docs.filter((d) => (d.data().expiresAtMs as number) > now).length >= CITY_FEED_LIMITS.maxLivePerAuthor) {
+    if (live.docs.filter((d) => (d.data().expiresAtMs as number) > now && countsTowardLimit(d.data())).length
+      >= CITY_FEED_LIMITS.maxLivePerAuthor) {
       throw new HttpsError('resource-exhausted', `You can have ${CITY_FEED_LIMITS.maxLivePerAuthor} live posts at a time. Delete one or wait for it to expire.`);
     }
 
@@ -145,10 +188,13 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       text,
       place,
       ...(category ? { category } : {}),
+      ...(startsAtMs ? { startsAtMs, localDate, localTime } : {}),
+      ...(swap ? { swap } : {}),
+      ...(photoPath ? { photoUrl, photoPath } : {}),
       claimed: false,
       createdAtMs: now,
       activityAtMs: now,
-      expiresAtMs: postExpiresAtMs(template, now),
+      expiresAtMs: postExpiresAtMs(template, now, startsAtMs),
     });
     // "Found a Pup" meets "Lost dog": every owner with an open alert in this city
     // hears about it straight away, so the two sides of a reunion find each other.
@@ -200,7 +246,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       // retry after a partial delete still cleans up. Only the poster's own chats.
       const chats = await db.collection('cityChats').where('postId', '==', postId).get();
       await Promise.all(chats.docs.filter((d) => d.get('posterUid') === uid).map((d) => deleteCityChat(db, d.id)));
-      if (snap.exists) await db.recursiveDelete(ref);
+      if (snap.exists) {
+        await deletePostPhoto(snap.data());
+        await db.recursiveDelete(ref);
+      }
       return { ok: true };
     }
     if (!snap.exists) return { ok: true };
@@ -524,7 +573,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
       stale.docs.forEach((d) => batch.delete(d.ref));
       if (stale.size > 0) await batch.commit();
     }
-    await Promise.all(old.docs.map((d) => db.recursiveDelete(d.ref))); // takes the answers and replies too
+    await Promise.all(old.docs.map(async (d) => {
+      await deletePostPhoto(d.data());
+      await db.recursiveDelete(d.ref); // takes the answers and replies too
+    }));
     // Private chats go 7 days after the pick, read-only or not.
     const oldChats = await db.collection('cityChats').where('expiresAtMs', '<', now).limit(400).get();
     await Promise.all(oldChats.docs.map((d) => deleteCityChat(db, d.id)
@@ -551,6 +603,30 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
     await Promise.all(unfilled.map((d) =>
       d.ref.update({ activityAtMs: d.get('createdAtMs') })
         .catch((error) => console.warn('cityFeed: activity backfill failed', { postId: d.id, error }))));
+  });
+
+  // Every 10 minutes: an hour before a walk starts, remind the poster and
+  // everyone in, once. Walks posted within the hour of their start get none.
+  const remindCityWalks = functions.pubsub.schedule('every 10 minutes').onRun(async () => {
+    const now = Date.now();
+    const soon = await db.collection('cityPosts')
+      .where('startsAtMs', '>', now).where('startsAtMs', '<=', now + HOUR_MS).get();
+    for (const d of soon.docs) {
+      const first = d.data();
+      if (first.closedAtMs || first.walkRemindedAtMs || first.startsAtMs - first.createdAtMs <= HOUR_MS) continue;
+      try {
+        // Claimed in a transaction, so an overlapping run can't send it twice.
+        const post = await db.runTransaction(async (tx) => {
+          const fresh = (await tx.get(d.ref)).data();
+          if (!fresh || fresh.closedAtMs || fresh.walkRemindedAtMs) return null;
+          tx.update(d.ref, { walkRemindedAtMs: now });
+          return fresh;
+        });
+        if (post) await remindWalk(d.id, post);
+      } catch (error) {
+        console.warn('cityFeed: walk reminder failed', { postId: d.id, error });
+      }
+    }
   });
 
   // Daily: ONE push per user summarising what's new in their city in the last
@@ -640,6 +716,31 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
         .catch((error) => console.warn('cityFeed: cancel push failed', { postId, uid, error }))));
   }
 
+  /** "Zilker at 5:30 PM. Mochi and Rex are in" to the poster and everyone in,
+   *  each without their own dog or dogs they've blocked. */
+  async function remindWalk(postId: string, post: FirebaseFirestore.DocumentData) {
+    const author = post.authorUid as string;
+    const [going, authorBlocked] = await Promise.all([
+      db.collection(`cityPosts/${postId}/cityResponses`).where('kind', '==', 'in').get(),
+      blockedSet(author),
+    ]);
+    const inUids = going.docs.map((d) => d.id).filter((uid) => uid !== author && !authorBlocked.has(uid)).slice(0, 20);
+    const dogs = await Promise.all(inUids.map((uid) => db.doc(`dogs/${uid}`).get()));
+    const names = new Map(inUids.map((uid, i) => [uid, dogName(dogs[i].data())]));
+    const time = clockLabel(String(post.localTime ?? ''));
+    const head = `${post.place}${time ? ` at ${time}` : ''}.`;
+    await Promise.all([author, ...inUids].map(async (to) => {
+      try {
+        const blocked = to === author ? authorBlocked : await blockedSet(to);
+        const shown = inUids.filter((uid) => uid !== to && !blocked.has(uid)).map((uid) => names.get(uid) as string);
+        const line = responseLine('in', shown.length, shown) ?? 'Nobody’s in yet.';
+        await pushPost(to, postId, 'Walk in an hour', `${head} ${line}`, 'reminder');
+      } catch (error) {
+        console.warn('cityFeed: walk reminder push failed', { postId, uid: to, error });
+      }
+    }));
+  }
+
   function quotaFor(uid: string, nowMs: number) {
     const day = pushDayKey(nowMs);
     return { day, ref: db.doc(`cityQuotas/${uid}_${day}`) };
@@ -671,6 +772,6 @@ export function makeCityFeedFunctions({ db, sendLimitedPush }: CityFeedDeps) {
 
   return {
     createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, pickCityPost, sendCityChat,
-    cleanupCityFeed, sendCityFeedDigest,
+    cleanupCityFeed, sendCityFeedDigest, remindCityWalks,
   };
 }

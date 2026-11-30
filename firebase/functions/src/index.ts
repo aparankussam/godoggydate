@@ -2456,8 +2456,12 @@ export const sendPackDayReminders = packDay.sendPackDayReminders;
 // City feed (board posts, picks and private chats, expiry cleanup, daily digest), see ./cityFeed.ts
 export const {
   createCityPost, updateCityPost, respondCityPost, replyCityPost, removeCityReply, pickCityPost, sendCityChat,
-  cleanupCityFeed, sendCityFeedDigest,
-} = makeCityFeedFunctions({ db, sendLimitedPush });
+  cleanupCityFeed, sendCityFeedDigest, remindCityWalks,
+} = makeCityFeedFunctions({
+  db, sendLimitedPush, photoUrlPolicy,
+  // Looked up on use, so loading the functions doesn't need Storage configured.
+  bucket: { file: (path) => admin.storage().bucket().file(path) },
+});
 
 // Recurring Pack Day groups (./packGroups.ts). Writes to packGroups/ are callable-only.
 const packGroups = makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay });

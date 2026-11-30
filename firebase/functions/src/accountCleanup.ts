@@ -338,6 +338,7 @@ export async function deleteUserData(
     for (const prefix of [
       `dogs/${uid}/`,
       `avatars/${uid}/`,
+      `cityPosts/${uid}/`,
       ...[...hostedIds].map((id) => `packDays/${id}/`),
       ...[...otherIds].filter((id) => !hostedIds.has(id)).map((id) => `packDays/${id}/photos/${uid}/`),
     ]) {
