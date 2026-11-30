@@ -162,7 +162,7 @@ export default function PackDaysTab() {
       <SafeAreaView style={styles.center}>
         <Gingham />
         <View style={styles.gateIcon}><Glyph name="tree" size={40} /></View>
-        <Heading size={26} style={styles.gateTitle}>Sign in to find a Pack Day</Heading>
+        <Heading size={26} style={styles.gateTitle}>{view === 'feed' ? 'Sign in to see your neighbors' : 'Sign in to find a Pack Day'}</Heading>
         <PinkButton label="Sign in or sign up" onPress={() => router.replace('/welcome')} style={styles.gateBtn} />
       </SafeAreaView>
     );

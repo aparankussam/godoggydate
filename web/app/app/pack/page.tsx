@@ -144,7 +144,7 @@ export default function PackDaysPage() {
 
   if (!authUser) {
     return (
-      <SignInGate emoji="🌳" title="Sign in to find a Pack Day" />
+      <SignInGate emoji="🌳" title={view === 'feed' ? 'Sign in to see your neighbors' : 'Sign in to find a Pack Day'} />
     );
   }
 
