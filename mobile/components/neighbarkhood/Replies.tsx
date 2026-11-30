@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, Slip, type } from '../pack/kit';
-import { ago, DogPhoto } from './PostCard';
+import { ago, DogLink, DogPhoto } from './PostCard';
 import { emitPostChanged, loadPost, loadReplies, removeCityReply, replyCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { openReportSheet } from '../../lib/reports';
@@ -93,13 +93,13 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
         const name = dog?.name ?? r.dogName;
         return (
           <View key={r.id} style={styles.reply}>
-            <View style={styles.row}>
+            <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
               <DogPhoto dog={dog} />
               <View style={styles.grow}>
                 <Text style={type.strong}>{name}</Text>
                 <Text style={type.small}>{ago(r.createdAtMs)}</Text>
               </View>
-            </View>
+            </DogLink>
             <Text style={type.body}>{r.text}</Text>
             {r.uid !== uid && (
               <View style={styles.row}>

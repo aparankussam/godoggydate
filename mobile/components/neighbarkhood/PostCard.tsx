@@ -3,8 +3,8 @@
 // Answer rules and wording live in shared/cityFeed.ts; reads and writes in
 // lib/cityFeed.ts.
 
-import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit';
@@ -47,6 +47,22 @@ export function DogPhoto({ dog }: { dog?: PackDayAttendee }) {
   return dog?.photo
     ? <Image source={{ uri: dog.photo }} style={styles.photo} accessibilityLabel={`Photo of ${dog.name}`} />
     : <View style={[styles.photo, styles.noPhoto]}><Glyph name="paw" size={24} /></View>;
+}
+
+export function openDogCard(uid: string) {
+  router.push({ pathname: '/pack/dog/[uid]', params: { uid } });
+}
+
+/** A dog's photo and name, tappable to open its card. */
+export function DogLink({ uid, name, hint, children }: { uid: string; name: string; hint?: string; children: ReactNode }) {
+  return (
+    <Pressable
+      style={styles.author} accessibilityRole="button" accessibilityLabel={`${name}’s dog card`} accessibilityHint={hint}
+      onPress={() => openDogCard(uid)}
+    >
+      {children}
+    </Pressable>
+  );
 }
 
 /** The confirm dialog every ending goes through. */
@@ -233,13 +249,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             {text}
           </>
         )}
-        <View style={styles.author}>
+        <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
           <DogPhoto dog={dog} />
           <View style={styles.grow}>
             <Text style={type.strong}>{dogName}</Text>
             {!!facts && <Text style={type.soft}>{facts}</Text>}
           </View>
-        </View>
+        </DogLink>
         <View style={styles.row}>
           <Tag label={template.label} />
           {post.category && PLACE_CATEGORIES[post.category] && <Tag label={PLACE_CATEGORIES[post.category].label} />}
@@ -333,14 +349,16 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           <Heading size={20}>Who’s in</Heading>
           {names.map((n) => {
             const row = cardFor(n.uid);
+            const name = row?.name ?? 'A neighbor’s dog';
+            const said = options.find((o) => o.kind === n.kind)?.label;
             return (
-              <View key={n.uid} style={styles.author}>
+              <DogLink key={n.uid} uid={n.uid} name={name} hint={said}>
                 <DogPhoto dog={row} />
                 <View style={styles.grow}>
-                  <Text style={type.strong}>{row?.name ?? 'A neighbor’s dog'}</Text>
-                  <Text style={type.soft}>{options.find((o) => o.kind === n.kind)?.label}</Text>
+                  <Text style={type.strong}>{name}</Text>
+                  <Text style={type.soft}>{said}</Text>
                 </View>
-              </View>
+              </DogLink>
             );
           })}
         </Paper>

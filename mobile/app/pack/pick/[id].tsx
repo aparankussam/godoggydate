@@ -6,7 +6,7 @@ import { ActivityIndicator, Alert, SafeAreaView, ScrollView, StyleSheet, Text, V
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../../constants/theme';
 import { BackHeader, Gingham, Glyph, Heading, Paper, PaperButton, PinkButton, type } from '../../../components/pack/kit';
-import { DogPhoto } from '../../../components/neighbarkhood/PostCard';
+import { DogLink, DogPhoto } from '../../../components/neighbarkhood/PostCard';
 import { ageLabel } from '../../../components/discover/DiscoverBits';
 import { useSession } from '../../../lib/session';
 import { emitPostChanged, loadChat, loadPickCandidates, loadPost, pickCityPost } from '../../../lib/cityFeed';
@@ -111,14 +111,17 @@ export default function PickScreen() {
           const picked = data.current?.pickedUid === row.uid;
           return (
             <Paper key={row.uid} style={styles.card}>
-              <View style={styles.row}>
+              <DogLink
+                uid={row.uid} name={name}
+                hint={[facts, row.miles === null ? '' : `${row.miles} mi away`].filter(Boolean).join(', ') || undefined}
+              >
                 <DogPhoto dog={row.dog} />
                 <View style={styles.grow}>
                   <Text style={type.strong}>{name}</Text>
                   {!!facts && <Text style={type.soft}>{facts}</Text>}
                   {row.miles !== null && <Text style={type.small}>{row.miles} mi away</Text>}
                 </View>
-              </View>
+              </DogLink>
               {!!row.reply && <Text style={type.body}>“{shorten(row.reply.text, 80)}”</Text>}
               <PaperButton
                 small label={picked ? 'Picked' : 'Pick'} selected={picked} icon={picked ? 'check' : undefined}
@@ -162,6 +165,5 @@ const styles = StyleSheet.create({
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 14 },
   heading: { textAlign: 'center' },
   card: { gap: 10 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   grow: { flex: 1, minWidth: 0 },
 });
