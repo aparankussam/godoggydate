@@ -215,15 +215,15 @@ export function responseGate(input: {
   // Blocked either way: the message must not reveal who blocked whom.
   if (input.blocked) return { ok: false, message: 'You can’t answer this post.' };
   // Cheer is the one answer a closed post takes, so it isn't listed in POST_RESPONSES.
+  const unfinished = { ok: false as const, message: 'Finish your dog’s profile to answer posts.' };
   if (input.kind === 'cheer') {
-    return input.closedAtMs > 0 && isPostShown(input, input.nowMs)
-      ? { ok: true, visibility: 'none' }
-      : { ok: false, message: 'You can cheer once a post has ended.' };
+    if (!(input.closedAtMs > 0 && isPostShown(input, input.nowMs))) return { ok: false, message: 'You can cheer once a post has ended.' };
+    return input.profileComplete ? { ok: true, visibility: 'none' } : unfinished;
   }
   if (input.closedAtMs > 0) return { ok: false, message: 'This post has ended.' };
   if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
   if (input.claimed) return { ok: false, message: 'This one is already taken care of.' };
-  if (!input.profileComplete) return { ok: false, message: 'Finish your dog’s profile to answer posts.' };
+  if (!input.profileComplete) return unfinished;
   const answer = POST_RESPONSES[input.template]?.find((r) => r.kind === input.kind);
   if (!answer) return { ok: false, message: 'That answer doesn’t fit this post.' };
   return { ok: true, visibility: answer.visibility };

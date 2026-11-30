@@ -242,6 +242,8 @@ test('cheer only on a closed post', () => {
   const c = { ...base, kind: 'cheer' as const };
   assert.deepEqual(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4 }), { ok: true, visibility: 'none' });
   assert.deepEqual(responseGate(c), { ok: false, message: 'You can cheer once a post has ended.' });
+  assert.deepEqual(responseGate({ ...c, closedAtMs: 4, expiresAtMs: 4, profileComplete: false }),
+    { ok: false, message: 'Finish your dog’s profile to answer posts.' });
   assert.equal(responseGate({ ...c, closedAtMs: 4, uid: 'a' }).ok, false);
   assert.deepEqual(responseGate({ ...base, closedAtMs: 4 }), { ok: false, message: 'This post has ended.' });
   assert.equal(responseLine('cheer', 1, []), '1 cheer');
