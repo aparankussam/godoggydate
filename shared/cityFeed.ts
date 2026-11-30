@@ -18,9 +18,9 @@ export const POST_TEMPLATES: Record<
   { label: string; emoji: string; prompt: string; placeRequired: boolean; expiryHours: number }
 > = {
   ask: { label: 'Ask the Pack', emoji: '💬', prompt: 'What do you want to ask the neighbors?', placeRequired: false, expiryHours: 72 },
-  recommend: { label: 'Recommend', emoji: '⭐', prompt: 'What should neighbors try, and why?', placeRequired: false, expiryHours: 14 * 24 },
+  recommend: { label: 'Sniff Spots', emoji: '⭐', prompt: 'Which kind of place are you looking for?', placeRequired: false, expiryHours: 7 * 24 },
   free_lend: { label: 'Up for Grabs', emoji: '🎁', prompt: 'What are you giving away or lending?', placeRequired: false, expiryHours: 7 * 24 },
-  walk_buddy: { label: 'Walkies Wanted', emoji: '🦮', prompt: 'When and where are you walking?', placeRequired: true, expiryHours: 24 },
+  walk_buddy: { label: 'Walkies', emoji: '🦮', prompt: 'When and where are you walking?', placeRequired: true, expiryHours: 24 },
   found_dog: { label: 'Found a Pup', emoji: '🔎', prompt: 'Where did you find a dog? Describe them.', placeRequired: true, expiryHours: 72 },
   heads_up: { label: 'Heads Up', emoji: '⚠️', prompt: 'What should dog owners nearby watch out for? A coyote, a loose dog, algae, glass or poison bait.', placeRequired: true, expiryHours: 48 },
   sitter_swap: { label: 'Sitter Swap', emoji: '🤝', prompt: 'Need a sitter, or can you help? Neighbors trade dog-sitting, no money. Say when.', placeRequired: false, expiryHours: 7 * 24 },
@@ -52,9 +52,32 @@ export const CITY_FEED_LIMITS = {
   chatPushGapMs: 10 * 60 * 1000,
 } as const;
 
-/** When a post stops showing: the template's lifetime from creation. */
-export function postExpiresAtMs(template: PostTemplate, createdAtMs: number): number {
+/** A walk with a start time keeps showing this long after it starts. */
+export const WALK_SHOWN_AFTER_START_MS = 2 * 60 * 60 * 1000;
+/** Walks can start at most this far ahead (any time on the 7th day). */
+const WALK_MAX_AHEAD_MS = 8 * 24 * 60 * 60 * 1000;
+
+/** The only kinds of post that may carry a photo. */
+export const PHOTO_TEMPLATES: readonly PostTemplate[] = ['free_lend', 'found_dog'];
+
+export type SitterSwap = 'need' | 'offer';
+export const SITTER_SWAP_LABELS: Record<SitterSwap, string> = { need: 'Need a sitter', offer: 'Can help' };
+
+function isSitterSwap(value: unknown): value is SitterSwap {
+  return value === 'need' || value === 'offer';
+}
+
+/** When a post stops showing: 2 hours after a walk's start, else the template's lifetime from creation. */
+export function postExpiresAtMs(template: PostTemplate, createdAtMs: number, startsAtMs?: number): number {
+  if (template === 'walk_buddy' && startsAtMs) return startsAtMs + WALK_SHOWN_AFTER_START_MS;
   return createdAtMs + POST_TEMPLATES[template].expiryHours * 60 * 60 * 1000;
+}
+
+/** Why a walk can't start then, or null when it can. */
+export function walkStartProblem(startsAtMs: number, nowMs: number): string | null {
+  if (startsAtMs <= nowMs) return 'Pick a time that hasn’t passed.';
+  if (startsAtMs - nowMs > WALK_MAX_AHEAD_MS) return 'Walks can be planned up to 7 days ahead.';
+  return null;
 }
 
 export function isPostLive(post: { expiresAtMs: number }, nowMs: number): boolean {
@@ -87,10 +110,22 @@ export interface PostInput {
   text: string;
   place: string;
   category?: RecommendCategory;
+  /** Walks only: the start, with the poster's wall-clock day ('YYYY-MM-DD') and time ('HH:MM'). */
+  startsAtMs?: number;
+  localDate?: string;
+  localTime?: string;
+  /** Sitter Swap only. */
+  swap?: SitterSwap;
 }
 
+const LOCAL_DATE = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
+const LOCAL_TIME = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
 /** Shape check only (the content filter and contact-detail check run next to it). */
-export function validatePostFields(input: { template?: unknown; text?: unknown; place?: unknown; category?: unknown }):
+export function validatePostFields(input: {
+  template?: unknown; text?: unknown; place?: unknown; category?: unknown;
+  startsAtMs?: unknown; localDate?: unknown; localTime?: unknown; swap?: unknown;
+}):
   | { ok: true; value: PostInput }
   | { ok: false; message: string } {
   const template = input.template;
@@ -99,7 +134,19 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
   }
   const text = typeof input.text === 'string' ? input.text.replace(/\s+/g, ' ').trim() : '';
   const place = typeof input.place === 'string' ? input.place.replace(/\s+/g, ' ').trim() : '';
-  if (!text) return { ok: false, message: 'Write a few words first.' };
+  // Start fields count only on walks; elsewhere they're dropped like a stray category.
+  const startFields = template === 'walk_buddy' ? [input.startsAtMs, input.localDate, input.localTime] : [];
+  const sent = startFields.filter((f) => f !== undefined && f !== null).length;
+  let start: { startsAtMs: number; localDate: string; localTime: string } | null = null;
+  if (sent > 0) {
+    const { startsAtMs, localDate, localTime } = input;
+    const valid = sent === 3 && typeof startsAtMs === 'number' && Number.isFinite(startsAtMs) && startsAtMs > 0
+      && typeof localDate === 'string' && LOCAL_DATE.test(localDate)
+      && typeof localTime === 'string' && LOCAL_TIME.test(localTime);
+    if (!valid) return { ok: false, message: 'Pick a day and a time.' };
+    start = { startsAtMs: startsAtMs as number, localDate: localDate as string, localTime: localTime as string };
+  }
+  if (!text && !start) return { ok: false, message: 'Write a few words first.' };
   if (text.length > CITY_FEED_LIMITS.maxTextLength) {
     return { ok: false, message: `Keep it to ${CITY_FEED_LIMITS.maxTextLength} characters.` };
   }
@@ -115,7 +162,11 @@ export function validatePostFields(input: { template?: unknown; text?: unknown; 
   const category = template === 'recommend' && RECOMMEND_CATEGORY_KEYS.includes(input.category as RecommendCategory)
     ? (input.category as RecommendCategory)
     : undefined;
-  return { ok: true, value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}) } };
+  const swap = template === 'sitter_swap' && isSitterSwap(input.swap) ? input.swap : undefined;
+  return {
+    ok: true,
+    value: { template: template as PostTemplate, text, place, ...(category ? { category } : {}), ...(start ?? {}), ...(swap ? { swap } : {}) },
+  };
 }
 
 // ── Contact details ────────────────────────────────────────────────────────────
@@ -297,11 +348,18 @@ export function applyResponse(counts: ResponseCounts, previous: ResponseKind | n
   return out;
 }
 
+/** A one-tap button's label: "Yes please" answers a Sitter Swap offer. */
+export function responseLabel(post: Pick<CityPost, 'template' | 'swap'>, kind: ResponseKind): string {
+  if (post.template === 'sitter_swap' && post.swap === 'offer' && kind === 'help') return 'Yes please';
+  return POST_RESPONSES[post.template]?.find((r) => r.kind === kind)?.label ?? '';
+}
+
 /** The summary under a post, or null when nobody has given that answer. Dog
  *  names are only used for 'in', the one answer everyone may see. */
-export function responseLine(kind: ResponseKind, count: number, names: string[]): string | null {
+export function responseLine(kind: ResponseKind, count: number, names: string[], swap?: SitterSwap): string | null {
   if (count <= 0) return null;
   const one = count === 1;
+  if (kind === 'help' && swap === 'offer') return `${count} ${one ? 'neighbor says' : 'neighbors say'} yes please`;
   switch (kind) {
     case 'in': {
       const shown = names.slice(0, count);
@@ -353,6 +411,14 @@ export interface CityPost {
   chatId?: string;
   /** Set only when the post closes as gifted, which is public by design. */
   giftedTo?: { uid: string; dogName: string };
+  /** A walk's start; 0 on other posts and older builds' walks. */
+  startsAtMs: number;
+  localDate?: string;
+  localTime?: string;
+  swap?: SitterSwap;
+  photoUrl?: string;
+  /** A Sniff Spots request made by askPlaceRec; it doesn't count toward the live-post limit. */
+  fromAsk: boolean;
 }
 
 /** A cityPosts/ document as read by the apps; older posts lack some fields. */
@@ -381,7 +447,66 @@ export function toCityPost(id: string, data: Record<string, unknown>): CityPost 
     ...(typeof data.chatId === 'string' ? { chatId: data.chatId } : {}),
     ...(giftedTo && typeof giftedTo.uid === 'string' && typeof giftedTo.dogName === 'string'
       ? { giftedTo: { uid: giftedTo.uid, dogName: giftedTo.dogName } } : {}),
+    startsAtMs: typeof data.startsAtMs === 'number' ? data.startsAtMs : 0,
+    ...(typeof data.localDate === 'string' ? { localDate: data.localDate } : {}),
+    ...(typeof data.localTime === 'string' ? { localTime: data.localTime } : {}),
+    ...(isSitterSwap(data.swap) ? { swap: data.swap } : {}),
+    ...(typeof data.photoUrl === 'string' ? { photoUrl: data.photoUrl } : {}),
+    fromAsk: data.fromAsk === true,
   };
+}
+
+/** Whether a post counts toward the live-post limit: Sniff Spots requests don't. */
+export function countsTowardLimit(post: { fromAsk?: boolean }): boolean {
+  return post.fromAsk !== true;
+}
+
+// ── Walk times ─────────────────────────────────────────────────────────────────
+
+/** When a walk starts, or when it was posted for older builds' walks. */
+export function walkStartMs(post: CityPost): number {
+  return post.startsAtMs || post.createdAtMs;
+}
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+/** 'YYYY-MM-DD' in the device's time zone. */
+export function localDateOf(ms: number): string {
+  const d = new Date(ms);
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+function nextLocalDate(ms: number): string {
+  const d = new Date(ms);
+  return localDateOf(new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1, 12).getTime());
+}
+
+/** '17:30' as '5:30 PM'; '' when malformed. */
+export function clockLabel(localTime: string): string {
+  const m = LOCAL_TIME.exec(localTime);
+  if (!m) return '';
+  const hours = Number(m[1]);
+  return `${hours % 12 || 12}:${m[2]} ${hours < 12 ? 'AM' : 'PM'}`;
+}
+
+const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/** "Today 5:30 PM", "Tomorrow 8:00 AM" or "Sat 9:00 AM"; '' for a walk without a start. */
+export function walkWhen(post: CityPost, nowMs: number): string {
+  const time = clockLabel(post.localTime ?? '');
+  const date = post.localDate ?? '';
+  if (!post.startsAtMs || !time || !LOCAL_DATE.test(date)) return '';
+  if (date === localDateOf(nowMs)) return `Today ${time}`;
+  if (date === nextLocalDate(nowMs)) return `Tomorrow ${time}`;
+  const [y, mo, d] = date.split('-').map(Number);
+  return `${WEEKDAYS[new Date(y, mo - 1, d).getDay()]} ${time}`;
+}
+
+/** The heading a walk lists under; one already started (an earlier day) is Today. */
+export function walkGroup(post: CityPost, nowMs: number): 'Today' | 'Tomorrow' | 'This week' {
+  const date = post.startsAtMs && post.localDate && LOCAL_DATE.test(post.localDate) ? post.localDate : localDateOf(walkStartMs(post));
+  if (date <= localDateOf(nowMs)) return 'Today';
+  return date === nextLocalDate(nowMs) ? 'Tomorrow' : 'This week';
 }
 
 export function visiblePosts(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
@@ -412,7 +537,8 @@ export async function fillPage<C>(
 
 export type CategoryCounts = {
   all: number;
-  byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost }>;
+  /** `places` (Sniff Spots only): places plus new spots in the city. */
+  byTemplate: Record<PostTemplate, { count: number; newCount: number; newest?: CityPost; places?: number }>;
 };
 
 /** Tile counts without the live posts of blocked authors, which count queries can't leave out. */
@@ -494,16 +620,21 @@ export function applyPostChanges(posts: CityPost[], changes: ReadonlyMap<string,
   });
 }
 
-/** A list's order. Outside All, closed posts go last; Ask puts unanswered live posts first. */
+/** A list's order. Outside All, closed posts go last; Ask puts unanswered live posts first;
+ *  Up for Grabs puts claimed or picked posts after available ones; walks go soonest first. */
 export function sortForList(template: PostTemplate | 'all', posts: CityPost[], nowMs: number): CityPost[] {
   const byActivity = template === 'all' || template === 'ask';
   const rank = (p: CityPost) => {
     if (template === 'all') return 0;
-    if (p.closedAtMs > 0) return 2;
+    if (p.closedAtMs > 0) return 3;
+    if (template === 'free_lend' && (p.claimed || p.pickedAtMs > 0)) return 2;
     return template === 'ask' && p.replyCount === 0 && isPostLive(p, nowMs) ? 0 : 1;
   };
-  return [...posts].sort((a, b) => rank(a) - rank(b)
-    || (byActivity ? b.activityAtMs - a.activityAtMs : b.createdAtMs - a.createdAtMs));
+  const order = (a: CityPost, b: CityPost) => {
+    if (template === 'walk_buddy') return walkStartMs(a) - walkStartMs(b);
+    return byActivity ? b.activityAtMs - a.activityAtMs : b.createdAtMs - a.createdAtMs;
+  };
+  return [...posts].sort((a, b) => rank(a) - rank(b) || order(a, b));
 }
 
 // ── Private chats ──────────────────────────────────────────────────────────────
@@ -612,9 +743,21 @@ export function shorten(text: string, max: number): string {
   return chars.length > max ? `${chars.slice(0, max).join('')}…` : text;
 }
 
+/** Whether a tile shows as empty (dashed): Sniff Spots also needs no places. */
+export function isTileEmpty(template: PostTemplate, count: number, places?: number): boolean {
+  return count <= 0 && !(template === 'recommend' && (places ?? 0) > 0);
+}
+
 /** The line under a category tile. */
-export function tileDetail(template: PostTemplate, count: number, newCount: number, newest?: CityPost): string {
-  if (count <= 0) return EMPTY_TILE[template];
+export function tileDetail(
+  template: PostTemplate, count: number, newCount: number, newest?: CityPost, nowMs: number = Date.now(), places?: number,
+): string {
+  if (isTileEmpty(template, count, places)) return EMPTY_TILE[template];
+  if (template === 'recommend' && places !== undefined) {
+    return `${places} ${places === 1 ? 'place' : 'places'} · ${count} asking`;
+  }
+  const when = newest && template === 'walk_buddy' ? walkWhen(newest, nowMs) : '';
+  if (when) return `Next: ${when}`;
   if (newest && template === 'heads_up') return shorten(newest.text, 28);
   if (newest && template === 'found_dog') return `Near ${newest.place}`;
   return newCount > 0 ? `${newCount} new` : 'Nothing new';

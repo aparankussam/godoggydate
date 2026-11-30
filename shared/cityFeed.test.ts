@@ -44,6 +44,16 @@ import {
   chatOther,
   isChatNew,
   hasContactDetails,
+  walkStartProblem,
+  walkStartMs,
+  walkWhen,
+  walkGroup,
+  clockLabel,
+  responseLabel,
+  countsTowardLimit,
+  isTileEmpty,
+  POST_TEMPLATES,
+  PHOTO_TEMPLATES,
 } from './cityFeed.ts';
 import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -413,4 +423,80 @@ test('a standing pick stops new answers, except on Found a Pup', () => {
 test('the pick button is named for the post', () => {
   assert.deepEqual((['free_lend', 'sitter_swap', 'found_dog'] as const).map(pickLabel),
     ['Pick who gets it', 'Pick a sitter swap', 'Pick the owner']);
+});
+
+const HOUR = H;
+const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime(); // December 2026
+const walk = (over: Record<string, unknown> = {}, id = 'p') => post({ template: 'walk_buddy', ...over }, id);
+
+test('walk start problems and expiry', () => {
+  const now = at(1, 9);
+  assert.equal(walkStartProblem(now, now), 'Pick a time that hasn’t passed.');
+  assert.equal(walkStartProblem(at(9, 8), now), null);
+  assert.equal(walkStartProblem(at(9, 10), now), 'Walks can be planned up to 7 days ahead.');
+  assert.equal(postExpiresAtMs('walk_buddy', now, at(1, 17)), at(1, 19));
+  assert.equal(postExpiresAtMs('walk_buddy', now), now + 24 * HOUR);
+  assert.equal(postExpiresAtMs('recommend', now), now + 7 * DAY);
+});
+
+test('walk fields', () => {
+  const start = { template: 'walk_buddy', text: '', place: 'Zilker', startsAtMs: 5, localDate: '2026-12-01', localTime: '17:30' };
+  assert.equal(validatePostFields(start).ok, true);
+  assert.deepEqual(validatePostFields({ ...start, localTime: '5pm' }), { ok: false, message: 'Pick a day and a time.' });
+  assert.deepEqual(validatePostFields({ ...start, startsAtMs: undefined, localDate: undefined, localTime: undefined }),
+    { ok: false, message: 'Write a few words first.' });
+  const onAsk = validatePostFields({ ...start, template: 'ask', text: 'Vet?' });
+  assert.equal(onAsk.ok && onAsk.value.startsAtMs, undefined);
+  const swap = validatePostFields({ template: 'sitter_swap', text: 'Fri night', place: '', swap: 'offer' });
+  assert.equal(swap.ok && swap.value.swap, 'offer');
+  const badSwap = validatePostFields({ template: 'sitter_swap', text: 'Fri night', place: '', swap: 'maybe' });
+  assert.equal(badSwap.ok && badSwap.value.swap, undefined);
+});
+
+test('walk time words, groups and order', () => {
+  const now = at(1, 9);
+  const today = walk({ startsAtMs: at(1, 17, 30), localDate: '2026-12-01', localTime: '17:30' }, 't');
+  const tomorrow = walk({ startsAtMs: at(2, 8), localDate: '2026-12-02', localTime: '08:00' }, 'm');
+  const sat = walk({ startsAtMs: at(5, 9), localDate: '2026-12-05', localTime: '09:00' }, 's');
+  assert.equal(walkWhen(today, now), 'Today 5:30 PM');
+  assert.equal(walkWhen(tomorrow, now), 'Tomorrow 8:00 AM');
+  assert.equal(walkWhen(sat, now), 'Sat 9:00 AM');
+  assert.deepEqual([today, tomorrow, sat].map((p) => walkGroup(p, now)), ['Today', 'Tomorrow', 'This week']);
+  assert.equal(clockLabel('00:15'), '12:15 AM'); assert.equal(clockLabel('x'), '');
+  assert.equal(tileDetail('walk_buddy', 3, 0, today, now), 'Next: Today 5:30 PM');
+  assert.deepEqual(sortForList('walk_buddy', [sat, today, tomorrow], now).map((p) => p.id), ['t', 'm', 's']);
+});
+
+test('walks without a start time', () => {
+  const now = at(1, 9);
+  const old = walk({ createdAtMs: at(1, 7), expiresAtMs: at(2, 7) });
+  assert.equal(walkStartMs(old), at(1, 7));
+  assert.equal(walkGroup(old, now), 'Today');
+  assert.equal(walkWhen(old, now), '');
+  assert.equal(tileDetail('walk_buddy', 1, 1, old, now), '1 new');
+});
+
+test('sitter swap labels, asks, photos and tiles', () => {
+  assert.equal(POST_TEMPLATES.recommend.label, 'Sniff Spots'); assert.equal(POST_TEMPLATES.walk_buddy.label, 'Walkies');
+  assert.equal(responseLabel({ template: 'sitter_swap', swap: 'offer' }, 'help'), 'Yes please');
+  assert.equal(responseLabel({ template: 'sitter_swap' }, 'help'), 'I can help');
+  assert.equal(responseLine('help', 2, [], 'offer'), '2 neighbors say yes please');
+  assert.equal(responseLine('help', 1, [], 'offer'), '1 neighbor says yes please');
+  assert.equal(countsTowardLimit(post({ fromAsk: true })), false); assert.equal(countsTowardLimit(post()), true);
+  assert.deepEqual(PHOTO_TEMPLATES, ['free_lend', 'found_dog']);
+  assert.equal(tileDetail('recommend', 2, 0, undefined, 0, 12), '12 places · 2 asking');
+  assert.equal(tileDetail('recommend', 0, 0, undefined, 0, 1), '1 place · 0 asking');
+  assert.equal(tileDetail('recommend', 0, 0, undefined, 0, 0), 'Ask the first one');
+  assert.equal(isTileEmpty('recommend', 0, 1), false); assert.equal(isTileEmpty('ask', 0), true);
+  const picked = post({ template: 'free_lend', createdAtMs: 300, pickedAtMs: 310, chatId: 'c' }, 'picked');
+  const free = post({ template: 'free_lend', createdAtMs: 200 }, 'free');
+  assert.deepEqual(sortForList('free_lend', [picked, free], 1000).map((p) => p.id), ['free', 'picked']);
+});
+
+test('new post fields read safely', () => {
+  const p = post({ startsAtMs: 'x', localDate: 5, localTime: '17:30', swap: 'maybe', photoUrl: 'https://p', fromAsk: 'yes' });
+  assert.equal(p.startsAtMs, 0); assert.equal(p.localDate, undefined); assert.equal(p.localTime, '17:30');
+  assert.equal(p.swap, undefined); assert.equal(p.photoUrl, 'https://p'); assert.equal(p.fromAsk, false);
+  assert.equal(post({ swap: 'need', startsAtMs: 7 }).swap, 'need');
+  assert.equal(post({ startsAtMs: 7 }).startsAtMs, 7);
 });
