@@ -230,3 +230,20 @@ test('summary sentence', () => {
     assert.equal(form.summarySentence({ ...today, ...bad }, NY, now), '');
   }
 });
+
+test('a half-typed year in the edit form neither throws nor saves', () => {
+  const now = t(2026, 11, 30);
+  const once: Reminder = { ...legacy, timeZone: NY, time: '09:00', recurrenceDays: undefined };
+  const monthly: Reminder = { ...once, repeat: { every: 1, unit: 'month' }, recurrenceDays: 30, anchorDay: 10 };
+  for (const r of [once, monthly, legacy]) {
+    const initial = form.draftFromReminder(r);
+    // What a date box reports while 2027 is typed, then the earliest year it can reach.
+    for (const [date, time] of [['0002-12-15'], ['0020-12-15'], ['0202-12-15'], ['0100-01-01', '00:00']]) {
+      const d = { ...initial, date, time: time ?? initial.time };
+      assert.doesNotMatch(form.summarySentence(d, NY, now, { r, initial }), /NaN|undefined/);
+      assert.match(form.draftProblem(d, initial, now) ?? '', /^Pick a date/);
+    }
+  }
+  const early: Reminder = { ...once, dueDate: new Date('0202-12-15T17:00:00Z').getTime() };
+  assert.equal(form.draftFromReminder(early).date, '0202-12-15');
+});

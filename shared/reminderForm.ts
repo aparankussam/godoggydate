@@ -27,7 +27,7 @@ const UNIT_ADVERB: Record<RepeatUnit, string> = { day: 'Daily', week: 'Weekly', 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 const two = (n: number) => String(n).padStart(2, '0');
-const isoDate = (d: Date) => `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+const isoDate = (d: Date) => `${String(d.getFullYear()).padStart(4, '0')}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
 const clockOf = (d: Date) => `${two(d.getHours())}:${two(d.getMinutes())}`;
 // By code point, so a cut never leaves half an emoji.
 const clip = (s: string, max: number) => Array.from(s.trim()).slice(0, max).join('');
