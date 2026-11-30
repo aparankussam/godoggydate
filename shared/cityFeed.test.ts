@@ -11,6 +11,7 @@ import {
   responseGate,
   applyResponse,
   responseLine,
+  POST_RESPONSES,
   type FeedItem,
 } from './cityFeed.ts';
 
@@ -75,6 +76,21 @@ test('answer gate', () => {
     { blocked: true }, { kind: 'want' as const }, { template: 'recommend' as const }]) {
     assert.equal(responseGate({ ...base, ...bad }).ok, false, JSON.stringify(bad));
   }
+});
+
+test('who sees each answer (privacy contract)', () => {
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(POST_RESPONSES).map(([t, list]) => [t, list.map((r) => [r.kind, r.visibility])])),
+    {
+      walk_buddy: [['in', 'everyone']],
+      free_lend: [['want', 'author']],
+      sitter_swap: [['help', 'author']],
+      ask: [['same', 'none']],
+      heads_up: [['seen', 'none'], ['all_clear', 'none']],
+      found_dog: [['mine', 'author'], ['seen', 'author']],
+      recommend: [],
+    },
+  );
 });
 
 test('counts follow one answer per member', () => {
