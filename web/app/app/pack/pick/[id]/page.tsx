@@ -7,7 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import ConfirmDialog from '../../../../../components/neighbarkhood/ConfirmDialog';
-import { DogPhoto } from '../../../../../components/neighbarkhood/PostCard';
+import { DogLink, DogPhoto } from '../../../../../components/neighbarkhood/PostCard';
 import SignInGate from '../../../../../components/SignInGate';
 import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
@@ -140,13 +140,18 @@ export default function PickPage({ params }: { params: { id: string } }) {
             const picked = data.current?.pickedUid === row.uid;
             return (
               <li key={row.uid} className="card space-y-2.5 p-4">
-                <div className="flex items-center gap-2.5">
-                  <DogPhoto dog={row.dog} />
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-[16px] font-black text-brown">{name}</p>
-                    {facts && <p className="break-words text-[14px] font-bold text-brown-mid">{facts}</p>}
-                    {row.miles !== null && <p className="text-[13px] font-bold text-brown-mid">{row.miles} mi away</p>}
-                  </div>
+                <div className="flex">
+                  <DogLink
+                    uid={row.uid} name={name}
+                    hint={[facts, row.miles === null ? '' : `${row.miles} mi away`].filter(Boolean).join(', ') || undefined}
+                  >
+                    <DogPhoto dog={row.dog} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-[16px] font-black text-brown">{name}</p>
+                      {facts && <p className="break-words text-[14px] font-bold text-brown-mid">{facts}</p>}
+                      {row.miles !== null && <p className="text-[13px] font-bold text-brown-mid">{row.miles} mi away</p>}
+                    </div>
+                  </DogLink>
                 </div>
                 {row.reply && <p className="break-words text-[16px] font-bold text-brown">“{shorten(row.reply.text, 80)}”</p>}
                 <button

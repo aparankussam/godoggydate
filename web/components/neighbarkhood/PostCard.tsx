@@ -5,7 +5,7 @@
 // Mirrors mobile/components/neighbarkhood/PostCard.tsx. Answer rules and wording
 // live in shared/cityFeed.ts; reads and writes in lib/cityFeed.ts.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
 import { packDayErrorMessage } from '../../lib/packDay';
@@ -58,6 +58,25 @@ export function DogPhoto({ dog }: { dog?: Attendee }) {
     <span className="flex h-12 w-12 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream-dark text-brown">
       <Icon name="paw" size={24} />
     </span>
+  );
+}
+
+/** A dog's photo and name, linking to its card. */
+export function DogLink({ uid, name, hint, children }: { uid: string; name: string; hint?: string; children: React.ReactNode }) {
+  const hintId = useId();
+  return (
+    <>
+      <Link
+        href={`/app/pack/dog/${uid}`}
+        aria-label={`${name}’s dog card`}
+        aria-describedby={hint ? hintId : undefined}
+        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2.5"
+      >
+        {children}
+      </Link>
+      {/* The label replaces the link's text, so the rest is read from here. */}
+      {hint && <span id={hintId} hidden>{hint}</span>}
+    </>
   );
 }
 
@@ -239,11 +258,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           </>
         )}
         <div className="flex items-center gap-2.5">
-          <DogPhoto dog={dog} />
-          <div className="min-w-0 flex-1">
-            <p className="break-words text-[16px] font-black text-brown">{dogName}</p>
-            {facts && <p className="break-words text-[14px] font-bold text-brown-mid">{facts}</p>}
-          </div>
+          <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
+            <DogPhoto dog={dog} />
+            <div className="min-w-0 flex-1">
+              <p className="break-words text-[16px] font-black text-brown">{dogName}</p>
+              {facts && <p className="break-words text-[14px] font-bold text-brown-mid">{facts}</p>}
+            </div>
+          </DogLink>
           {!own && (
             <ReportProfileMenu
               variant="dots"
@@ -363,13 +384,17 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           <ul className="space-y-2.5">
             {names.map((n) => {
               const row = cardFor(n.uid);
+              const name = row?.name ?? 'A neighbor’s dog';
+              const said = options.find((o) => o.kind === n.kind)?.label;
               return (
-                <li key={n.uid} className="flex items-center gap-2.5">
-                  <DogPhoto dog={row} />
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-[16px] font-black text-brown">{row?.name ?? 'A neighbor’s dog'}</p>
-                    <p className="text-[14px] font-bold text-brown-mid">{options.find((o) => o.kind === n.kind)?.label}</p>
-                  </div>
+                <li key={n.uid} className="flex">
+                  <DogLink uid={n.uid} name={name} hint={said}>
+                    <DogPhoto dog={row} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-[16px] font-black text-brown">{name}</p>
+                      <p className="text-[14px] font-bold text-brown-mid">{said}</p>
+                    </div>
+                  </DogLink>
                 </li>
               );
             })}

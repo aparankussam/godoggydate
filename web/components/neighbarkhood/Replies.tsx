@@ -12,7 +12,7 @@ import type { CityPost, CityReply } from '../../../shared/cityFeed';
 import ReportProfileMenu from '../ReportProfileMenu';
 import { Icon } from '../icons';
 import ConfirmDialog from './ConfirmDialog';
-import { ago, BUTTON, DogPhoto } from './PostCard';
+import { ago, BUTTON, DogLink, DogPhoto } from './PostCard';
 
 export interface RepliesProps {
   post: CityPost;
@@ -106,11 +106,13 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
             return (
               <li key={r.id} className="space-y-1.5">
                 <div className="flex items-center gap-2.5">
-                  <DogPhoto dog={dog} />
-                  <div className="min-w-0 flex-1">
-                    <p className="break-words text-[16px] font-black text-brown">{name}</p>
-                    <p className="text-[13px] font-bold text-brown-mid">{ago(r.createdAtMs)}</p>
-                  </div>
+                  <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
+                    <DogPhoto dog={dog} />
+                    <div className="min-w-0 flex-1">
+                      <p className="break-words text-[16px] font-black text-brown">{name}</p>
+                      <p className="text-[13px] font-bold text-brown-mid">{ago(r.createdAtMs)}</p>
+                    </div>
+                  </DogLink>
                   {r.uid !== uid && (
                     <ReportProfileMenu
                       variant="dots"
