@@ -73,6 +73,10 @@ export default function SniffSpots({ uid, reloadToken }: { uid: string; reloadTo
       Alert.alert('That didn’t go through', own ? 'Please try again.' : placeErrorMessage(error, 'Please try again.'));
     }
     await load();
+    // places/ and newSpots/ are rebuilt by a server trigger after the tag write, so
+    // the read above can miss it (a removed last tag still listed). Read again later.
+    // shortcut: a fixed wait, not a listener; move to onSnapshot if the trigger ever lags more.
+    setTimeout(() => void load(), 2500);
     savingRef.current = false;
     setSaving(null);
   }
