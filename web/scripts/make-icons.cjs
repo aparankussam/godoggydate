@@ -11,7 +11,7 @@ chat check chevron-down chevron-left chevron-right chevron-up clipboard-check cl
 dog email export-variant fire flashlight heart help-circle hospital-box image image-multiple lock map map-marker map-marker-path
 medal message-text note-edit note-text palette paw pencil phone-alert gesture-tap puzzle star star-outline tennis-ball
 trophy tree microphone sticker-emoji content-cut home school
-view-grid gift handshake chat-question magnify dog-side`.split(/\s+/).filter(Boolean);
+view-grid gift handshake chat-question magnify dog-side comment-outline dots-horizontal`.split(/\s+/).filter(Boolean);
 
 const u16 = (o) => buf.readUInt16BE(o), i16 = (o) => buf.readInt16BE(o), u32 = (o) => buf.readUInt32BE(o);
 const tables = {};

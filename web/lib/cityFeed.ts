@@ -69,8 +69,7 @@ export async function createCityPost(input: { template: PostTemplate; text: stri
 }
 
 /** Author only: closes the post with an outcome, or deletes it. */
-// shortcut: 'claim' is accepted until PostCard drops "Mark claimed".
-export async function updateCityPost(postId: string, action: EndingAction | 'claim'): Promise<void> {
+export async function updateCityPost(postId: string, action: EndingAction): Promise<void> {
   await callable<{ postId: string; action: string }, { ok: boolean }>('updateCityPost')({ postId, action });
 }
 

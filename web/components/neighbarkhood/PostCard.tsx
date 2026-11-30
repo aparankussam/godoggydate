@@ -1,18 +1,25 @@
 'use client';
 // web/components/neighbarkhood/PostCard.tsx
-// One Neighbarkhood post: who wrote it, what it says, and its one-tap answers.
+// One Neighbarkhood post: who wrote it, what it says, its one-tap answers and
+// how its poster ends it; once closed, the outcome and Cheer.
 // Mirrors mobile/components/neighbarkhood/PostCard.tsx. Answer rules and wording
 // live in shared/cityFeed.ts; reads and writes in lib/cityFeed.ts.
 
 import { useEffect, useRef, useState } from 'react';
-import { loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import Link from 'next/link';
+import { emitPostChanged, loadPost, loadResponses, respondCityPost, updateCityPost } from '../../lib/cityFeed';
+import { packDayErrorMessage } from '../../lib/packDay';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
-import { applyResponse, isPostLive, POST_RESPONSES, POST_TEMPLATES, responseLine, timeLeft } from '../../../shared/cityFeed';
-import type { CityPost, ResponseKind } from '../../../shared/cityFeed';
+import {
+  applyResponse, closeOutcome, ENDINGS, isPostShown, latestActivity, mainEnding, moreEndings, outcomeLine,
+  POST_RESPONSES, POST_TEMPLATES, responseLine, shorten, timeLeft,
+} from '../../../shared/cityFeed';
+import type { CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 import ReportProfileMenu from '../ReportProfileMenu';
+import ConfirmDialog from './ConfirmDialog';
 import { Icon } from '../icons';
 
 export interface PostCardProps {
@@ -24,24 +31,24 @@ export interface PostCardProps {
   /** Pass a state-held set: a new one reloads the answers. */
   blocked: ReadonlySet<string>;
   /** With a post: it changed, so replace it, and drop any load already in flight.
-   *  Without: it was claimed, deleted, found gone or its author blocked, so
-   *  reload (including the blocked set). */
+   *  Without: it was deleted, found gone or its author blocked, so reload
+   *  (including the blocked set). */
   onChanged: (updated?: CityPost) => void;
-  /** Adds the "Who's in" list under the card (the post page). */
+  /** The post page: adds the "Who's in" list and drops the Reply / See replies link. */
   showWho?: boolean;
 }
 
 type Answers = Awaited<ReturnType<typeof loadResponses>>;
 
-const BUTTON = 'chip min-h-[44px] px-4 disabled:cursor-default disabled:opacity-50';
+export const BUTTON = 'chip min-h-[44px] px-4 disabled:cursor-default disabled:opacity-50';
 
-function ago(ms: number): string {
+export function ago(ms: number): string {
   const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
   if (mins < 60) return `${mins}m ago`;
   return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
 }
 
-function DogPhoto({ dog }: { dog?: Attendee }) {
+export function DogPhoto({ dog }: { dog?: Attendee }) {
   return dog?.photo ? (
     // eslint-disable-next-line @next/next/no-img-element
     <img src={dog.photo} alt={`Photo of ${dog.name}`} className="h-12 w-12 flex-none rounded-full border-2 border-brown object-cover" />
@@ -61,16 +68,21 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [cards, setCards] = useState<Attendee[]>([]);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [closed, setClosed] = useState(false); // claimed, deleted or blocked: gone even if the reload fails
+  const [more, setMore] = useState(false); // the other endings are showing
+  const [confirming, setConfirming] = useState<EndingAction | null>(null);
+  const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
+  const latestPost = useRef(post); // a reload during a save may replace the prop
 
   useEffect(() => {
+    latestPost.current = post;
     if (!savingRef.current) setCounts(post.responseCounts ?? {});
   }, [post]);
 
   useEffect(() => {
-    if (!POST_RESPONSES[post.template]?.length) return undefined;
+    // A closed post takes Cheer, whatever its template.
+    if (!post.closedAtMs && !POST_RESPONSES[post.template]?.length) return undefined;
     let active = true;
     const at = saves.current;
     setLoadFailed(false);
@@ -90,13 +102,20 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   }, [answerUids]);
 
   const template = POST_TEMPLATES[post.template];
-  if (closed || !template || blocked.has(post.authorUid)) return null;
+  if (gone || !template || blocked.has(post.authorUid)) return null;
 
   const own = post.authorUid === uid;
   const dogName = dog?.name ?? post.authorDogName;
   const facts = dog ? [dog.dog.breed, ageLabel(dog.dog.age)].filter(Boolean).join(' · ') : '';
   const mine = answers?.mine ?? null;
   const cardFor = (id: string) => cards.find((c) => c.uid === id);
+
+  const closed = post.closedAtMs > 0;
+  // Null when the newest replier is blocked, which hides the count and the preview.
+  const activity = latestActivity(post, blocked);
+  const reply = !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
+  const main = mainEnding(post.template);
+  const cheers = responseLine('cheer', counts.cheer ?? 0, []);
 
   function startSave() {
     savingRef.current = true;
@@ -111,6 +130,27 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     setSaving(false);
   }
 
+  function publish(next: CityPost) {
+    emitPostChanged(next.id, next);
+    onChanged(next);
+  }
+
+  function drop() {
+    setGone(true);
+    emitPostChanged(post.id, null);
+    onChanged();
+  }
+
+  /** After a refusal: the post may have changed, or the save may have landed. Ends the save. */
+  async function resync() {
+    // The refusal may be a new block, which the list's blocked set predates.
+    const [fresh, hidden] = await Promise.all([loadPost(post.id).catch(() => undefined), getBlockedUserIds(uid)]);
+    endSave();
+    setRetry((n) => n + 1);
+    if (hidden.has(post.authorUid) || fresh === null || (fresh && !isPostShown(fresh, Date.now()))) drop();
+    else if (fresh) publish(fresh);
+  }
+
   async function answer(kind: ResponseKind) {
     if (!answers || savingRef.current) return;
     startSave();
@@ -121,43 +161,65 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     setCounts(nextCounts);
     setAnswers({ mine: next, names: next && everyoneSees ? [...others, { uid, kind: next }] : others });
     const failure = await respondCityPost(post.id, next);
-    if (!failure) {
+    if (failure) {
+      setCounts(counts);
+      setAnswers(null); // unknown until read again
+      setError(failure);
+      await resync();
+    } else {
       endSave();
-      onChanged({ ...post, responseCounts: nextCounts });
-      return;
+      publish({ ...latestPost.current, responseCounts: nextCounts });
     }
-    // Roll back, then re-read: the post may have changed, or the save may have landed.
-    setCounts(counts);
-    setAnswers(answers);
-    setError(failure);
-    // The refusal may be a new block, which the list's blocked set predates.
-    const [fresh, hidden] = await Promise.all([loadPost(post.id).catch(() => undefined), getBlockedUserIds(uid)]);
-    setAnswers(null); // unknown until read again
-    endSave();
-    setRetry((n) => n + 1);
-    if (hidden.has(post.authorUid)) { setClosed(true); onChanged(); }
-    else if (fresh === null || (fresh && !isPostLive(fresh, Date.now()))) onChanged();
-    else if (fresh) onChanged(fresh);
   }
 
-  async function close(action: 'claim' | 'delete') {
+  async function end(action: EndingAction) {
     if (savingRef.current) return;
     startSave();
     try {
       await updateCityPost(post.id, action);
-      setClosed(true);
-      onChanged();
-    } catch {
-      setError('That didn’t go through. Please try again.');
-      setRetry((n) => n + 1); // an answers read in flight during the save was dropped
-    } finally {
-      endSave();
+    } catch (failure) {
+      setError(packDayErrorMessage(failure, 'That didn’t go through. Please try again.'));
+      await resync();
+      return;
     }
+    if (action === 'delete') {
+      endSave();
+      drop();
+      return;
+    }
+    const fresh = await loadPost(post.id).catch(() => undefined);
+    endSave();
+    setMore(false);
+    if (fresh === null) {
+      drop();
+      return;
+    }
+    const now = Date.now();
+    // Unreadable: show what the server writes for this ending.
+    publish(fresh ?? {
+      ...latestPost.current, claimed: true, closedAtMs: now, expiresAtMs: now, activityAtMs: now,
+      outcome: closeOutcome(post.template, action) ?? 'closed',
+    });
   }
+
+  const ending = (action: EndingAction) => (
+    <button key={action} type="button" className={BUTTON} disabled={saving} onClick={() => setConfirming(action)}>
+      {ENDINGS[action].label}
+    </button>
+  );
+
+  const text = <p className="break-words text-[16px] font-bold text-brown">{post.text}</p>;
 
   return (
     <div className="space-y-3">
       <article className="card space-y-2.5 p-4">
+        {closed && (
+          <>
+            <p className="rounded-xl bg-cream-dark px-3 py-2 text-[16px] font-black text-brown">{outcomeLine(post.outcome ?? 'closed')}</p>
+            <p aria-live="polite" className="text-[16px] font-black text-brown">{cheers}</p>
+            {text}
+          </>
+        )}
         <div className="flex items-center gap-2.5">
           <DogPhoto dog={dog} />
           <div className="min-w-0 flex-1">
@@ -170,7 +232,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               targetUserId={post.authorUid}
               targetName={`${dogName}’s human`}
               postId={post.id}
-              onBlocked={() => { setClosed(true); onChanged(); }}
+              onBlocked={drop}
             />
           )}
         </div>
@@ -179,22 +241,30 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           {post.category && PLACE_CATEGORIES[post.category] && (
             <span className="rounded-full border-2 border-brown px-2.5 py-0.5 text-[13px] font-black text-brown">{PLACE_CATEGORIES[post.category].label}</span>
           )}
-          <span className="text-[13px] font-bold text-brown-mid">{ago(post.createdAtMs)} · {post.claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}</span>
+          <span className="text-[13px] font-bold text-brown-mid">
+            {closed ? `Closed ${ago(post.closedAtMs)}` : `${ago(post.createdAtMs)} · ${post.claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
+          </span>
         </div>
-        <p className="break-words text-[16px] font-bold text-brown">{post.text}</p>
+        {!closed && text}
         {post.place && (
           <p className="flex items-center gap-1.5 break-words text-[14px] font-bold text-brown-mid">
             <Icon name="map-marker" /> <span className="min-w-0">{post.place}</span>
           </p>
         )}
         <div aria-live="polite">
-          {options.map((o) => {
+          {!closed && options.map((o) => {
             // Names only for 'in', the one answer everyone may see.
             const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
             const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames);
             return line ? <p key={o.kind} className="text-[15px] font-black text-brown">{line}</p> : null;
           })}
         </div>
+        {reply && (
+          <div>
+            <p className="text-[15px] font-black text-brown">{post.replyCount === 1 ? '1 reply' : `${post.replyCount} replies`}</p>
+            <p className="break-words text-[14px] font-bold text-brown-mid">{reply.actorName}: {shorten(reply.text, 80)}</p>
+          </div>
+        )}
         {loadFailed && !answers && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert" className="text-[14px] font-black text-brown">We couldn’t load the answers.</p>
@@ -204,7 +274,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
         {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
         <div className="flex flex-wrap gap-2">
           {/* A claimed post takes no new answers, but yours can still be removed. */}
-          {!own && options.filter((o) => !post.claimed || mine === o.kind).map((o) => (
+          {!own && !closed && options.filter((o) => !post.claimed || mine === o.kind).map((o) => (
             <button
               key={o.kind}
               type="button"
@@ -217,11 +287,40 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               {o.label}
             </button>
           ))}
-          {own && post.template === 'free_lend' && !post.claimed && (
-            <button type="button" className={BUTTON} disabled={saving} onClick={() => void close('claim')}>Mark claimed</button>
+          {!own && closed && (
+            <button
+              type="button"
+              aria-pressed={mine === 'cheer'}
+              disabled={!answers || saving}
+              onClick={() => void answer('cheer')}
+              className={`${BUTTON} ${mine === 'cheer' ? 'chip-active' : ''}`}
+            >
+              {mine === 'cheer' && <Icon name="check" />}
+              Cheer
+            </button>
           )}
-          {own && (
-            <button type="button" className={BUTTON} disabled={saving} onClick={() => void close('delete')}>Delete</button>
+          {!showWho && (!closed || post.replyCount > 0) && (
+            <Link href={`/app/pack/post/${post.id}`} className={BUTTON}>
+              <Icon name="comment-outline" />
+              {closed ? 'See replies' : 'Reply'}
+            </Link>
+          )}
+          {own && closed && ending('delete')}
+          {own && !closed && (
+            <>
+              {main && ending(main)}
+              <button
+                type="button"
+                className={BUTTON}
+                aria-expanded={more}
+                aria-label="More ways to end this post"
+                onClick={() => setMore((open) => !open)}
+              >
+                <Icon name="dots-horizontal" />
+                More
+              </button>
+              {more && moreEndings(post.template).map(ending)}
+            </>
           )}
         </div>
       </article>
@@ -244,6 +343,16 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
             })}
           </ul>
         </section>
+      )}
+      {confirming && (
+        <ConfirmDialog
+          title={ENDINGS[confirming].title}
+          body={ENDINGS[confirming].body}
+          confirm={ENDINGS[confirming].confirm}
+          destructive={confirming === 'delete'}
+          onClose={() => setConfirming(null)}
+          onConfirm={() => void end(confirming)}
+        />
       )}
     </div>
   );
