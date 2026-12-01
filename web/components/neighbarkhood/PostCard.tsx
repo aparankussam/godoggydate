@@ -206,7 +206,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     const others = answers.names.filter((n) => n.uid !== uid);
     const everyoneSees = options.find((o) => o.kind === next)?.visibility === 'everyone';
     setCounts(nextCounts);
-    setAnswers({ mine: next, names: next && everyoneSees ? [...others, { uid, kind: next }] : others });
+    setAnswers({ mine: next, names: next && everyoneSees ? [...others, { uid, kind: next, createdAtMs: Date.now() }] : others });
     const failure = await respondCityPost(post.id, next);
     if (failure) {
       setCounts(counts);
