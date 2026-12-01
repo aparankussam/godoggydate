@@ -624,13 +624,6 @@ export function pickConfirm(name: string, previousName: string | null): { title:
   };
 }
 
-/** The line under the Mine row on the front screen. */
-export function mineDetail(total: number, fresh: number, waiting: boolean): string {
-  const parts = [...(fresh > 0 ? [`${fresh} new`] : []), ...(waiting ? ['Pick waiting'] : [])];
-  if (parts.length > 0) return parts.join(' · ');
-  return total > 0 ? 'Nothing new' : 'Your posts and walks';
-}
-
 /** `posts` with saves applied: each changed post replaced, or dropped when null. */
 export function applyPostChanges(posts: CityPost[], changes: ReadonlyMap<string, CityPost | null>): CityPost[] {
   return posts.flatMap((p) => {

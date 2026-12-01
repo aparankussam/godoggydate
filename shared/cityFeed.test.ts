@@ -36,7 +36,6 @@ import {
   pickLabel,
   postOutcomeLine,
   pickWaiting,
-  mineDetail,
   pickConfirm,
   toCityChat,
   validateChatMessage,
@@ -380,10 +379,6 @@ test('pick waiting', () => {
   assert.equal(pickWaiting(post({ template: 'free_lend', responseCounts: {} }), 50), false);
   assert.equal(pickWaiting(post({ template: 'found_dog', responseCounts: { seen: 2 } }), 50), false);
   assert.equal(pickWaiting(post({ ...asked, closedAtMs: 40, expiresAtMs: 40 }), 50), false);
-  assert.equal(mineDetail(3, 2, true), '2 new · Pick waiting');
-  assert.equal(mineDetail(3, 0, true), 'Pick waiting');
-  assert.equal(mineDetail(3, 0, false), 'Nothing new');
-  assert.equal(mineDetail(0, 0, false), 'Your posts and walks');
   assert.deepEqual(pickConfirm('Mochi', 'Rex'), { title: 'Pick Mochi?',
     body: 'Your chat with Rex closes, and a new one opens with Mochi’s human.', confirm: 'Pick' });
   assert.deepEqual(pickConfirm('Mochi', null), { title: 'Pick Mochi?',
