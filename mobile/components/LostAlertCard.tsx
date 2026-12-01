@@ -56,36 +56,39 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     const lastSeen = data.lastSeen ? `Last seen: ${String(data.lastSeen)}` : '';
     const helping = helpers.count > 0 ? `${helpers.count} helping look` : '';
     return (
-      <View style={[styles.card, styles.row]}>
-        <Pressable
-          onPress={() => {
-            if (mine) { router.push('/lost'); return; }
-            trackEvent('lost_feed_sighting', {});
-            router.push({ pathname: '/lost/[id]', params: { id } });
-          }}
-          style={styles.rowMain}
-          accessibilityRole="button"
-          accessibilityLabel={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
-        >
-          <SirenIcon size={22} color={colors.danger} />
-          <View style={styles.rowText}>
-            <Text style={styles.rowName} numberOfLines={1}>Lost: {name}</Text>
-            {!!lastSeen && <Text style={styles.fact} numberOfLines={1}>{lastSeen}</Text>}
-            {!!helping && <Text style={styles.helping}>{helping}</Text>}
-          </View>
-        </Pressable>
-        {!mine && (
+      <View style={[styles.card, styles.pinned]}>
+        <Text style={styles.pinnedText}>Lost dog nearby · Pinned</Text>
+        <View style={styles.row}>
           <Pressable
-            onPress={toggleHelping}
-            style={[styles.rowHelp, helpers.mine && styles.helpBtnOn]}
+            onPress={() => {
+              if (mine) { router.push('/lost'); return; }
+              trackEvent('lost_feed_sighting', {});
+              router.push({ pathname: '/lost/[id]', params: { id } });
+            }}
+            style={styles.rowMain}
             accessibilityRole="button"
-            accessibilityLabel={`I’m helping look for ${name}`}
-            accessibilityState={{ selected: helpers.mine }}
+            accessibilityLabel={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
           >
-            {helpers.mine && <Glyph name="check" size={16} color="#fff" />}
-            <Text style={[styles.btnText, helpers.mine && styles.helpBtnOnText]}>I’m helping</Text>
+            <SirenIcon size={22} color={colors.danger} />
+            <View style={styles.rowText}>
+              <Text style={styles.rowName} numberOfLines={1}>Lost: {name}</Text>
+              {!!lastSeen && <Text style={styles.fact} numberOfLines={1}>{lastSeen}</Text>}
+              {!!helping && <Text style={styles.helping}>{helping}</Text>}
+            </View>
           </Pressable>
-        )}
+          {!mine && (
+            <Pressable
+              onPress={toggleHelping}
+              style={[styles.rowHelp, helpers.mine && styles.helpBtnOn]}
+              accessibilityRole="button"
+              accessibilityLabel={`I’m helping look for ${name}`}
+              accessibilityState={{ selected: helpers.mine }}
+            >
+              {helpers.mine && <Glyph name="check" size={16} color="#fff" />}
+              <Text style={[styles.btnText, helpers.mine && styles.helpBtnOnText]}>I’m helping</Text>
+            </Pressable>
+          )}
+        </View>
       </View>
     );
   }
@@ -152,6 +155,8 @@ const styles = StyleSheet.create({
   helpBtn: { marginHorizontal: 12, marginBottom: 8, minHeight: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   helpBtnOn: { backgroundColor: colors.ink },
   helpBtnOnText: { color: '#fff' },
+  pinned: { backgroundColor: colors.goldLight, borderColor: colors.amberSpine },
+  pinnedText: { fontFamily: fonts.black, fontSize: 12, color: colors.ink, paddingHorizontal: 10, paddingTop: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 10 },
   rowMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowText: { flex: 1, minWidth: 0 },

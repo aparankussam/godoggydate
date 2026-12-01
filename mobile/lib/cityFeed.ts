@@ -12,7 +12,7 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, latestActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
   POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
   validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
@@ -309,21 +309,6 @@ export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, see
     answered.map(async (p) => [p.id, await readNamedAnswers(p, uid)] as const),
   ));
   return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, nowMs: Date.now() });
-}
-
-/** The two posts where another member acted most recently, paging as far as needed. */
-export async function loadLatestActivity(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
-  const found: CityPost[] = [];
-  let cursor: unknown | null = null;
-  do {
-    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
-    found.push(...page.posts.filter((p) => {
-      const latest = latestActivity(p, blocked);
-      return latest !== null && latest.actorUid !== uid && POST_TEMPLATES[p.template];
-    }));
-    cursor = page.cursor;
-  } while (found.length < 2 && cursor);
-  return found.slice(0, 2);
 }
 
 // Lets a screen that changed a post update the lists already on screen.
