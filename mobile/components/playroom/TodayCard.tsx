@@ -67,7 +67,7 @@ export default function TodayCard({
       {pick ? (
         <PinkButton label="Try it" onPress={() => onTryPick(pick)} style={styles.cta} />
       ) : (
-        <PaperButton label="Play a favorite again" onPress={onPlayAgain} />
+        <PinkButton label="Play a favorite again" onPress={onPlayAgain} style={styles.cta} />
       )}
     </View>
   );

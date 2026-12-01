@@ -26,7 +26,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import SwipeCard, { type SwipeCardRef } from '../../components/SwipeCard';
 import DiscoverEmpty from '../../components/discover/DiscoverEmpty';
-import SeePassedDogsButton from '../../components/SeePassedDogsButton';
+import SniffAgainButton from '../../components/SniffAgainButton';
 import BrandLogo from '../../components/BrandLogo';
 import RadiusChips from '../../components/discover/RadiusChips';
 import {
@@ -99,7 +99,7 @@ function swipeErrorMessage(action: 'like' | 'pass', name: string): string {
   // decision was saved, so the dog comes back on a later refresh.
   return action === 'like'
     ? `That like for ${name} didn’t save — check your connection. ${name} will come back round so you can try again.`
-    : `That pass didn’t save — check your connection. ${name} may come back round.`;
+    : `That skip didn’t save — check your connection. ${name} may come back round.`;
 }
 
 export default function DiscoverTab() {
@@ -125,7 +125,8 @@ export default function DiscoverTab() {
   const [, setLocationStatus] = useState<LocationStatus | 'unknown'>('unknown');
   const [swipeError, setSwipeError] = useState<string | null>(null);
   const [sharingRecruitCard, setSharingRecruitCard] = useState(false);
-  const [passedCount, setPassedCount] = useState(0);
+  // null until a deck has loaded: the count isn't known before that.
+  const [skippedIds, setSkippedIds] = useState<string[] | null>(null);
   const [undoOffer, setUndoOffer] = useState<UndoOffer | null>(null);
   const [undoing, setUndoing] = useState<UndoOffer | null>(null);
   const undoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -218,7 +219,7 @@ export default function DiscoverTab() {
         if (seq !== fetchSeqRef.current) return;
         const restored = restoredRef.current?.seq === seq ? restoredRef.current.dog : null;
         setDeck(restored ? restoreToTop(result.dogs, 0, restored).deck : result.dogs);
-        setPassedCount(result.passedCount);
+        setSkippedIds(result.skippedIds.filter((id) => id !== restored?.id));
         setRadiusApplied(result.radiusApplied);
         setBeyondRadiusCount(result.beyondRadiusCount);
         setIndex(0);
@@ -273,6 +274,7 @@ export default function DiscoverTab() {
       loadedUidRef.current = null;
       setDeck([]);
       setRadiusApplied(false);
+      setSkippedIds(null);
       setIndex(0);
       setLastCheckedAt(null);
       setLoading(false);
@@ -315,12 +317,12 @@ export default function DiscoverTab() {
   // An offer never outlives its account.
   useEffect(() => clearUndoOffer, [uid, clearUndoOffer]);
 
-  // "See passed dogs again", from here or from Settings.
+  // "Sniff again" brought skipped dogs back.
   useEffect(
     () =>
       onPassesReset(() => {
         clearUndoOffer();
-        setPassedCount(0);
+        setSkippedIds([]);
         void loadDeckRef.current('silent');
       }),
     [clearUndoOffer],
@@ -330,6 +332,10 @@ export default function DiscoverTab() {
     if (swipeErrorTimerRef.current) clearTimeout(swipeErrorTimerRef.current);
     setSwipeError(message);
     swipeErrorTimerRef.current = setTimeout(() => setSwipeError(null), 4500);
+  }, []);
+
+  const forgetSkip = useCallback((dogId: string) => {
+    setSkippedIds((ids) => ids && ids.filter((id) => id !== dogId));
   }, []);
 
   // After a block, the dog leaves the deck at once (getBlockedUserIds keeps it
@@ -347,9 +353,10 @@ export default function DiscoverTab() {
   useEffect(
     () =>
       onLiked((dogId) => {
+        forgetSkip(dogId);
         if (deckRef.current.findIndex((dog) => dog.id === dogId) >= indexRef.current) dropDog(dogId);
       }),
-    [dropDog],
+    [dropDog, forgetSkip],
   );
 
   // Advance first, then save — as web/components/SwipeStack.tsx does. The card
@@ -382,10 +389,10 @@ export default function DiscoverTab() {
       clearUndoOffer();
       if (action === 'pass') {
         const offer: UndoOffer = { dog, saved: saving.then(() => true, () => false) };
-        setPassedCount((n) => n + 1);
+        setSkippedIds((ids) => ids && [...ids.filter((id) => id !== dog.id), dog.id]);
         setUndoOffer(offer);
         undoTimerRef.current = setTimeout(() => setUndoOffer(null), UNDO_OFFER_MS);
-        AccessibilityInfo.announceForAccessibility(`Passed ${dog.name}. Undo available.`);
+        AccessibilityInfo.announceForAccessibility(`Skipped ${dog.name}. Undo available.`);
       }
 
       void (async () => {
@@ -394,7 +401,7 @@ export default function DiscoverTab() {
           result = await saving;
         } catch (error) {
           console.warn('Failed to record swipe', error);
-          if (action === 'pass') setPassedCount((n) => Math.max(0, n - 1));
+          if (action === 'pass') forgetSkip(dog.id);
           showSwipeError(swipeErrorMessage(action, dog.name));
           return;
         }
@@ -422,7 +429,7 @@ export default function DiscoverTab() {
         );
       })();
     },
-    [clearUndoOffer, dropDog, showSwipeError, uid],
+    [clearUndoOffer, dropDog, forgetSkip, showSwipeError, uid],
   );
 
   async function handleUndo() {
@@ -440,7 +447,7 @@ export default function DiscoverTab() {
         await undoPass(uid, offer.dog.id);
       } catch (error) {
         console.warn('Failed to undo a pass', error);
-        const message = `Couldn’t undo that pass — check your connection. ${offer.dog.name} is still passed.`;
+        const message = `Couldn’t undo that skip — check your connection. ${offer.dog.name} is still skipped.`;
         dismiss();
         showSwipeError(message);
         AccessibilityInfo.announceForAccessibility(message);
@@ -450,7 +457,7 @@ export default function DiscoverTab() {
     if (uidRef.current !== uid) return;
 
     dismiss();
-    if (saved) setPassedCount((n) => Math.max(0, n - 1));
+    forgetSkip(offer.dog.id);
     if (fetchInFlightRef.current) restoredRef.current = { seq: fetchSeqRef.current, dog: offer.dog };
     const restored = restoreToTop(deckRef.current, indexRef.current, offer.dog);
     setDeck(restored.deck);
@@ -651,7 +658,7 @@ export default function DiscoverTab() {
 
       {undoOffer && (
         <View style={[styles.undoBar, !isDeckEmpty && styles.undoBarAboveTray]}>
-          <Text style={styles.undoText} numberOfLines={2}>Passed {undoOffer.dog.name}</Text>
+          <Text style={styles.undoText} numberOfLines={2}>Skipped {undoOffer.dog.name}</Text>
           <Pressable
             style={({ pressed }) => [styles.undoBtn, pressed && styles.pressed, undoing === undoOffer && styles.undoBusy]}
             onPress={handleUndo}
@@ -678,7 +685,7 @@ export default function DiscoverTab() {
             checking={checking}
             lastCheckedLabel={lastCheckedAt !== null ? formatClockTime(lastCheckedAt) : null}
             onCheckAgain={handleCheckAgain}
-            passedDogs={passedCount > 0 ? <SeePassedDogsButton uid={user.uid} /> : null}
+            skippedDogs={skippedIds ? <SniffAgainButton uid={user.uid} dogIds={skippedIds} /> : null}
             onInvite={handleInviteFriends}
             onShareCard={handleShareRecruitCard}
             sharingCard={sharingRecruitCard}
@@ -757,7 +764,7 @@ export default function DiscoverTab() {
             </View>
           </View>
 
-          {/* Tray: Pass | WOOF | Details */}
+          {/* Tray: Skip | WOOF | Details */}
           <View style={styles.tray}>
             <View style={styles.trayRow}>
               <Animated.View style={passButtonStyle}>
@@ -765,11 +772,11 @@ export default function DiscoverTab() {
                   style={({ pressed }) => [styles.sideBtn, pressed && styles.pressed]}
                   onPress={handlePassPress}
                   accessibilityRole="button"
-                  accessibilityLabel={`Pass on ${topDog!.name}`}
+                  accessibilityLabel={`Skip ${topDog!.name}`}
                 >
                   <View pointerEvents="none" style={styles.sideEdge} />
                   <MaterialCommunityIcons name="close" size={24} color={colors.ink} style={styles.sideIcon} />
-                  <Text style={styles.sideText}>Pass</Text>
+                  <Text style={styles.sideText}>Skip</Text>
                 </Pressable>
               </Animated.View>
 
@@ -969,7 +976,7 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 6,
   },
-  // Clear of the Pass / WOOF tray and its helper line.
+  // Clear of the Skip / WOOF tray and its helper line.
   undoBarAboveTray: { bottom: 92 },
   undoText: { flex: 1, fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   undoBtn: {

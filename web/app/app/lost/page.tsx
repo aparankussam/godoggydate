@@ -34,6 +34,7 @@ import { timeAgo } from '../../../../shared/lostDog';
 import { CONTENT_FILTER_MESSAGE, checkContent } from '../../../../shared/contentFilter';
 import type { Reminder } from '../../../../shared/types';
 import QrSvg from '../../../components/QrSvg';
+import ReportProfileMenu from '../../../components/ReportProfileMenu';
 import SignInGate from '../../../components/SignInGate';
 import { safetyButtonClass } from '../../../components/SafetyCard';
 import { FlyerSheet, PawIcon } from '../../../components/PackDayFlyer';
@@ -225,6 +226,9 @@ export default function LostDogPage() {
                 <a className="font-black underline" target="_blank" rel="noopener noreferrer" href={`https://www.openstreetmap.org/?mlat=${s.lat}&mlon=${s.lng}#map=17/${s.lat}/${s.lng}`}>
                   Open the exact spot on a map
                 </a>
+              )}
+              {s.reporterUid && (
+                <ReportProfileMenu targetUserId={s.reporterUid} lostAlertId={active.id} messageId={s.id} />
               )}
             </div>
           ))}

@@ -6,6 +6,7 @@ import type { CompatibilityResult, DogProfile } from '../../shared/types';
 import { getFirebase } from './firebase';
 import { getBlockedUserIds } from './blocks';
 import { getRenderablePhotos } from './photos';
+import { isExpiredSkip } from '../../shared/skips';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface DiscoverDog {
@@ -23,7 +24,7 @@ export interface DiscoverDog {
   temperament: string[];
   /** Owner-written prompt answers; unanswered prompts are already dropped. */
   prompts: { prompt: string; answer: string }[];
-  /** The owner's About text. The AI line is in `ai`. */
+  /** The owner's About text. */
   bio?: string;
   /** What the card shows under the name: the neighbourhood, or 'Local match'. */
   location: string;
@@ -41,7 +42,7 @@ export interface DiscoverDog {
    *  getVaccinationStatus, never with a raw Date comparison. */
   rabiesExpiry?: string | null;
   tagline: string;
-  /** Vibe Check output for THIS dog (archetype, dog's-voice bio, breed read).
+  /** Vibe Check output for THIS dog (archetype, breed read).
    *  Optional: dogs created before Vibe Check shipped, or whose generation
    *  failed, have none — consumers render nothing rather than a placeholder. */
   ai?: DogProfile['ai'];
@@ -81,8 +82,10 @@ export interface DiscoverFeedResult {
   radiusApplied: boolean;
   /** Dogs left out only because they are farther than the radius (for "try a wider radius"). */
   beyondRadiusCount: number;
-  /** How many dogs this person has passed on (offers "See passed dogs again"). */
-  passedCount: number;
+  /** Dogs in range that a skip is hiding ("Sniff again"). */
+  skippedIds: string[];
+  /** Of `dogs`, the ones whose skip expired (they are at the end). */
+  returningCount: number;
 }
 
 function isSeedUserId(id: string): boolean {
@@ -109,16 +112,20 @@ export function milesBetween(a: Pick<DogProfile, 'lat' | 'lng'>, b: Pick<DogProf
   ).toFixed(1);
 }
 
-async function getSwipes(uid: string): Promise<{ ids: Set<string>; passedCount: number }> {
+type Swipe = { action: unknown; at: number | null };
+
+async function getSwipes(uid: string): Promise<Map<string, Swipe>> {
   try {
     const { db } = getFirebase();
     const swipeSnap = await getDocs(collection(db, 'swipes', uid, 'decisions'));
-    return {
-      ids: new Set(swipeSnap.docs.map((docSnap) => docSnap.id)),
-      passedCount: swipeSnap.docs.filter((docSnap) => docSnap.data().action === 'pass').length,
-    };
+    return new Map(
+      swipeSnap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return [docSnap.id, { action: data.action, at: data.timestamp?.toMillis?.() ?? null }];
+      }),
+    );
   } catch {
-    return { ids: new Set(), passedCount: 0 };
+    return new Map();
   }
 }
 
@@ -172,10 +179,9 @@ function toDiscoverDog(baseDog: DogProfile, id: string, saved: SavedDogProfile):
     distanceMiles: distanceKnown ? distanceMiles : undefined,
     vaccinated: dog.vaccinated ?? null,
     rabiesExpiry: saved.rabiesExpiry ?? null,
-    // The owner's own About line first, then the Vibe Check line.
+    // The owner's own words first.
     tagline:
       dog.bio?.trim() ||
-      dog.ai?.vibeCheck?.bio?.trim() ||
       dog.prompts?.find((prompt) => prompt.answer?.trim())?.answer?.trim() ||
       compat.microcopy,
     ai: dog.ai,
@@ -219,7 +225,7 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, passedCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, skippedIds: [], returningCount: 0 };
   if (!userId) return nothing;
 
   const { db } = getFirebase();
@@ -242,7 +248,8 @@ export async function fetchDiscoverFeed(
 
   const viewer = viewerPlace(currentSaved);
   let beyondRadiusCount = 0;
-  const ranked: { dog: DiscoverDog; locality: Locality }[] = [];
+  const skippedIds: string[] = [];
+  const ranked: { dog: DiscoverDog; locality: Locality; returning: boolean }[] = [];
 
   for (const docSnap of currentSnap.docs) {
     const id = docSnap.id;
@@ -250,7 +257,9 @@ export async function fetchDiscoverFeed(
     if (id === userId) continue;
     if (isSeedUserId(id)) continue;
     if (saved.memorialSince) continue; // a dog that has passed away is never offered as a match
-    if (swipes.ids.has(id)) continue;
+    const swipe = swipes.get(id);
+    const returning = !!swipe && isExpiredSkip(swipe.action, swipe.at);
+    if (swipe && !returning && swipe.action !== 'pass') continue;
     if (blockedIds.has(id)) continue;
     if (!isProfileComplete(saved)) continue;
 
@@ -261,15 +270,18 @@ export async function fetchDiscoverFeed(
     if (typeof dog.distanceMiles !== 'number') {
       locality = unmeasuredLocality(viewer, saved);
     } else if (applyRadius && dog.distanceMiles > radiusMiles) {
-      beyondRadiusCount += 1;
+      if (!swipe || returning) beyondRadiusCount += 1;
       locality = null;
     }
-    if (locality) ranked.push({ dog, locality });
+    if (!locality) continue;
+    if (swipe && !returning) skippedIds.push(id);
+    else ranked.push({ dog, locality, returning });
   }
 
   // The same order as web/lib/discover.ts, so a person sees the same deck on
   // either surface.
-  const rankOf = ({ dog, locality }: (typeof ranked)[number]) => ({
+  const rankOf = ({ dog, locality, returning }: (typeof ranked)[number]) => ({
+    returning,
     cautions: cautionCountOf(dog.compat),
     locality,
     distanceMiles: dog.distanceMiles,
@@ -277,7 +289,8 @@ export async function fetchDiscoverFeed(
   });
   const dogs = ranked.sort((a, b) => compareRanked(rankOf(a), rankOf(b))).map((r) => r.dog);
 
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount, passedCount: swipes.passedCount };
+  const returningCount = ranked.filter((r) => r.returning).length;
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount, skippedIds, returningCount };
 }
 
 /**

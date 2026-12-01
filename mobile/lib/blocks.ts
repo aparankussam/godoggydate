@@ -6,12 +6,21 @@
 import { collection, deleteDoc, doc, getDocs, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getFirebase } from './firebase';
 
+const blockListeners = new Set<() => void>();
+
+/** Runs after a block, so lists on screen can drop that member. Returns the unsubscribe function. */
+export function onBlocksChanged(fn: () => void): () => void {
+  blockListeners.add(fn);
+  return () => { blockListeners.delete(fn); };
+}
+
 export async function blockUser(currentUserId: string, targetUserId: string): Promise<void> {
   const { db } = getFirebase();
   await setDoc(doc(db, 'blocks', currentUserId, 'blocked', targetUserId), {
     targetUserId,
     createdAt: serverTimestamp(),
   });
+  blockListeners.forEach((fn) => fn());
 }
 
 export async function unblockUser(currentUserId: string, targetUserId: string): Promise<void> {

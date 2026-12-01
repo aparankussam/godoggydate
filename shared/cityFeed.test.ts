@@ -24,6 +24,11 @@ import {
   moreEndings,
   outcomeLine,
   isPostShown,
+  isPastPost,
+  PAST_KEPT_MS,
+  pastPostData,
+  splitOwnPosts,
+  seeRepliesLabel,
   validateReply,
   replyGate,
   latestActivity,
@@ -649,3 +654,31 @@ test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
   assert.equal(row.unread, false);
 });
 
+
+test('past posts: author keeps them 30 days, without place or walk time', () => {
+  const ended = { expiresAtMs: 1000 };
+  assert.equal(isPastPost(ended, 999), false);
+  assert.equal(isPastPost(ended, 1000), true);
+  assert.equal(isPastPost(ended, 1000 + PAST_KEPT_MS), false);
+  // A closed post is still the neighbors' to see for a day.
+  assert.equal(isPastPost({ expiresAtMs: 1000, closedAtMs: 1000 }, 1000 + DAY - 1), false);
+
+  const walk = { template: 'walk_buddy', text: walkDayTime('2026-12-05', '09:00'), place: 'Zilker', startsAtMs: 5, localDate: '2026-12-05', localTime: '09:00' };
+  assert.deepEqual(pastPostData(walk), { template: 'walk_buddy', text: '', place: '', past: true });
+  assert.equal(pastPostData({ ...walk, text: 'Bring water' }).text, 'Bring water');
+  assert.equal(toCityPost('p', pastPostData(walk)).past, true);
+
+  const own = splitOwnPosts([
+    toCityPost('live', { template: 'ask', expiresAtMs: 2000, activityAtMs: 1 }),
+    toCityPost('old', { template: 'ask', expiresAtMs: 100 }),
+    toCityPost('old', { template: 'ask', expiresAtMs: 100 }),
+    toCityPost('newer', { template: 'ask', expiresAtMs: 200 }),
+  ], 1000);
+  assert.deepEqual([own.posts.map((p) => p.id), own.past.map((p) => p.id)], [['live'], ['newer', 'old']]);
+});
+
+test('the see-replies tap target', () => {
+  assert.equal(seeRepliesLabel(1, false), 'See reply ›');
+  assert.equal(seeRepliesLabel(3, false), 'See all 3 replies ›');
+  assert.equal(seeRepliesLabel(3, true), 'See replies ›');
+});

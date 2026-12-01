@@ -7,7 +7,8 @@ import { SEED_DOGS, SEED_DISTANCES } from '../../shared/data/seedDogs';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
 import { isProfileComplete, toFullProfile } from './auth';
 import { getBlockedUserIds } from './blocks';
-import { deleteAllPasses } from './matching';
+import { deletePasses } from './matching';
+import { isExpiredSkip, skippedBackMessage } from '../../shared/skips';
 import type { SavedDogProfile } from './auth';
 import type { DogProfile, CompatibilityResult } from '../../shared/types';
 
@@ -43,7 +44,9 @@ export interface DiscoverFeedDog {
    *  failed, have none — every consumer must render nothing rather than a
    *  placeholder. */
   ai?: DogProfile['ai'];
-  /** Owner-written About line (shared/dogLabels dogAboutText picks it over the AI line). */
+  /** A skip that expired: dealt again, after the unseen dogs. */
+  returning?: boolean;
+  /** Owner-written About line. */
   bio?: string;
   distanceMiles: number;
   /** How we know this dog is close: a measured distance within the radius, the
@@ -177,7 +180,8 @@ interface CandidateCache {
 let candidateCache: CandidateCache | null = null;
 let candidateInflight: { key: string; promise: Promise<CandidateCache> } | null = null;
 
-interface SwipedCache { uid: string; at: number; ids: Set<string>; passed: Set<string> }
+interface Swipe { action: 'like' | 'pass' | 'block'; at: number | null }
+interface SwipedCache { uid: string; at: number; swipes: Map<string, Swipe> }
 let swipedCache: SwipedCache | null = null;
 
 /** Milliseconds since the candidate dogs were last read from the server (Infinity if never). */
@@ -193,64 +197,64 @@ export function resetDiscoverCache(): void {
 }
 
 /** A swipe made in this session: keeps the dog out of the deck without re-reading history. */
-export function rememberSwipe(uid: string, dogId: string, passed = false): void {
+export function rememberSwipe(uid: string, dogId: string, action: Swipe['action']): void {
   if (!swipedCache || swipedCache.uid !== uid) return;
-  swipedCache.ids.add(dogId);
-  if (passed) swipedCache.passed.add(dogId);
+  swipedCache.swipes.set(dogId, { action, at: Date.now() });
 }
 
-/** A pass taken back: the dog can be dealt again. */
+/** A skip taken back: the dog can be dealt again. */
 export function forgetPass(uid: string, dogId: string): void {
   if (!swipedCache || swipedCache.uid !== uid) return;
-  swipedCache.ids.delete(dogId);
-  swipedCache.passed.delete(dogId);
+  swipedCache.swipes.delete(dogId);
 }
 
+/** Whether a swipe still keeps this dog out of the deck. */
 export function hasSwiped(uid: string, dogId: string): boolean {
-  return swipedCache?.uid === uid && swipedCache.ids.has(dogId);
+  const swipe = swipedCache?.uid === uid ? swipedCache.swipes.get(dogId) : undefined;
+  return !!swipe && !isExpiredSkip(swipe.action, swipe.at);
 }
 
-/** Known from the history the deck already read, so it costs nothing to ask. */
-export function hasPassedDogs(uid: string): boolean {
-  return swipedCache?.uid === uid && swipedCache.passed.size > 0;
+/** The dogs "Sniff again" would bring back: in range for this deck, and skipped
+ *  recently enough to be hidden (including skips made since it loaded). */
+export function skippedInRange(uid: string, deck: DiscoverDeck): string[] {
+  if (swipedCache?.uid !== uid) return [];
+  const { swipes } = swipedCache;
+  const inRange = new Set([...deck.skippedIds, ...deck.dogs.map((dog) => dog.id)]);
+  return [...inRange].filter((id) => swipes.get(id)?.action === 'pass' && hasSwiped(uid, id));
 }
 
-/** "See passed dogs again". Resolves with the sentence to show; throws if it didn't work. */
-export async function seePassedDogsAgain(uid: string): Promise<string> {
-  let ids: string[];
-  try {
-    ids = await deleteAllPasses(uid);
-  } finally {
-    // Also after a failure: an earlier batch may already have gone through.
-    resetDiscoverCache();
-  }
-  // A blocked dog stays hidden, so it isn't counted as back.
-  const blocked = await getBlockedUserIds(uid).catch(() => new Set<string>());
-  const count = ids.filter((id) => !blocked.has(id)).length;
-  if (count === 0) return 'No passed dogs to bring back.';
-  return count === 1 ? '1 passed dog is back.' : `${count} passed dogs are back.`;
+/** "Sniff again". Resolves with the sentence to show; throws if it didn't work. */
+export async function seeSkippedDogsAgain(uid: string, dogIds: string[]): Promise<string> {
+  // A failure keeps the cache, so the button stays and can be pressed again.
+  const back = await deletePasses(uid, dogIds);
+  resetDiscoverCache();
+  return skippedBackMessage(back.length);
 }
 
-async function getSwipedDogIds(uid: string, force: boolean): Promise<Set<string>> {
+async function getSwipes(uid: string, force: boolean): Promise<Map<string, Swipe>> {
   if (!force && swipedCache && swipedCache.uid === uid && Date.now() - swipedCache.at < DISCOVER_CACHE_TTL_MS) {
-    return swipedCache.ids;
+    return swipedCache.swipes;
   }
   try {
     const { db } = getFirebase();
     const swipeSnap = await getDocs(collection(db, 'swipes', uid, 'decisions'));
-    const ids = new Set(swipeSnap.docs.map((docSnap) => docSnap.id));
-    const passed = new Set(
-      swipeSnap.docs.filter((docSnap) => docSnap.data().action === 'pass').map((docSnap) => docSnap.id),
+    const swipes = new Map<string, Swipe>(
+      swipeSnap.docs.map((docSnap) => {
+        const data = docSnap.data();
+        return [docSnap.id, { action: data.action, at: data.timestamp?.toMillis?.() ?? null }];
+      }),
     );
-    // Anything swiped while this read was in flight is already in the old cache.
+    // Anything swiped while this read was in flight is newer, in the old cache.
     if (swipedCache && swipedCache.uid === uid) {
-      swipedCache.ids.forEach((id) => ids.add(id));
-      swipedCache.passed.forEach((id) => passed.add(id));
+      swipedCache.swipes.forEach((old, id) => {
+        const read = swipes.get(id);
+        if (!read || (old.at ?? Infinity) > (read.at ?? Infinity)) swipes.set(id, old);
+      });
     }
-    swipedCache = { uid, at: Date.now(), ids, passed };
-    return ids;
+    swipedCache = { uid, at: Date.now(), swipes };
+    return swipes;
   } catch {
-    return swipedCache && swipedCache.uid === uid ? swipedCache.ids : new Set();
+    return swipedCache && swipedCache.uid === uid ? swipedCache.swipes : new Map();
   }
 }
 
@@ -517,8 +521,10 @@ export interface DiscoverDeck {
   viewerState?: string;
   /** Dogs in range before removing the ones already swiped: "you've seen all N". */
   inRangeCount: number;
-  /** Of those, the ones the person already swiped. */
+  /** Of those, the ones a swipe still hides. */
   seenCount: number;
+  /** Of those, the ones hidden by a skip ("Sniff again"). */
+  skippedIds: string[];
   /** Dogs with a measured distance beyond the radius (a wider radius would show them). */
   beyondRadiusCount: number;
   /** Real dogs found for the viewer's state/area at all (any distance). */
@@ -556,21 +562,20 @@ export async function loadDiscoverDeck(
   const hasCoords = typeof baseDog.lat === 'number' && typeof baseDog.lng === 'number';
   const force = Boolean(opts.force);
 
-  const [candidates, swipedIds, blockedIds] = await Promise.all([
+  const [candidates, swipes, blockedIds] = await Promise.all([
     getCandidateDogs(
       currentUserId,
       { city: viewerCity, state: viewerState, lat: hasCoords ? baseDog.lat : undefined, lng: hasCoords ? baseDog.lng : undefined },
       force,
     ),
-    getSwipedDogIds(currentUserId, force),
+    getSwipes(currentUserId, force),
     getBlockedUserIds(currentUserId),
   ]);
-  // Blocking also passes the card; that isn't a pass "See passed dogs again" can undo.
-  blockedIds.forEach((id) => swipedCache?.passed.delete(id));
 
   const isKnown = (miles: number) => typeof miles === 'number' && miles >= 0;
   let beyondRadiusCount = 0;
   let seenCount = 0;
+  const skippedIds: string[] = [];
   const inRange: DiscoverFeedDog[] = [];
 
   for (const dog of candidates.dogs) {
@@ -585,17 +590,22 @@ export async function loadDiscoverDeck(
       locality = sharedPlace(viewerCity, viewerState, dog);
     }
     if (!locality) continue;
-    if (swipedIds.has(dog.id)) {
+    const swipe = swipes.get(dog.id);
+    const returning = !!swipe && isExpiredSkip(swipe.action, swipe.at);
+    if (swipe && !returning) {
       seenCount += 1;
+      if (swipe.action === 'pass') skippedIds.push(dog.id);
       continue;
     }
-    inRange.push(toFeedDog(baseDog, dog, false, locality));
+    inRange.push({ ...toFeedDog(baseDog, dog, false, locality), returning });
   }
 
   const rank = (miles: number) => (isKnown(miles) ? miles : Number.MAX_SAFE_INTEGER);
   const conflicts = (dog: DiscoverFeedDog) => (cautionCountOf(dog.compat) > 0 ? 1 : 0);
   inRange.sort(
     (a, b) =>
+      // Returning skips go behind dogs not seen yet.
+      Number(a.returning) - Number(b.returning) ||
       conflicts(a) - conflicts(b) ||
       LOCALITY_ORDER[a.locality] - LOCALITY_ORDER[b.locality] ||
       rank(a.distanceMiles) - rank(b.distanceMiles) ||
@@ -610,6 +620,7 @@ export async function loadDiscoverDeck(
     viewerState,
     inRangeCount: inRange.length + seenCount,
     seenCount,
+    skippedIds,
     beyondRadiusCount,
     candidateCount: candidates.dogs.length,
     fetchedAt: candidates.at,

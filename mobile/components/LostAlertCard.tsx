@@ -14,6 +14,8 @@ import { colors, fonts } from '../constants/theme';
 import { lostAlertUrl, onHelpers, setHelping } from '../lib/lostDog';
 import { lostFacts, timeAgo } from '../../shared/lostDog';
 import { trackEvent } from '../lib/analytics';
+import { openReportSheet } from '../lib/reports';
+import { humanName } from '../../shared/safetyWording';
 
 export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const name = String(data.dogName ?? 'A dog');
@@ -37,17 +39,36 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     city: '',
     state: '',
   }).slice(0, 3);
+  // Blocking hides the card at once; the next load leaves it out.
+  const [blocked, setBlocked] = useState(false);
+  const ownerId = typeof data.ownerId === 'string' ? data.ownerId : '';
+  const flag = !mine && !!ownerId && (
+    <Pressable
+      onPress={() => openReportSheet(
+        { reporterId: uid, targetUserId: ownerId, source: 'lost', lostAlertId: id },
+        { name, onBlocked: () => setBlocked(true) },
+      )}
+      style={styles.flag}
+      accessibilityRole="button"
+      accessibilityLabel={`Report or block ${humanName(name)}`}
+    >
+      <Glyph name="flag" size={20} />
+    </Pressable>
+  );
 
   async function share() {
     trackEvent('lost_feed_share', {});
     try { await Share.share({ message: `Lost dog near ${String(data.city ?? 'us')}: ${name}. Please look out and share. ${lostAlertUrl(id)}` }); } catch { /* cancelled */ }
   }
 
+  if (blocked) return null;
+
   if (found) {
     return (
       <View style={[styles.card, styles.foundCard]}>
         <Text style={styles.foundBanner}>🎉 HOME SAFE</Text>
         <Text style={styles.name}>{name} is home. Thank you, neighbors!</Text>
+        {flag}
       </View>
     );
   }
@@ -88,6 +109,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
               <Text style={[styles.btnText, helpers.mine && styles.helpBtnOnText]}>I’m helping</Text>
             </Pressable>
           )}
+          {flag}
         </View>
       </View>
     );
@@ -109,6 +131,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             <Text style={styles.helping}>🔦 {helpers.count} {helpers.count === 1 ? 'neighbor is' : 'neighbors are'} helping look</Text>
           )}
         </View>
+        {flag}
       </View>
       {!mine && (
         <Pressable onPress={toggleHelping} accessibilityRole="button" accessibilityState={{ selected: helpers.mine }} style={[styles.helpBtn, helpers.mine && styles.helpBtnOn]}>
@@ -147,6 +170,7 @@ const styles = StyleSheet.create({
   lastSeen: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   fact: { fontFamily: fonts.bold, fontSize: 13, color: colors.brownMid },
   actions: { flexDirection: 'row', gap: 8, paddingHorizontal: 12, paddingBottom: 12 },
+  flag: { width: 44, height: 44, alignSelf: 'flex-start', alignItems: 'center', justifyContent: 'center' },
   btn: { flex: 1, minHeight: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.paper, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 8 },
   btnPrimary: { backgroundColor: colors.danger, borderColor: colors.danger },
   btnText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },

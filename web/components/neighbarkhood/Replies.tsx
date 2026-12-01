@@ -7,12 +7,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { emitPostChanged, loadPost, loadReplies, removeCityReply, replyCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
-import { CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
+import { canSeePost, CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
-import ReportProfileMenu from '../ReportProfileMenu';
 import { Icon } from '../icons';
 import ConfirmDialog from './ConfirmDialog';
-import { ago, BUTTON, DogLink, DogPhoto } from './PostCard';
+import { ago, BUTTON, DogLink, DogPhoto, ReportHuman } from './PostCard';
 
 export interface RepliesProps {
   post: CityPost;
@@ -44,7 +43,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   useEffect(() => {
     let active = true; // a newer read, after a save, wins
     setFailed(false);
-    loadReplies(post.id, blocked)
+    loadReplies(post.id, blocked, post.past)
       .then((rows) => { if (active) setReplies(rows); })
       .catch((e) => { console.warn('Failed to load replies:', e); if (active) setFailed(true); });
     return () => { active = false; };
@@ -73,7 +72,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     sendingRef.current = false;
     setBusy(false);
     setVersion((v) => v + 1);
-    const now = fresh && !isPostShown(fresh, Date.now()) ? null : fresh;
+    const now = fresh && !canSeePost(fresh, uid, Date.now()) ? null : fresh;
     if (now !== undefined) emitPostChanged(post.id, now);
     onChanged(now);
   }
@@ -113,11 +112,13 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
                       <p className="text-[13px] font-bold text-brown-mid">{ago(r.createdAtMs)}</p>
                     </div>
                   </DogLink>
-                  {r.uid !== uid && (
-                    <ReportProfileMenu
-                      variant="dots"
+                </div>
+                <p className="break-words text-[16px] font-bold text-brown">{r.text}</p>
+                {r.uid !== uid && (
+                  <div className="flex flex-wrap gap-2">
+                    <ReportHuman
                       targetUserId={r.uid}
-                      targetName={`${name}’s human`}
+                      dogName={name}
                       postId={post.id}
                       messageId={r.id}
                       onBlocked={() => {
@@ -127,13 +128,13 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
                         onChanged(poster ? null : undefined);
                       }}
                     />
-                  )}
-                </div>
-                <p className="break-words text-[16px] font-bold text-brown">{r.text}</p>
-                {r.uid !== uid && post.authorUid === uid && (
-                  <button type="button" className={BUTTON} disabled={busy} aria-label={`Remove ${name}’s reply`} onClick={() => setRemoving(r.id)}>
-                    Remove
-                  </button>
+                    {/* A past post is read-only. */}
+                    {post.authorUid === uid && isPostShown(post, Date.now()) && (
+                      <button type="button" className={BUTTON} disabled={busy} aria-label={`Remove ${name}’s reply`} onClick={() => setRemoving(r.id)}>
+                        Remove
+                      </button>
+                    )}
+                  </div>
                 )}
               </li>
             );

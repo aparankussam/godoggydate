@@ -21,6 +21,12 @@ test('limit clashes sort last, then locality, distance and score', () => {
   assert.deepEqual([clash, city, far, close, closeBetter].sort(compareRanked), [closeBetter, close, far, city, clash]);
 });
 
+test('a returning skip sorts behind every unseen dog', () => {
+  const returning: Ranked = { cautions: 0, locality: 'near', distanceMiles: 0, score: 99, returning: true };
+  const unseen: Ranked = { cautions: 1, locality: 'state', score: 1 };
+  assert.deepEqual([returning, unseen].sort(compareRanked), [unseen, returning]);
+});
+
 test('an undone pass goes back on top, once', () => {
   const [a, b, c] = [{ id: 'a' }, { id: 'b' }, { id: 'c' }];
   // Just passed `a`.

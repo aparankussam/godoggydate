@@ -340,7 +340,7 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
               className="pointer-events-none absolute left-4 top-16 rounded-xl border-[3px] border-brown bg-cream px-4 py-1.5 shadow-[0_3px_0_rgba(42,31,74,0.25)]"
               style={{ opacity: Math.min(passStrength * 1.5, 1), transform: 'rotate(-8deg)' }}
             >
-              <span className="font-display text-2xl text-brown">PASS</span>
+              <span className="font-display text-2xl text-brown">SKIP</span>
             </div>
           )}
 

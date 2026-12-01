@@ -44,6 +44,7 @@ import { discoverFromPackDay } from '../../lib/dogtypeDiscovery';
 import { getFirebase } from '../../lib/firebase';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
+import { humanName } from '../../../shared/safetyWording';
 import { playdateSafetyUrl } from '../../lib/webLinks';
 import { trackEvent } from '../../lib/analytics';
 import { requestApproxLocation } from '../../lib/location';
@@ -413,6 +414,19 @@ export default function PackDayScreen() {
                     {a.founding && <Glyph name="star" size={13} />}
                     <Text style={styles.attendeeName} numberOfLines={1}>{a.name}</Text>
                   </View>
+                  {a.uid !== uid && (
+                    <Pressable
+                      style={styles.attendeeReport}
+                      onPress={() => openReportSheet(
+                        { reporterId: uid, targetUserId: a.uid, source: 'packday', eventId: event.id },
+                        { name: a.name, onBlocked: () => setBlocked((ids) => new Set(ids).add(a.uid)) },
+                      )}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Report or block ${humanName(a.name)}`}
+                    >
+                      <Glyph name="flag" size={16} />
+                    </Pressable>
+                  )}
                 </View>
               ))}
             </View>
@@ -534,6 +548,7 @@ const styles = StyleSheet.create({
   attendeePhoto: { width: '100%', height: 96, backgroundColor: colors.note },
   attendeeFallback: { alignItems: 'center', justifyContent: 'center' },
   attendeeNameRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 3, paddingHorizontal: 6, paddingVertical: 6 },
+  attendeeReport: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
   attendeeName: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, flexShrink: 1 },
   mixLine: { fontFamily: fonts.bold, fontSize: 14, color: colors.brownMid },
   joinBox: { gap: 12 },

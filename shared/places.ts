@@ -7,7 +7,7 @@
 // (firebase/functions/src/placeKeys.ts, checked by shared/places.test.ts) can
 // be a byte-for-byte mirror.
 
-export type PlaceCategory = 'vet' | 'groomer' | 'daycare' | 'trainer' | 'park';
+export type PlaceCategory = 'vet' | 'groomer' | 'daycare' | 'trainer' | 'park' | 'petstore' | 'sitter' | 'other';
 
 export const PLACE_CATEGORIES: Record<PlaceCategory, { label: string; emoji: string; noun: string }> = {
   vet: { label: 'Vet', emoji: '🩺', noun: 'vet' },
@@ -15,6 +15,9 @@ export const PLACE_CATEGORIES: Record<PlaceCategory, { label: string; emoji: str
   daycare: { label: 'Daycare / boarding', emoji: '🏡', noun: 'daycare or boarding place' },
   trainer: { label: 'Trainer', emoji: '🎓', noun: 'trainer' },
   park: { label: 'Favorite park', emoji: '🌳', noun: 'park' },
+  petstore: { label: 'Pet store', emoji: '🛍️', noun: 'pet store' },
+  sitter: { label: 'Dog sitter', emoji: '🐕', noun: 'dog sitting business' },
+  other: { label: 'Other', emoji: '📍', noun: 'dog spot' },
 };
 
 export const PLACE_CATEGORY_KEYS = Object.keys(PLACE_CATEGORIES) as PlaceCategory[];
@@ -24,6 +27,10 @@ export const PLACE_MIN_OWNERS = 3;
 export const PLACE_NAME_MAX = 60;
 /** Tags one owner may keep at a time. */
 export const PLACE_MAX_TAGS_PER_OWNER = 20;
+/** Neighbors' spots listed before "See all". */
+export const PLACE_TOP_NEIGHBORS = 3;
+/** Shown where a dog sitter is added: businesses only, so no neighbor gets listed. */
+export const SITTER_NAME_HINT = 'Business names only, no private people or home addresses. To swap sitting with neighbors, post in Sitter Swap.';
 
 export function isPlaceCategory(value: unknown): value is PlaceCategory {
   return typeof value === 'string' && value in PLACE_CATEGORIES;
@@ -65,6 +72,28 @@ export const NEW_SPOT_LABEL = 'New spot';
 /** A listed place's line: the count from 3 owners, else "New spot" with no count. */
 export function spotLine(ownerCount: number | null | undefined, name: string): string {
   return nearbyLine(ownerCount, name) ?? NEW_SPOT_LABEL;
+}
+
+/** "3 go here" on one of your spots, or null while the count is private. */
+export function goHereLine(ownerCount: number | null | undefined): string | null {
+  return typeof ownerCount === 'number' && ownerCount >= PLACE_MIN_OWNERS ? `${ownerCount} go here` : null;
+}
+
+export interface SpotRow {
+  placeId: string;
+  category: PlaceCategory;
+  name: string;
+  ownerCount?: number | null;
+  city?: string;
+}
+
+/** Splits spots into the ones you tagged and the rest, each by count then name, for one category or all (null). */
+export function groupSpots(rows: SpotRow[], tags: SpotRow[], category: PlaceCategory | null): { yours: SpotRow[]; neighbors: SpotRow[] } {
+  const mine = new Set(tags.map((t) => t.placeId));
+  const pick = (list: SpotRow[]) => list
+    .filter((r) => !category || r.category === category)
+    .sort((a, b) => (b.ownerCount ?? 0) - (a.ownerCount ?? 0) || a.name.localeCompare(b.name));
+  return { yours: pick(tags), neighbors: pick(rows.filter((r) => !mine.has(r.placeId))) };
 }
 
 interface PackDayLike {

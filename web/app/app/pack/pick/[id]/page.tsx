@@ -8,6 +8,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import ConfirmDialog from '../../../../../components/neighbarkhood/ConfirmDialog';
 import { DogLink, DogPhoto } from '../../../../../components/neighbarkhood/PostCard';
+import ReportProfileMenu from '../../../../../components/ReportProfileMenu';
 import SignInGate from '../../../../../components/SignInGate';
 import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
@@ -167,6 +168,7 @@ export default function PickPage({ params }: { params: { id: string } }) {
                   {picked && <Icon name="check" />}
                   {picked ? 'Picked' : picking === row.uid ? 'Picking…' : 'Pick'}
                 </button>
+                <ReportProfileMenu targetUserId={row.uid} targetName={name} postId={data.post.id} messageId={row.reply?.id} onBlocked={reload} />
               </li>
             );
           })}

@@ -201,7 +201,12 @@ export default function PackDaysPage() {
             {barking && myCity
               // Closing the form remounts the front screen, which reloads its counts.
               ? <Composer uid={authUser.uid} city={myCity} dogName={dogName} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
-              : <FrontScreen uid={authUser.uid} city={myCity} state={profile?.state} unread={unread} />}
+              : (
+                <FrontScreen
+                  uid={authUser.uid} city={myCity} state={profile?.state} unread={unread}
+                  onPost={canHost ? () => setBarking(true) : undefined}
+                />
+              )}
           </>
         )}
 

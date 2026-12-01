@@ -14,6 +14,8 @@ import { BackHeader, Gingham, Heading, Paper, PaperButton, PinkButton, Slip } fr
 import { useSession } from '../../lib/session';
 import { getLostAlert, lostFacts, reportSighting, type LostAlert } from '../../lib/lostDog';
 import { LOST_LIMITS } from '../../../shared/lostDog';
+import { openReportSheet } from '../../lib/reports';
+import { humanName } from '../../../shared/safetyWording';
 
 export default function LostAlertScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -91,6 +93,16 @@ export default function LostAlertScreen() {
           {alert.photoUrl ? <Image source={{ uri: alert.photoUrl }} style={styles.photo} accessibilityLabel={`${alert.dogName}, the missing dog`} /> : null}
           <Heading size={26}>{alert.dogName}</Heading>
           {lostFacts(alert).map((line) => <Text key={line} style={styles.body}>🐾 {line}</Text>)}
+          {user && alert.ownerId && alert.ownerId !== user.uid ? (
+            <PaperButton
+              small icon="flag" label="Report or block"
+              accessibilityLabel={`Report or block ${humanName(alert.dogName)}`}
+              onPress={() => openReportSheet(
+                { reporterId: user.uid, targetUserId: alert.ownerId, source: 'lost', lostAlertId: alert.id },
+                { name: alert.dogName, onBlocked: back },
+              )}
+            />
+          ) : null}
         </Paper>
 
         {!found && !done && (

@@ -21,9 +21,11 @@ interface Options {
   paused?: boolean;
   /** Read again when the member returns to this tab. */
   reloadOnReturn?: boolean;
+  /** Neighbors' posts only: the member's own are listed apart. */
+  excludeOwn?: boolean;
 }
 
-export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }: Options) {
+export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn, excludeOwn }: Options) {
   const [list, setList] = useState<PostList | null>(null);
   const [failed, setFailed] = useState(false);
   const [version, setVersion] = useState(0);
@@ -92,7 +94,7 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
           blocksApplied = true;
           if (!again) return;
         }
-        const page = await loadPostsPage({ city: where, template: wanted, blocked });
+        const page = await loadPostsPage({ city: where, template: wanted, blocked: leftOut(blocked) });
         const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
         if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
       } catch (error) {
@@ -111,6 +113,11 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid, template, version]);
 
+  /** The authors a page skips over. */
+  function leftOut(blocked: Set<string>) {
+    return excludeOwn && uid ? new Set([...Array.from(blocked), uid]) : blocked;
+  }
+
   async function loadMore() {
     const where = city.current;
     if (!where || !list?.cursor || busy.current) return;
@@ -120,7 +127,7 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
     setMoreFailed(false);
     const saved = trackPostChanges();
     try {
-      const page = await loadPostsPage({ city: where, template: wanted, blocked: list.blocked, cursor: list.cursor });
+      const page = await loadPostsPage({ city: where, template: wanted, blocked: leftOut(list.blocked), cursor: list.cursor });
       const known = new Set(list.dogs.map((d) => d.uid));
       const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
       if (run === latest.current) {

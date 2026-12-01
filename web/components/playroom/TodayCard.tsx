@@ -61,7 +61,7 @@ export default function TodayCard({
           Try it
         </button>
       ) : (
-        <button type="button" onClick={onPlayAgain} className="btn-secondary block w-full py-2.5 text-sm">
+        <button type="button" onClick={onPlayAgain} className="btn-primary block w-full py-2.5 text-sm">
           Play a favorite again
         </button>
       )}

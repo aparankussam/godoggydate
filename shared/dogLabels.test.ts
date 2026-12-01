@@ -19,6 +19,7 @@ test('the meet-again rate waits for 3 ratings', () => {
 
 test('About text: the owner words win, the AI line fills in, blank stays blank', () => {
   assert.equal(dogAboutText({ bio: ' Loves the creek. ', ai: { vibeCheck: { bio: 'AI line' } } }), 'Loves the creek.');
-  assert.equal(dogAboutText({ bio: '  ', ai: { vibeCheck: { bio: 'AI line' } } }), 'AI line');
+  // The AI Vibe Check line never stands in for it.
+  assert.equal(dogAboutText({ bio: '  ', ai: { vibeCheck: { bio: 'AI line' } } } as { bio: string }), '');
   assert.equal(dogAboutText({ bio: null }), '');
 });

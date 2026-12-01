@@ -9,13 +9,14 @@ import { PaperButton, Slip } from '../pack/kit';
 import { useSession } from '../../lib/session';
 import { loadPostsPage, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
-import { getBlockedUserIds } from '../../lib/blocks';
+import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { applyPostChanges } from '../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../shared/cityFeed';
 
 interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: PackDayAttendee[] }
 
-export function usePostPages(template: PostTemplate | 'all') {
+/** With `excludeOwn`, neighbors' posts only: the member's own are listed apart. */
+export function usePostPages(template: PostTemplate | 'all', excludeOwn = false) {
   const { user, profile } = useSession();
   const uid = user?.uid;
   const city = profile?.city?.trim();
@@ -40,7 +41,8 @@ export function usePostPages(template: PostTemplate | 'all') {
     const saved = trackPostChanges();
     try {
       const blocked = await getBlockedUserIds(uid);
-      const page = await loadPostsPage({ city, template: only, blocked });
+      const leftOut = excludeOwn ? new Set([...blocked, uid]) : blocked;
+      const page = await loadPostsPage({ city, template: only, blocked: leftOut });
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))]);
       if (run === latest.current) {
         paged.current = false;
@@ -57,20 +59,22 @@ export function usePostPages(template: PostTemplate | 'all') {
         setRefreshing(false);
       }
     }
-  }, [uid, city, only]);
+  }, [uid, city, only, excludeOwn]);
 
   // A post changed here or on its own screen.
   useEffect(() => onPostChanged((id, post) => {
     setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
   }), []);
 
-  // A member blocked on a post screen is hidden here too, on the way back.
-  useFocusEffect(useCallback(() => {
+  // A member blocked here (a lost alert, say) or on another screen is hidden too.
+  const rereadBlocks = useCallback(() => {
     if (!uid) return;
     void getBlockedUserIds(uid).then((blocked) => {
       setList((l) => (l && [...blocked].some((id) => !l.blocked.has(id)) ? { ...l, blocked } : l));
     }).catch((error) => console.warn('Failed to load blocks:', error));
-  }, [uid]));
+  }, [uid]);
+  useFocusEffect(rereadBlocks);
+  useEffect(() => onBlocksChanged(rereadBlocks), [rereadBlocks]);
 
   async function loadMore() {
     if (!city || !list?.cursor || list.cursor === used.current || busy.current) return;
@@ -80,7 +84,8 @@ export function usePostPages(template: PostTemplate | 'all') {
     setMoreFailed(false);
     const saved = trackPostChanges();
     try {
-      const page = await loadPostsPage({ city, template: only, blocked: list.blocked, cursor: list.cursor });
+      const leftOut = excludeOwn && uid ? new Set([...list.blocked, uid]) : list.blocked;
+      const page = await loadPostsPage({ city, template: only, blocked: leftOut, cursor: list.cursor });
       const known = new Set(list.dogs.map((d) => d.uid));
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))].filter((id) => !known.has(id)));
       if (run === latest.current) {

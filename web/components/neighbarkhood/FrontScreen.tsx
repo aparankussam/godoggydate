@@ -1,26 +1,30 @@
 'use client';
 // web/components/neighbarkhood/FrontScreen.tsx
 // The Neighbarkhood front screen: lost dogs, a tile per kind of post with its new
-// count, then every post. Mine and Updates sit in the header, and the pinned
+// count, then your posts and your neighbors'. Mine and Updates sit in the header, and the pinned
 // "Bark" button belongs to the page (app/app/pack/page.tsx).
 // Mirrors mobile/components/neighbarkhood/FrontScreen.tsx.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { Icon } from '../icons';
 import LostAlertCard from '../LostAlertCard';
-import PostCard from './PostCard';
+import PostGroups from './PostGroups';
 import MorePosts from './MorePosts';
 import { usePostPages } from './usePostPages';
 import CategoryGrid, { CategorySheet, CollapsedBar, type Tile } from './CategoryGrid';
 import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
-import { isTileEmpty, POST_TEMPLATES, sortForList, tileDetail } from '../../../shared/cityFeed';
+import { isTileEmpty, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
+import { FEED_OPEN_AT_FIRST, feedPages } from '../../../shared/cityFeedGroups';
 import type { CategoryCounts } from '../../../shared/cityFeed';
 import { placeCityKey } from '../../../shared/places';
 
-interface Props { uid: string; city: string | undefined; state?: string; unread: boolean }
+interface Props {
+  uid: string; city: string | undefined; state?: string; unread: boolean;
+  /** Opens the post form; without it (an unfinished profile) none is offered. */
+  onPost?: () => void;
+}
 
 export default function FrontScreen({ city, ...rest }: Props) {
   if (!city) {
@@ -34,7 +38,8 @@ export default function FrontScreen({ city, ...rest }: Props) {
   return <Home key={city} city={city} {...rest} />;
 }
 
-function Home({ uid, city, state, unread }: Props & { city: string }) {
+function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
+  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
   // For the Sniff Spots tile's number of places.
   const cityKey = state?.trim() ? placeCityKey(city, state.trim()) : undefined;
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
@@ -50,6 +55,8 @@ function Home({ uid, city, state, unread }: Props & { city: string }) {
     loadCity: async () => city,
     // Answers and replies arrive while the tab is in the background.
     reloadOnReturn: true,
+    excludeOwn: true,
+    paused: !feedPages(open),
   });
 
   // A block, or its Undo, changes what may be shown: clear first, so a failed
@@ -117,9 +124,6 @@ function Home({ uid, city, state, unread }: Props & { city: string }) {
     }),
   ];
 
-  const now = Date.now();
-  const posts = list ? sortForList('all', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now) : [];
-
   return (
     <div>
       {collapsed && <CollapsedBar newTotal={newTotal} unread={unread} onOpen={() => setSheetOpen(true)} />}
@@ -138,33 +142,20 @@ function Home({ uid, city, state, unread }: Props & { city: string }) {
         </div>
         {/* scroll-mt clears the collapsed bar. */}
         <section ref={feed} tabIndex={-1} aria-label="All posts" className="scroll-mt-20 space-y-3">
-          {(failed || countsFailed) && (
+          {countsFailed && !failed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load your neighbors’ posts.</p>
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
             </div>
           )}
-          {!list && !failed && (
-            <div className="flex items-center justify-center py-16">
-              <span className="text-brown animate-spin motion-reduce:animate-none" role="status" aria-label="Loading"><Icon name="paw" size={32} /></span>
-            </div>
-          )}
-          {/* shortcut: sorted across loaded pages only; fine while a city holds a few dozen live posts */}
-          {list && posts.map((post) => (
-            <PostCard
-              key={post.id} post={post} uid={uid} blocked={list.blocked}
-              dog={list.dogs.find((d) => d.uid === post.authorUid)}
-              // A changed post arrives through onPostChanged.
-              onChanged={(updated) => { if (!updated) reload(); }}
-            />
-          ))}
-          {list && posts.length === 0 && (
-            <div className="card space-y-2 p-4">
-              <p className="text-[15px] font-extrabold text-brown-mid">Nothing here right now.</p>
-              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Check again</button>
-            </div>
-          )}
-          {!!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+          <PostGroups
+            uid={uid} city={city} list={list} failed={failed} version={version} reload={reload}
+            open={open} setOpen={setOpen}
+            postButton={onPost
+              ? <button type="button" className="chip min-h-[44px] px-4" onClick={onPost}>Bark to your neighbors</button>
+              : <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>}
+            more={feedPages(open) && !!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+          />
         </section>
       </div>
     </div>

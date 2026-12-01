@@ -1,17 +1,18 @@
-// One Neighbarkhood category (or all of them) as a paged list, with that type's
-// post form. Sniff Spots lists the city's places above its requests.
+// One Neighbarkhood category (or all of them) as yours and neighbors' posts, with
+// that type's post form. Sniff Spots lists the city's places above its requests.
 // /pack/city/{PostTemplate | 'all'}.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../../constants/theme';
-import { BackHeader, Gingham, Glyph, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../../../components/pack/kit';
+import { BackHeader, Gingham, Glyph, Heading, PaperButton, PinkButton, Slip, type } from '../../../components/pack/kit';
 import PostCard from '../../../components/neighbarkhood/PostCard';
 import Composer from '../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../components/neighbarkhood/SniffSpots';
 import LostAlertCard from '../../../components/LostAlertCard';
 import { MorePosts, usePostPages } from '../../../components/neighbarkhood/usePostPages';
+import { FeedRowView, useFeed } from '../../../components/neighbarkhood/PostGroups';
 import { useSession } from '../../../lib/session';
 import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
@@ -20,6 +21,7 @@ import {
   POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
 } from '../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../shared/cityFeed';
+import { FEED_OPEN_AT_FIRST, feedPages } from '../../../../shared/cityFeedGroups';
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -49,12 +51,18 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const { user, profile, profileComplete, loading: sessionLoading } = useSession();
   const uid = user?.uid;
   const city = profile?.city?.trim();
-  const pages = usePostPages(template ?? 'all');
+  // Sniff Spots keeps its single list; every other screen splits yours from neighbors'.
+  const spots = template === 'recommend';
+  const pages = usePostPages(template ?? 'all', !spots);
+  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
   const { list, failed, moreFailed, refreshing, setRefreshing, load, loadMore } = pages;
   const [composing, setComposing] = useState(false);
   const formScroll = useKeyboardScroll('focused');
   const [lost, setLost] = useState<CityLostAlert[]>([]);
-  const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts
+  const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts, and your own posts
+  const feed = useFeed({
+    uid, city: spots ? undefined : city, template, grouping: template && GROUPS[template], list, open, reloadKey: reloads,
+  });
 
   // Opening one category clears its badge; "all" clears none.
   useEffect(() => { if (template) markCategorySeen(template); }, [template]);
@@ -95,21 +103,44 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         <PaperButton small label="Try again" icon="refresh" onPress={reload} style={styles.retry} />
       </Slip>
     );
-    const spots = template === 'recommend';
-    const group = template && GROUPS[template];
     const now = Date.now();
-    // Blocked authors are left out here too, so no heading stands over nothing.
-    const posts = list
-      ? sortForList(template ?? 'all', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now)
+    // Sniff Spots' open requests; blocked authors are left out.
+    const asks = spots && list
+      ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now)
       : [];
-    // A stable sort: the list's order holds inside each group.
-    if (group) posts.sort((a, b) => group.order.indexOf(group.of(a, now)) - group.order.indexOf(group.of(b, now)));
     body = (
       <>
+        {!spots ? (
+          <FlatList
+            data={feed.rows}
+            keyExtractor={(row) => row.key}
+            contentContainerStyle={styles.content}
+            keyboardShouldPersistTaps="handled"
+            automaticallyAdjustKeyboardInsets
+            refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.ink} />}
+            onEndReached={() => { if (!moreFailed && feedPages(open)) void loadMore(); }}
+            onEndReachedThreshold={0.5}
+            ListHeaderComponent={
+              <>
+                {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} />)}
+                {(failed || feed.failed) && retryError}
+              </>
+            }
+            renderItem={({ item }) => (
+              <FeedRowView
+                row={item} feed={feed} uid={uid} open={open} setOpen={setOpen} reload={reload}
+                postButton={profileComplete
+                  ? <PaperButton small label={template ? 'Post here' : 'Bark to your neighbors'} icon="plus" onPress={() => setComposing(true)} />
+                  : <Text style={type.soft}>Finish your dog’s profile to post to your neighbors.</Text>}
+              />
+            )}
+            ListFooterComponent={feedPages(open) ? <MorePosts pages={pages} /> : null}
+          />
+        ) : (
         <FlatList
-          // shortcut: sorted across loaded pages only; fine while a category holds a few dozen live posts
-          data={posts}
-          keyExtractor={(p) => p.id}
+          // The requests are drawn by SniffSpots in the header; the list only pages them.
+          data={[] as CityPost[]}
+          renderItem={null}
           contentContainerStyle={styles.content}
           keyboardShouldPersistTaps="handled"
           automaticallyAdjustKeyboardInsets
@@ -118,45 +149,30 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
             <>
-              {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} />)}
-              {spots && <SniffSpots uid={uid} reloadToken={reloads} />}
+              <SniffSpots
+                uid={uid} reloadToken={reloads}
+                onAsk={() => setComposing(true)} askingCount={asks.length}
+                asking={list && asks.map((post) => (
+                  <PostCard
+                    key={post.id} post={post} uid={uid} blocked={list.blocked}
+                    dog={list.dogs.find((d) => d.uid === post.authorUid)}
+                    // A changed post arrives through onPostChanged.
+                    onChanged={(updated) => { if (!updated) reload(); }}
+                  />
+                ))}
+              />
               {failed && retryError}
+              {!list && !failed && <ActivityIndicator color={colors.ink} size="large" style={styles.block} />}
             </>
-          }
-          renderItem={({ item, index }) => {
-            if (!list) return null;
-            const heading = group?.of(item, now);
-            return (
-              <>
-                {!!heading && (index === 0 || group?.of(posts[index - 1], now) !== heading) && (
-                  <Heading size={22} style={styles.block}>{heading}</Heading>
-                )}
-                <PostCard
-                  post={item} uid={uid} blocked={list.blocked}
-                  dog={list.dogs.find((d) => d.uid === item.authorUid)}
-                  // A changed post arrives through onPostChanged.
-                  onChanged={(updated) => { if (!updated) reload(); }}
-                />
-              </>
-            );
-          }}
-          ListEmptyComponent={
-            list ? (
-              <Paper style={styles.empty}>
-                <Text style={type.soft}>{spots ? 'Nobody’s asking right now.' : 'Nothing here right now.'}</Text>
-                <PaperButton small label="Check again" icon="refresh" onPress={reload} />
-              </Paper>
-            ) : failed ? null : <ActivityIndicator color={colors.ink} size="large" style={styles.block} />
           }
           ListFooterComponent={<MorePosts pages={pages} />}
         />
-        {template && (
+        )}
+        {template && !spots && (
           <View style={styles.footer}>
-            {/* Asking for a spot has a lighter gate than posting; the server explains a refusal. */}
-            {spots ? <PinkButton label="Ask neighbors for a spot" onPress={() => setComposing(true)} />
-              : profileComplete
-                ? <PinkButton label="Post here" icon="plus" accessibilityLabel={`Post to ${POST_TEMPLATES[template].label}`} onPress={() => setComposing(true)} />
-                : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
+            {profileComplete
+              ? <PinkButton label="Post here" icon="plus" accessibilityLabel={`Post to ${POST_TEMPLATES[template].label}`} onPress={() => setComposing(true)} />
+              : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
           </View>
         )}
       </>
@@ -197,6 +213,5 @@ const styles = StyleSheet.create({
   heading: { textAlign: 'center' },
   block: { marginBottom: 14 },
   retry: { alignSelf: 'flex-start', marginTop: 10 },
-  empty: { gap: 10 },
   footer: { paddingHorizontal: 16, paddingVertical: 8 },
 });

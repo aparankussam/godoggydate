@@ -161,7 +161,7 @@ export default function SwipeStack({
       // swipe ever, not one per visit.
       trackFirstTime(currentUserId, 'first_swipe', 'first_swipe', { action: 'like' });
       // Keeps the dog out of the deck for this session without re-reading history.
-      if (!dog.isDemo) rememberSwipe(currentUserId, dog.ownerId ?? dog.id);
+      if (!dog.isDemo) rememberSwipe(currentUserId, dog.ownerId ?? dog.id, 'like');
 
       // Demo/seed profiles exist only to preview the feed — they have no
       // owning account, so a like can never become a match. Skip the write
@@ -221,7 +221,7 @@ export default function SwipeStack({
       }
 
       const targetUserId = dog.ownerId ?? dog.id;
-      rememberSwipe(currentUserId, targetUserId, !blocked);
+      rememberSwipe(currentUserId, targetUserId, blocked ? 'block' : 'pass');
       // Settles to whether the pass was saved; a failed write is non-blocking.
       const saved = recordSwipe({
         currentUserId,
@@ -236,9 +236,9 @@ export default function SwipeStack({
         dismissPassUndo();
       } else if (onRestore) {
         dismissOffer = showUndoToast({
-          message: `Passed ${dog.name}`,
+          message: `Skipped ${dog.name}`,
           doneMessage: `${dog.name} is back.`,
-          failedMessage: `Couldn’t undo. ${dog.name} is still passed.`,
+          failedMessage: `Couldn’t undo. ${dog.name} is still skipped.`,
           durationMs: 6000,
           placement: 'top',
           onAction: async () => {
@@ -415,12 +415,9 @@ export default function SwipeStack({
                       </p>
                     </div>
 
-                    {/* Vibe Check bio + breed read: the dog's own voice, written at onboarding. */}
+                    {/* The owner's About + the Vibe Check breed read. */}
                     {(dogAboutText(selectedDog) || selectedDog.ai?.vibeCheck?.breedGuess) && (
                       <div className="rounded-xl border-2 border-brown/30 bg-cream px-3 py-2">
-                        {dogAboutText(selectedDog) && !selectedDog.bio?.trim() && (
-                          <p className="text-xs font-bold text-brown-mid">✨ Written by AI from their photos</p>
-                        )}
                         {dogAboutText(selectedDog) && (
                           <p className="text-sm font-extrabold leading-snug text-brown-mid [overflow-wrap:anywhere]">
                             {dogAboutText(selectedDog)}
@@ -550,11 +547,11 @@ export default function SwipeStack({
                 <button
                   type="button"
                   onClick={() => { const d = selectedDog; setSelectedDog(null); if (d && (d.firestoreId ?? d.id) === (activeDog.firestoreId ?? activeDog.id)) triggerButtonAction('left'); }}
-                  aria-label={`Pass on ${selectedDog.name}`}
+                  aria-label={`Skip ${selectedDog.name}`}
                   className="flex h-[52px] w-[66px] shrink-0 flex-col items-center justify-center gap-px rounded-[18px] border-[2.5px] border-brown bg-cream pb-[5px] text-[12px] font-black leading-none shadow-[inset_0_-5px_0_#E3D6BA] transition-all active:translate-y-px"
                 >
                   <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2A1F4A" strokeWidth="4.6" strokeLinecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
-                  Pass
+                  Skip
                 </button>
                 <button
                   type="button"
@@ -610,7 +607,7 @@ export default function SwipeStack({
         </div>
       </div>
 
-      {/* ── Tray: Pass | WOOF | Details ───────────────────────────────────── */}
+      {/* ── Tray: Skip | WOOF | Details ───────────────────────────────────── */}
       <div className="shrink-0 px-3.5 pb-2 pt-1.5">
         <div className="mx-auto flex w-full max-w-[32rem] items-center gap-2.5">
           <button
@@ -620,10 +617,10 @@ export default function SwipeStack({
               triggerButtonAction('left');
             }}
             className="flex h-[52px] w-[66px] shrink-0 flex-col items-center justify-center gap-px rounded-[18px] border-[2.5px] border-brown bg-cream pb-[5px] text-[12px] font-black leading-none shadow-[inset_0_-5px_0_#E3D6BA] outline-none transition-all focus-visible:ring-2 focus-visible:ring-brown focus-visible:ring-offset-2 active:translate-y-px [WebkitTapHighlightColor:transparent]"
-            aria-label={`Pass on ${activeDog.name}`}
+            aria-label={`Skip ${activeDog.name}`}
           >
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2A1F4A" strokeWidth="4.6" strokeLinecap="round"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" /></svg>
-            Pass
+            Skip
           </button>
 
           <button

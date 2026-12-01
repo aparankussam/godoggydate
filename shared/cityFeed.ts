@@ -6,12 +6,12 @@
 
 export type PostTemplate = 'ask' | 'recommend' | 'free_lend' | 'walk_buddy' | 'found_dog' | 'heads_up' | 'sitter_swap';
 
-/** Same five values as PlaceCategory in shared/places.ts — duplicated, not
+/** Same values as PlaceCategory in shared/places.ts — duplicated, not
  *  imported, because this file stays import-free so cityFeedRules.ts can
  *  mirror it byte-for-byte. Lets a "Recommend" post tag which Sniff Spots
  *  category it's about, so the two features point at each other. */
-export type RecommendCategory = 'vet' | 'groomer' | 'daycare' | 'trainer' | 'park';
-export const RECOMMEND_CATEGORY_KEYS: RecommendCategory[] = ['vet', 'groomer', 'daycare', 'trainer', 'park'];
+export type RecommendCategory = 'vet' | 'groomer' | 'daycare' | 'trainer' | 'park' | 'petstore' | 'sitter' | 'other';
+export const RECOMMEND_CATEGORY_KEYS: RecommendCategory[] = ['vet', 'groomer', 'daycare', 'trainer', 'park', 'petstore', 'sitter', 'other'];
 
 export const POST_TEMPLATES: Record<
   PostTemplate,
@@ -33,8 +33,6 @@ export const CITY_FEED_LIMITS = {
   maxPlaceLength: 80,
   /** New posts one member may have live at once. */
   maxLivePerAuthor: 3,
-  /** How long past expiry the cleanup function waits before deleting. */
-  cleanupGraceHours: 24,
   /** Account must be at least this old to post, unless they attended a Pack Day. */
   minAccountAgeDays: 3,
   maxRepliesPerDay: 20,
@@ -248,13 +246,45 @@ export function moreEndings(template: PostTemplate): EndingAction[] {
 export const ENDINGS: Record<EndingAction, { label: string; title: string; body: string; confirm: string }> = {
   answered: { label: 'Got my answer', title: 'Got your answer?', body: 'The post closes and shows as Answered for a day.', confirm: 'Close it' },
   all_clear: { label: 'All clear', title: 'All clear?', body: 'The post closes and shows as All clear for a day.', confirm: 'Close it' },
-  close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day, then it’s gone.', confirm: 'Close it' },
+  close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day. Then only you can see it, in Past, for 30 days.', confirm: 'Close it' },
   cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'Everyone who’s in will be told.', confirm: 'Cancel walk' },
   gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It shows as gifted to their dog for a day. Your chat turns read-only.', confirm: 'Close it' },
   sorted: { label: 'Sorted', title: 'All sorted?', body: 'It shows as Sorted for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
   reunited: { label: 'Reunited', title: 'Reunited?', body: 'It shows as Reunited for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
   delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies and any private chat go with it. This can’t be undone.', confirm: 'Delete' },
 };
+
+/** How long the author keeps an ended post in their Past list. */
+export const PAST_KEPT_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** No longer shown to neighbors, and still in its author's Past list. */
+export function isPastPost(post: { expiresAtMs: number; closedAtMs?: number }, nowMs: number): boolean {
+  return !isPostShown(post, nowMs) && nowMs - post.expiresAtMs < PAST_KEPT_MS;
+}
+
+/** Whether a member may see this post: shown to neighbors, or their own past one. */
+export function canSeePost(post: CityPost, uid: string, nowMs: number): boolean {
+  return isPostShown(post, nowMs) || (post.authorUid === uid && isPastPost(post, nowMs));
+}
+
+/** A member's own posts: those still shown to neighbors, newest activity first,
+ *  and Past ones, latest ending first. A post read twice keeps its first copy. */
+export function splitOwnPosts(posts: CityPost[], nowMs: number): { posts: CityPost[]; past: CityPost[] } {
+  const unique = posts.filter((p, i) => p.template in POST_TEMPLATES && posts.findIndex((q) => q.id === p.id) === i);
+  return {
+    posts: unique.filter((p) => isPostShown(p, nowMs)).sort((a, b) => b.activityAtMs - a.activityAtMs),
+    past: unique.filter((p) => isPastPost(p, nowMs)).sort((a, b) => b.expiresAtMs - a.expiresAtMs),
+  };
+}
+
+/** The stored fields of a post as it moves to cityPastPosts/: no meeting place or
+ *  walk time, nor the day and time a walk without a note got as its text. */
+export function pastPostData(data: Record<string, unknown>): Record<string, unknown> {
+  const { startsAtMs: _s, localDate, localTime, ...rest } = data;
+  const timeOnly = typeof localDate === 'string' && typeof localTime === 'string'
+    && data.text === walkDayTime(localDate, localTime);
+  return { ...rest, place: '', ...(timeOnly ? { text: '' } : {}), past: true };
+}
 
 /** Live, or closed less than a day ago. */
 export function isPostShown(post: { expiresAtMs: number; closedAtMs?: number }, nowMs: number): boolean {
@@ -284,6 +314,13 @@ export function replyGate(input: {
   if (!isPostLive(input, input.nowMs)) return { ok: false, message: 'This post has expired.' };
   if (!input.profileComplete) return { ok: false, message: 'Finish your dog’s profile to reply.' };
   return { ok: true };
+}
+
+/** The tap target under a post that opens all its replies. The stored count
+ *  includes replies hidden by a block, so with blocks no number is named. */
+export function seeRepliesLabel(count: number, hasBlocks: boolean): string {
+  if (hasBlocks) return 'See replies ›';
+  return count === 1 ? 'See reply ›' : `See all ${count} replies ›`;
 }
 
 // ── One-tap answers ────────────────────────────────────────────────────────────
@@ -419,6 +456,8 @@ export interface CityPost {
   photoUrl?: string;
   /** A Sniff Spots request made by askPlaceRec; it doesn't count toward the live-post limit. */
   fromAsk: boolean;
+  /** Read from cityPastPosts/, which only its author can see. */
+  past?: boolean;
 }
 
 /** A cityPosts/ document as read by the apps; older posts lack some fields. */
@@ -453,6 +492,7 @@ export function toCityPost(id: string, data: Record<string, unknown>): CityPost 
     ...(isSitterSwap(data.swap) ? { swap: data.swap } : {}),
     ...(typeof data.photoUrl === 'string' ? { photoUrl: data.photoUrl } : {}),
     fromAsk: data.fromAsk === true,
+    ...(data.past === true ? { past: true } : {}),
   };
 }
 

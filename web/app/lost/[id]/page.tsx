@@ -9,6 +9,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { loadPublicLostAlert } from '../../../lib/lostPublic';
 import LostSightingForm from '../../../components/LostSightingForm';
+import LostReportButton from '../../../components/LostReportButton';
 import { FlyerSheet } from '../../../components/PackDayFlyer';
 import { lostFacts, timeAgo } from '../../../../shared/lostDog';
 import BrandLogo from '../../../components/BrandLogo';
@@ -108,6 +109,8 @@ export default async function PublicLostDogPage({ params }: PageProps) {
           Approach calmly, and don&apos;t chase: a frightened dog can bolt. If the dog needs urgent care, call a local vet or animal control.
         </p>
       </FlyerSheet>
+
+      <LostReportButton alertId={alert.id} dogName={alert.dogName} />
     </div>
   );
 }

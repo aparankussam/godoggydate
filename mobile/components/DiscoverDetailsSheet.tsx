@@ -4,7 +4,7 @@
 // taped mini polaroid, name + place ticket + facts, the dog's Vibe Check bio,
 // the expanded fit panel ("Compatible on what owners shared"), the owner's
 // prompt answers as sticky notes, Plays / Is chips, energy and member-since, and
-// the full trust block. Pass and WOOF stay reachable at the bottom.
+// the full trust block. Skip and WOOF stay reachable at the bottom.
 
 import { useState } from 'react';
 import { Image, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -92,10 +92,7 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
   // The owner's focal point, while the gallery shows their cover.
   const activeFocus = focusForPhoto(dog, activeIndex, openingPhotoIndex(dog, photos.length));
   const vibeCheck = dog.ai?.vibeCheck;
-  // The owner's own About comes first; the AI line, labelled, only stands in for it.
   const about = dogAboutText(dog);
-  const ownerAbout = dog.bio?.trim() ? about : '';
-  const aiAbout = ownerAbout ? '' : about;
   const memberSince = formatMemberSince(dog.createdAt);
   const hasScore = dog.compat.score > 0;
   const tone = fitTone(dog.compat);
@@ -194,23 +191,15 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
                 <Text style={styles.facts}>{factsLine(dog)}</Text>
               </View>
 
-              {ownerAbout ? <Text style={styles.about}>{ownerAbout}</Text> : null}
+              {about ? <Text style={styles.about}>{about}</Text> : null}
 
-              {/* Vibe Check bio + breed read: the dog's own voice, written at onboarding. */}
-              {aiAbout || vibeCheck?.breedGuess ? (
+              {/* Vibe Check breed read. */}
+              {vibeCheck?.breedGuess ? (
                 <View style={styles.vibe}>
-                  {aiAbout ? (
-                    <>
-                      <Text style={styles.vibeSmall}>Written by AI from their photos</Text>
-                      <Text style={styles.vibeBio}>“{aiAbout}”</Text>
-                    </>
-                  ) : null}
-                  {vibeCheck?.breedGuess ? (
-                    <Text style={styles.vibeSmall}>
-                      AI&apos;s read: {vibeCheck.breedGuess.name} ·{' '}
-                      {breedConfidencePhrase(vibeCheck.breedGuess.confidence)}
-                    </Text>
-                  ) : null}
+                  <Text style={styles.vibeSmall}>
+                    AI&apos;s read: {vibeCheck.breedGuess.name} ·{' '}
+                    {breedConfidencePhrase(vibeCheck.breedGuess.confidence)}
+                  </Text>
                 </View>
               ) : null}
 
@@ -327,11 +316,11 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
               onPress={onPass}
               style={({ pressed }) => [styles.passBtn, pressed && styles.pressed]}
               accessibilityRole="button"
-              accessibilityLabel={`Pass on ${dog.name}`}
+              accessibilityLabel={`Skip ${dog.name}`}
             >
               <View pointerEvents="none" style={styles.passEdge} />
               <MaterialCommunityIcons name="close" size={24} color={colors.ink} style={{ marginBottom: -1 }} />
-              <Text style={styles.passText}>Pass</Text>
+              <Text style={styles.passText}>Skip</Text>
             </Pressable>
           )}
           <Pressable
@@ -447,7 +436,6 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   about: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 21, color: colors.ink },
-  vibeBio: { fontFamily: fonts.bold, fontStyle: 'italic', fontSize: 14, lineHeight: 19, color: colors.brownMid },
   vibeSmall: { marginVertical: 2, fontFamily: fonts.bold, fontSize: 12, lineHeight: 16, color: colors.brownMid },
 
   fitPanel: {

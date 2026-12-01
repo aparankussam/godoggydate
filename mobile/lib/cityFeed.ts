@@ -228,19 +228,61 @@ export async function loadPostsPage(input: {
   );
 }
 
-/** One post by id (expired or not), or null when it is gone. The caller checks blocks. */
+/** One post by id (expired or not; past ones for their author only), or null
+ *  when it is gone. The caller checks blocks. */
 export async function loadPost(postId: string): Promise<CityPost | null> {
   if (!postId || postId.includes('/')) return null; // ids arrive from links
   const { db } = getFirebase();
   const snap = await getDoc(doc(db, 'cityPosts', postId));
-  return snap.exists() ? toCityPost(snap.id, snap.data()) : null;
+  if (snap.exists()) return toCityPost(snap.id, snap.data());
+  // Anyone but the author is refused, as is a read of a post that doesn't exist.
+  const past = await getDoc(doc(db, 'cityPastPosts', postId)).catch((error) => {
+    if ((error as { code?: string }).code === 'permission-denied') return null;
+    throw error;
+  });
+  return past?.exists() ? toCityPost(past.id, past.data()) : null;
 }
 
 /** A post's replies, oldest first, without blocked members. */
-export async function loadReplies(postId: string, blocked: ReadonlySet<string>): Promise<CityReply[]> {
+export async function loadReplies(postId: string, blocked: ReadonlySet<string>, past?: boolean): Promise<CityReply[]> {
   const { db } = getFirebase();
-  const snap = await getDocs(query(collection(db, 'cityPosts', postId, 'cityReplies'), orderBy('createdAtMs', 'asc'), limit(100)));
+  const replies = collection(db, past ? 'cityPastPosts' : 'cityPosts', postId, 'cityReplies');
+  const snap = await getDocs(query(replies, orderBy('createdAtMs', 'asc'), limit(100)));
   return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked);
+}
+
+/** All of this member's posts, past ones included; splitOwnPosts sorts them. */
+export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
+  const { db } = getFirebase();
+  const mine = (name: string) => getDocs(query(collection(db, name), where('authorUid', '==', uid)));
+  const [current, past] = await Promise.all([
+    mine('cityPosts'),
+    // Past only adds to the list: without it the rest still shows.
+    mine('cityPastPosts').then((snap) => snap.docs).catch((error) => {
+      console.warn('Failed to load past posts:', error);
+      return [];
+    }),
+  ]);
+  return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
+}
+
+/** Neighbors' live posts in the city (one category, or all), for that heading. */
+export async function loadNeighborCount(
+  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate,
+): Promise<number> {
+  const now = Date.now();
+  const only = template ? [where('template', '==', template)] : [];
+  // Count queries can't exclude authors, so fetch these members' posts (30 per `in`) and subtract.
+  const left = [uid, ...Array.from(blocked)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < left.length; i += 30) chunks.push(left.slice(i, i + 30));
+  const [all, ...hidden] = await Promise.all([
+    getCountFromServer(postsQuery(city, ...only, where('expiresAtMs', '>', now))),
+    ...chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))),
+  ]);
+  const mineOrBlocked = hidden.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())))
+    .filter((p) => isPostLive(p, now) && (!template || p.template === template));
+  return Math.max(0, all.data().count - mineOrBlocked.length);
 }
 
 /** This member's live posts, and other members' open posts they answered

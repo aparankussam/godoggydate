@@ -1,21 +1,22 @@
-// The Neighbarkhood home: lost dogs, the category tiles, then every live post.
+// The Neighbarkhood home: lost dogs, the category tiles, then your posts and your
+// neighbors'.
 // Its header, collapsed bar and pinned "Bark" button belong to the tab
 // (app/(tabs)/pack.tsx), which also owns the scrolling.
 
 import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
-import { ActivityIndicator, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
-import { Heading, Paper, PaperButton, Slip, type } from '../pack/kit';
+import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
 import CategoryGrid, { newTotal } from './CategoryGrid';
-import PostCard from './PostCard';
+import { FeedRowView, useFeed } from './PostGroups';
 import { MorePosts, usePostPages } from './usePostPages';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
-import { sortForList } from '../../../shared/cityFeed';
 import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
 import { placeCityKey } from '../../../shared/places';
+import { FEED_OPEN_AT_FIRST, feedPages } from '../../../shared/cityFeedGroups';
 import { useSession } from '../../lib/session';
 
 interface Props {
@@ -31,11 +32,14 @@ interface Props {
   onGridEnd: (y: number) => void;
   /** Filled with what the tab calls when its scroll nears the end. */
   loadMoreRef: MutableRefObject<(() => void) | null>;
+  /** Opens the post form; without it (an unfinished profile) none is offered. */
+  onPost?: () => void;
 }
 
 export default function FrontScreen({
-  uid, city, reloadToken, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef,
+  uid, city, reloadToken, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef, onPost,
 }: Props) {
+  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
@@ -43,8 +47,9 @@ export default function FrontScreen({
   const state = useSession().profile?.state?.trim();
   // For the Sniff Spots tile's number of places.
   const cityKey = city && state ? placeCityKey(city, state) : undefined;
-  const pages = usePostPages('all');
+  const pages = usePostPages('all', true);
   const { list, load, loadMore, moreFailed, paged } = pages;
+  const feed = useFeed({ uid, city, list, open, reloadKey: `${reloadToken}.${retry}` });
   // What the list was last asked for; a change reloads it even after "Show more".
   const [asked] = useState<{ key: string }>(() => ({ key: '' }));
 
@@ -77,7 +82,7 @@ export default function FrontScreen({
 
   // shortcut: every loaded post is mounted in the tab's one scroller; virtualize if a city outgrows a few pages
   useEffect(() => {
-    loadMoreRef.current = () => { if (!moreFailed) void loadMore(); };
+    loadMoreRef.current = () => { if (!moreFailed && feedPages(open)) void loadMore(); };
     return () => { loadMoreRef.current = null; };
   });
 
@@ -101,8 +106,7 @@ export default function FrontScreen({
   }
 
   const reload = () => setRetry((n) => n + 1);
-  const failed = countsFailed || pages.failed;
-  const posts = list ? sortForList('all', list.posts.filter((p) => !list.blocked.has(p.authorUid)), Date.now()) : [];
+  const failed = countsFailed || pages.failed || feed.failed;
 
   return (
     <View>
@@ -116,22 +120,15 @@ export default function FrontScreen({
           <PaperButton small label="Try again" icon="refresh" onPress={reload} style={styles.retry} />
         </Slip>
       )}
-      {list && posts.map((p) => (
-        <PostCard
-          key={p.id} post={p} uid={uid} blocked={list.blocked}
-          dog={list.dogs.find((d) => d.uid === p.authorUid)}
-          // A changed post arrives through onPostChanged.
-          onChanged={(updated) => { if (!updated) reload(); }}
+      {feed.rows.map((row) => (
+        <FeedRowView
+          key={row.key} row={row} feed={feed} uid={uid} open={open} setOpen={setOpen} reload={reload}
+          postButton={onPost
+            ? <PaperButton small label="Bark to your neighbors" onPress={onPost} />
+            : <Text style={type.soft}>Finish your dog’s profile to post to your neighbors.</Text>}
         />
       ))}
-      {!list && !failed && <ActivityIndicator color={colors.ink} size="large" style={styles.block} />}
-      {list && posts.length === 0 && !list.cursor && (
-        <Paper style={styles.empty}>
-          <Text style={type.soft}>Nothing here right now.</Text>
-          <PaperButton small label="Check again" icon="refresh" onPress={reload} />
-        </Paper>
-      )}
-      <MorePosts pages={pages} />
+      {feedPages(open) && <MorePosts pages={pages} />}
 
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={onCloseSheet}>
         <View style={styles.sheetScreen} accessibilityViewIsModal>
@@ -154,7 +151,6 @@ export default function FrontScreen({
 const styles = StyleSheet.create({
   block: { marginBottom: 14 },
   retry: { alignSelf: 'flex-start', marginTop: 10 },
-  empty: { gap: 10 },
   sheetScreen: { flex: 1, justifyContent: 'flex-end', backgroundColor: colors.overlay },
   backdrop: { flex: 1 },
   sheet: { maxHeight: '85%', backgroundColor: colors.sky, borderTopWidth: 2, borderColor: colors.ink, borderTopLeftRadius: 20, borderTopRightRadius: 20 },

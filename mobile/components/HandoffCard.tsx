@@ -13,8 +13,8 @@
 // (lib/shareCard.ts captureAndShare), with the disclaimer inside the captured
 // region so it keeps saying so after it's forwarded.
 
-import { forwardRef, type ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { forwardRef, useState, type ReactNode } from 'react';
+import { StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts, radius, shadow } from '../constants/theme';
 import type { SavedDogProfile } from '../lib/profile';
 import { getHeroPhoto } from '../lib/photos';
@@ -23,6 +23,9 @@ import { CoverImage } from './CoverPhotoEditor';
 import type { Reminder } from '../../shared/types';
 import { formatUsDate, reminderDueLabel } from '../../shared/dates';
 import BrandLogo from './BrandLogo';
+import { PaperButton, PinkButton } from './pack/kit';
+import { CARE_NOTE_FIELDS, type CareNotes } from '../../shared/careNotes';
+import { useCareNotes } from '../lib/careNotes';
 
 interface Props {
   profile: SavedDogProfile;
@@ -86,7 +89,63 @@ function TagList({ tags }: { tags: string[] }) {
   );
 }
 
+function CareNotesForm({ notes, save, onClose }: {
+  notes: CareNotes;
+  save: (next: CareNotes) => Promise<void>;
+  onClose: () => void;
+}) {
+  const [draft, setDraft] = useState<CareNotes>(notes);
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function submit() {
+    setSaving(true);
+    setFailed(false);
+    try {
+      await save(draft);
+      onClose();
+    } catch {
+      setFailed(true);
+      setSaving(false);
+    }
+  }
+
+  return (
+    <View style={styles.form}>
+      <Text style={styles.bodyText}>
+        All optional. Only your household can see these in the app, and they print on the card you share.
+      </Text>
+      {CARE_NOTE_FIELDS.map(({ key, label, limit, hint }) => (
+        <View key={key}>
+          <Text style={styles.groupLabel}>{label}</Text>
+          <TextInput
+            value={draft[key] ?? ''}
+            onChangeText={(text) => setDraft((prev) => ({ ...prev, [key]: text }))}
+            maxLength={limit}
+            multiline
+            placeholder={hint}
+            placeholderTextColor={colors.brownLight}
+            accessibilityLabel={label}
+            style={styles.input}
+          />
+          <Text style={styles.count}>{(draft[key] ?? '').length}/{limit}</Text>
+        </View>
+      ))}
+      {failed && (
+        <Text accessibilityRole="alert" style={[styles.bodyText, styles.vaxNoText]}>
+          Couldn&apos;t save. Check your connection and try again.
+        </Text>
+      )}
+      <PinkButton label={saving ? 'Saving…' : 'Save'} onPress={submit} disabled={saving} />
+      {/* Cancel stays enabled: an offline save waits for the server. */}
+      <PaperButton label="Cancel" onPress={onClose} />
+    </View>
+  );
+}
+
 const HandoffCard = forwardRef<View, Props>(function HandoffCard({ profile, reminders = [] }, ref) {
+  const { notes, canEdit, save } = useCareNotes(profile);
+  const [editing, setEditing] = useState(false);
   const heroIndex = resolveHeroIndex(profile);
   const photo = getHeroPhoto(profile.photos, heroIndex);
   // getHeroPhoto falls back to the first photo when the hero index is stale,
@@ -115,106 +174,122 @@ const HandoffCard = forwardRef<View, Props>(function HandoffCard({ profile, remi
     .slice(0, 4);
 
   return (
-    <View ref={ref} collapsable={false} style={styles.card}>
-      {/* Identity */}
-      <View style={styles.identity}>
-        <View style={styles.photoFrame}>
-          {photo ? (
-            <CoverImage uri={photo} focus={photoFocus} style={StyleSheet.absoluteFill} />
-          ) : (
-            <Text style={styles.photoEmoji}>🐕</Text>
-          )}
-        </View>
-        <View style={styles.identityText}>
-          <Text style={styles.eyebrow}>Care sheet</Text>
-          <Text style={styles.name} numberOfLines={1}>{profile.name}</Text>
-          {identity ? <Text style={styles.identityLine} numberOfLines={2}>{identity}</Text> : null}
-        </View>
-      </View>
-
-      {/* Owner-declared safety. Both lists print verbatim; when the owner
-          declared nothing we say exactly that, rather than implying this dog
-          is fine with everyone — an empty answer is not a clearance. */}
-      {behaviorFlags.includes('escape artist') && (
-        <Text style={styles.escape}>⚠️ Escape artist: watch doors and gates, and check the leash and collar before every walk.</Text>
-      )}
-      <Section title="What the owner flagged">
-        {declaredNothing ? (
-          <Text style={styles.bodyText}>
-            The owner didn&apos;t flag anything here. That means nothing was declared — not that
-            nothing applies.
-          </Text>
-        ) : (
-          <View style={styles.flagGroups}>
-            {notGoodWith.length > 0 && (
-              <View>
-                <Text style={styles.groupLabel}>Not a good match with</Text>
-                <TagList tags={notGoodWith} />
-              </View>
-            )}
-            {behaviorFlags.length > 0 && (
-              <View>
-                <Text style={styles.groupLabel}>Good to know before meeting</Text>
-                <TagList tags={behaviorFlags} />
-              </View>
+    // The Edit button and form sit outside the captured View, so they're never
+    // in the shared image.
+    <View style={styles.wrap}>
+      <View ref={ref} collapsable={false} style={styles.card}>
+        {/* Identity */}
+        <View style={styles.identity}>
+          <View style={styles.photoFrame}>
+            {photo ? (
+              <CoverImage uri={photo} focus={photoFocus} style={StyleSheet.absoluteFill} />
+            ) : (
+              <Text style={styles.photoEmoji}>🐕</Text>
             )}
           </View>
+          <View style={styles.identityText}>
+            <Text style={styles.eyebrow}>Care sheet</Text>
+            <Text style={styles.name} numberOfLines={1}>{profile.name}</Text>
+            {identity ? <Text style={styles.identityLine} numberOfLines={2}>{identity}</Text> : null}
+          </View>
+        </View>
+
+        {/* Owner-declared safety. Both lists print verbatim; when the owner
+            declared nothing we say exactly that, rather than implying this dog
+            is fine with everyone — an empty answer is not a clearance. */}
+        {behaviorFlags.includes('escape artist') && (
+          <Text style={styles.escape}>⚠️ Escape artist: watch doors and gates, and check the leash and collar before every walk.</Text>
         )}
-      </Section>
-
-      {/* Vaccination. Three distinct states, and "true" is NOT a verified
-          badge. The wording attributes it to the owner in every case. */}
-      <Section title="Vaccination">
-        {vaccinated === false ? (
-          <View style={[styles.vaxBox, styles.vaxNo]}>
-            <Text style={[styles.vaxTitle, styles.vaxNoText]}>Owner marked: NOT vaccinated</Text>
-            <Text style={[styles.vaxSub, styles.vaxNoSub]}>Ask before any contact with other dogs.</Text>
-          </View>
-        ) : vaccinated === true ? (
-          <View style={[styles.vaxBox, styles.vaxYes]}>
-            <Text style={styles.vaxTitle}>Owner marked: vaccinated</Text>
-            <Text style={styles.vaxSub}>
-              Self-reported. No record was checked — ask for paperwork if you need it.
+        <Section title="What the owner flagged">
+          {declaredNothing ? (
+            <Text style={styles.bodyText}>
+              The owner didn&apos;t flag anything here. That means nothing was declared — not that
+              nothing applies.
             </Text>
-          </View>
-        ) : (
-          <View style={[styles.vaxBox, styles.vaxUnstated]}>
-            <Text style={[styles.vaxTitle, styles.vaxUnstatedText]}>Vaccination status not stated</Text>
-          </View>
-        )}
-      </Section>
-
-      {/* Cadence — real reminder rows. Rendered only when something is
-          actually due; never a "0 due" placeholder. */}
-      {upcoming.length > 0 && (
-        <Section title="Due next">
-          <View style={styles.dueList}>
-            {upcoming.map((r) => {
-              const due = dueText(r.dueDate);
-              return (
-                <View key={r.id} style={styles.dueRow}>
-                  <Text style={styles.dueLabel} numberOfLines={1}>{r.label}</Text>
-                  <Text style={[styles.dueDate, due.urgent && styles.dueUrgent]}>{due.text}</Text>
+          ) : (
+            <View style={styles.flagGroups}>
+              {notGoodWith.length > 0 && (
+                <View>
+                  <Text style={styles.groupLabel}>Not a good match with</Text>
+                  <TagList tags={notGoodWith} />
                 </View>
-              );
-            })}
-          </View>
+              )}
+              {behaviorFlags.length > 0 && (
+                <View>
+                  <Text style={styles.groupLabel}>Good to know before meeting</Text>
+                  <TagList tags={behaviorFlags} />
+                </View>
+              )}
+            </View>
+          )}
         </Section>
-      )}
 
-      {/* The disclaimer is part of the image on purpose — this card gets
-          screenshotted and forwarded, and it has to keep saying this after it
-          leaves the app. */}
-      <View style={styles.footer}>
-        <Text style={styles.footerText}>
-          GoDoggyDate does not verify any of this. Everything above is what {profile.name}&apos;s
-          owner wrote about their own dog.
-        </Text>
-        <View style={styles.brandRow}>
-          <BrandLogo height={26} />
-          <Text style={styles.brandUrl}>godoggydate.com</Text>
+        {/* Vaccination. Three distinct states, and "true" is NOT a verified
+            badge. The wording attributes it to the owner in every case. */}
+        <Section title="Vaccination">
+          {vaccinated === false ? (
+            <View style={[styles.vaxBox, styles.vaxNo]}>
+              <Text style={[styles.vaxTitle, styles.vaxNoText]}>Owner marked: NOT vaccinated</Text>
+              <Text style={[styles.vaxSub, styles.vaxNoSub]}>Ask before any contact with other dogs.</Text>
+            </View>
+          ) : vaccinated === true ? (
+            <View style={[styles.vaxBox, styles.vaxYes]}>
+              <Text style={styles.vaxTitle}>Owner marked: vaccinated</Text>
+              <Text style={styles.vaxSub}>
+                Self-reported. No record was checked — ask for paperwork if you need it.
+              </Text>
+            </View>
+          ) : (
+            <View style={[styles.vaxBox, styles.vaxUnstated]}>
+              <Text style={[styles.vaxTitle, styles.vaxUnstatedText]}>Vaccination status not stated</Text>
+            </View>
+          )}
+        </Section>
+
+        {/* Cadence — real reminder rows. Rendered only when something is
+            actually due; never a "0 due" placeholder. */}
+        {upcoming.length > 0 && (
+          <Section title="Due next">
+            <View style={styles.dueList}>
+              {upcoming.map((r) => {
+                const due = dueText(r.dueDate);
+                return (
+                  <View key={r.id} style={styles.dueRow}>
+                    <Text style={styles.dueLabel} numberOfLines={1}>{r.label}</Text>
+                    <Text style={[styles.dueDate, due.urgent && styles.dueUrgent]}>{due.text}</Text>
+                  </View>
+                );
+              })}
+            </View>
+          </Section>
+        )}
+
+        {/* The owner's notes; only the filled-in fields print. */}
+        {CARE_NOTE_FIELDS.filter(({ key }) => notes[key]).map(({ key, label }) => (
+          <Section key={key} title={label}>
+            <Text style={styles.noteText}>{notes[key]}</Text>
+          </Section>
+        ))}
+
+        {/* The disclaimer is part of the image on purpose — this card gets
+            screenshotted and forwarded, and it has to keep saying this after it
+            leaves the app. */}
+        <View style={styles.footer}>
+          <Text style={styles.footerText}>
+            GoDoggyDate does not verify any of this. Everything above is what {profile.name}&apos;s
+            owner wrote about their own dog.
+          </Text>
+          <View style={styles.brandRow}>
+            <BrandLogo height={26} />
+            <Text style={styles.brandUrl}>godoggydate.com</Text>
+          </View>
         </View>
       </View>
+      {editing ? (
+        <CareNotesForm notes={notes} save={save} onClose={() => setEditing(false)} />
+      ) : canEdit && (
+        <PaperButton icon="pencil" label="Edit care notes" onPress={() => setEditing(true)} />
+      )}
     </View>
   );
 });
@@ -223,6 +298,11 @@ HandoffCard.displayName = 'HandoffCard';
 export default HandoffCard;
 
 const styles = StyleSheet.create({
+  wrap: { alignSelf: 'stretch', gap: 12 },
+  form: { width: '100%', maxWidth: 360, alignSelf: 'center', gap: 12 },
+  input: { minHeight: 72, borderWidth: 1, borderColor: colors.border, borderRadius: 12, backgroundColor: colors.white, paddingHorizontal: 12, paddingVertical: 10, fontFamily: fonts.body, fontSize: 16, color: colors.brown, textAlignVertical: 'top' },
+  count: { alignSelf: 'flex-end', fontFamily: fonts.body, fontSize: 12, color: colors.brownLight, marginTop: 2 },
+  noteText: { fontFamily: fonts.body, fontSize: 14, lineHeight: 20, color: colors.brown },
   escape: { fontFamily: fonts.black, fontSize: 13, lineHeight: 18, color: '#B91C1C', backgroundColor: '#FDECEC', borderRadius: 10, padding: 10, marginBottom: 10 },
   // Fluid up to 360, like web: no fixed aspect, so it can shrink on a narrow
   // phone and still capture cleanly at whatever width it rendered at.

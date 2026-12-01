@@ -20,6 +20,7 @@ import { getHeroPhoto } from '../../lib/photos';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
 import { uploadDogPhoto } from '../../lib/storage';
 import { captureAndShare } from '../../lib/shareCard';
+import { openReportSheet } from '../../lib/reports';
 import { trackEvent } from '../../lib/analytics';
 import { onReminders } from '../../lib/reminders';
 import {
@@ -218,6 +219,15 @@ export default function LostDogScreen() {
                   icon="map-marker"
                   label="Open the exact spot in Maps"
                   onPress={() => Linking.openURL(`https://maps.apple.com/?ll=${s.lat},${s.lng}&q=${encodeURIComponent('Sighting')}`).catch(() => {})}
+                />
+              ) : null}
+              {s.reporterUid && uid && s.reporterUid !== uid ? (
+                <PaperButton
+                  small icon="flag" label="Report or block"
+                  accessibilityLabel={`Report or block ${s.finderName ?? 'the person who sent this'}`}
+                  onPress={() => openReportSheet({
+                    reporterId: uid, targetUserId: s.reporterUid as string, source: 'lost', lostAlertId: active.id, messageId: s.id,
+                  })}
                 />
               ) : null}
             </Paper>

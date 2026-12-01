@@ -1,6 +1,6 @@
 // firebase/functions/src/cityReplies.ts
-// Removing a text reply (cityPosts/{id}/cityReplies/{replyId}), shared by the
-// removeCityReply callable and account deletion. Like ./accountCleanup it never
+// Removing a text reply (cityReplies/{replyId} under a city post, live or past),
+// shared by the removeCityReply callable and account deletion. Like ./accountCleanup it never
 // imports firebase-admin or uses FieldValue sentinels, so the admin delete
 // script can run it with its own copy of the library.
 
@@ -8,8 +8,9 @@ import { toCityReply } from './cityFeedRules';
 
 /** Removes one reply and falls the post's count, preview and activity time back
  *  to what's left. False when the reply was already gone. */
-export async function deleteCityReply(db: FirebaseFirestore.Firestore, postId: string, replyId: string): Promise<boolean> {
-  const postRef = db.doc(`cityPosts/${postId}`);
+export async function deleteCityReply(
+  db: FirebaseFirestore.Firestore, postRef: FirebaseFirestore.DocumentReference, replyId: string,
+): Promise<boolean> {
   const replies = postRef.collection('cityReplies');
   return db.runTransaction(async (tx) => {
     const [post, reply] = await tx.getAll(postRef, replies.doc(replyId));

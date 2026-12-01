@@ -321,7 +321,7 @@ const SwipeCard = forwardRef<SwipeCardRef, Props>(
 
               {/* PASS stamp */}
               <Animated.View style={[styles.stamp, styles.passStamp, passOverlayStyle]} pointerEvents="none">
-                <Text style={styles.stampText}>PASS</Text>
+                <Text style={styles.stampText}>SKIP</Text>
               </Animated.View>
 
               {/* Like-swipe paw burst */}

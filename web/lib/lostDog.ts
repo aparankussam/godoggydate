@@ -147,6 +147,8 @@ export interface Sighting {
   lng?: number;
   photoUrl?: string;
   createdAtMs: number;
+  /** Set when the finder was signed in, so the family can report or block them. */
+  reporterUid?: string;
 }
 
 /** Sightings with the exact pin and the finder's contact: readable by the owner only. */
@@ -166,6 +168,7 @@ export function onSightings(alertId: string, callback: (s: Sighting[]) => void):
         lng: typeof x.lng === 'number' ? x.lng : undefined,
         photoUrl: typeof x.photoUrl === 'string' ? x.photoUrl : undefined,
         createdAtMs: toMillis(x.createdAt) ?? Date.now(),
+        reporterUid: typeof x.reporterUid === 'string' ? x.reporterUid : undefined,
       };
     })),
     () => callback([]),
