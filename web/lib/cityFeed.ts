@@ -11,13 +11,13 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
-  subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
-  visibleAnswers, walkStartProblem,
+  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS,
+  POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows,
+  validateChatMessage, validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, ChatMessage, CityChat, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts,
-  ResponseKind, SitterSwap,
+  CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
+  ResponseCounts, ResponseKind, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
 import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
@@ -250,27 +250,35 @@ export async function loadReplies(postId: string, blocked: ReadonlySet<string>):
 }
 
 /** This member's live posts, and other members' open posts they answered (cheers
- *  aside), latest activity first; and their private chats, latest message first. */
+ *  aside) or replied to, latest activity first; and their private chats, latest
+ *  message first. */
 export async function loadMine(
   uid: string,
   blocked: ReadonlySet<string>,
-): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }>; chats: CityChat[] }> {
+): Promise<{ posts: CityPost[]; joined: JoinedPost[]; chats: CityChat[] }> {
   const { db } = getFirebase();
-  const [own, answers, chats] = await Promise.all([
+  // Must match the collection-group rules in firestore.rules exactly.
+  const mineIn = (group: string, max: number) =>
+    getDocs(query(collectionGroup(db, group), where('uid', '==', uid), orderBy('createdAtMs', 'desc'), limit(max)));
+  const [own, answers, replies, chats] = await Promise.all([
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
-    // Must match the collection-group rule in firestore.rules exactly.
-    // shortcut: reads 50 answers, unordered, ended posts included; page them once a member can pass 50.
-    getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
+    // shortcut: the newest 50 answers and 100 replies, ended posts included; page them once a member can pass that.
+    mineIn('cityResponses', 50),
+    // Until the replies rule and index are live this fails; the rest of Mine still shows.
+    mineIn('cityReplies', 100).then((snap) => snap.docs).catch(() => []),
     // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
     getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
   ]);
-  const joined = await Promise.all(answers.docs.map(async (d) => {
-    const kind = d.data().kind as ResponseKind;
-    const postId = d.ref.parent.parent?.id;
-    if (kind === 'cheer' || !postId) return null;
+  const row = (d: (typeof answers.docs)[number]) => ({
+    postId: d.ref.parent.parent?.id ?? '', kind: d.data().kind as ResponseKind, createdAtMs: Number(d.data().createdAtMs ?? 0),
+  });
+  const activity = joinedActivity(answers.docs.map(row), replies.map(row));
+  const ownIds = new Set(own.docs.map((d) => d.id));
+  const joined = await Promise.all(Array.from(activity).map(async ([postId, mine]) => {
+    if (!postId || ownIds.has(postId)) return null;
     const post = await loadPost(postId);
     const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
-    return open && !blocked.has(post.authorUid) ? { post, kind } : null;
+    return open && !blocked.has(post.authorUid) ? { post, ...mine } : null;
   }));
   return {
     posts: own.docs.map((d) => toCityPost(d.id, d.data()))
@@ -283,19 +291,17 @@ export async function loadMine(
   };
 }
 
-/** The two posts where another member acted most recently, paging as far as needed. */
-export async function loadLatestActivity(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
-  const found: CityPost[] = [];
-  let cursor: unknown | null = null;
-  do {
-    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
-    found.push(...page.posts.filter((p) => {
-      const latest = latestActivity(p, blocked);
-      return latest !== null && latest.actorUid !== uid && POST_TEMPLATES[p.template];
-    }));
-    cursor = page.cursor;
-  } while (found.length < 2 && cursor);
-  return found.slice(0, 2);
+/** What is new for this member since `seenAtMs`: the Updates screen's rows, newest
+ *  first, with `unread` driving the bell. */
+export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, seenAtMs: number): Promise<UpdateRow[]> {
+  const { posts, joined, chats } = await loadMine(uid, blocked);
+  // Only own posts with an answer someone may see by name are worth reading.
+  const asked = posts.filter((p) => POST_RESPONSES[p.template]
+    .some((r) => r.visibility !== 'none' && (p.responseCounts[r.kind] ?? 0) > 0));
+  const answers = new Map(await Promise.all(
+    asked.map(async (p) => [p.id, (await loadResponses(p, uid, blocked)).names] as const),
+  ));
+  return updateRows({ uid, posts, answers, joined, chats, blocked, seenAtMs, nowMs: Date.now() });
 }
 
 // Lets a screen that changed a post update the lists already on screen.
@@ -334,7 +340,7 @@ export async function loadResponses(
   post: CityPost,
   uid: string,
   blocked: ReadonlySet<string>,
-): Promise<{ mine: ResponseKind | null; names: Array<{ uid: string; kind: ResponseKind }> }> {
+): Promise<{ mine: ResponseKind | null; names: CityAnswer[] }> {
   const { db } = getFirebase();
   const answers = collection(db, 'cityPosts', post.id, 'cityResponses');
   const [own, ...lists] = await Promise.all([
@@ -344,7 +350,9 @@ export async function loadResponses(
       ? [getDocs(query(answers, where('postAuthorUid', '==', uid), where('visibility', '==', 'author')))]
       : []),
   ]);
-  const names = lists.flatMap((list) => list.docs.map((d) => ({ uid: d.id, kind: d.data().kind as ResponseKind })));
+  const names = lists.flatMap((list) => list.docs.map((d) => ({
+    uid: d.id, kind: d.data().kind as ResponseKind, createdAtMs: Number(d.data().createdAtMs ?? 0),
+  })));
   return { mine: (own.data()?.kind as ResponseKind | undefined) ?? null, names: visibleAnswers(names, blocked) };
 }
 
@@ -398,6 +406,25 @@ export function markMineSeen(): void {
     localStorage.setItem(MINE_SEEN_KEY, String(Date.now()));
   } catch {
     // Private window or full storage: the count just stays "new".
+  }
+}
+
+// When this device last opened Updates; newer rows are unread.
+const UPDATES_SEEN_KEY = 'neighbarkhood.updatesSeen';
+
+export async function readUpdatesSeen(): Promise<number> {
+  try {
+    return Number(localStorage.getItem(UPDATES_SEEN_KEY)) || 0;
+  } catch {
+    return 0; // blocked storage: everything counts as unread
+  }
+}
+
+export function markUpdatesSeen(): void {
+  try {
+    localStorage.setItem(UPDATES_SEEN_KEY, String(Date.now()));
+  } catch {
+    // Private window or full storage: the rows just stay unread.
   }
 }
 

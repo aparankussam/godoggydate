@@ -1094,10 +1094,19 @@ describe('cityPosts', () => {
     }
   });
 
-  it('replies: no collection-group read, even of your own', async () => {
+  const acrossReplies = (db, uid) => getDocs(query(collectionGroup(db, 'cityReplies'),
+    where('uid', '==', uid), orderBy('createdAtMs', 'desc'), limit(100)));
+
+  it('Mine: a member lists their own replies across posts', async () => {
     await seedReply();
+    assert.equal((await assertSucceeds(acrossReplies(google('c'), 'c'))).size, 1);
+  });
+
+  it('Mine: nobody lists another member’s replies or the whole group', async () => {
+    await seedReply();
+    await assertFails(acrossReplies(google('b'), 'c'));
     await assertFails(getDocs(collectionGroup(google('b'), 'cityReplies')));
-    await assertFails(getDocs(query(collectionGroup(google('c'), 'cityReplies'), where('uid', '==', 'c'))));
+    await assertFails(acrossReplies(signedOut(), 'c'));
   });
 
   const across = (db, uid) => query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50));

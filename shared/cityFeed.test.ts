@@ -15,6 +15,7 @@ import {
   visiblePosts,
   visibleAnswers,
   tileDetail,
+  tileLabel,
   timeLeft,
   fillPage,
   POST_TEMPLATE_KEYS,
@@ -36,7 +37,6 @@ import {
   pickLabel,
   postOutcomeLine,
   pickWaiting,
-  mineDetail,
   pickConfirm,
   toCityChat,
   validateChatMessage,
@@ -56,8 +56,10 @@ import {
   POST_TEMPLATES,
   PHOTO_TEMPLATES,
   walkDayTime,
+  joinedActivity,
+  updateRows,
 } from './cityFeed.ts';
-import type { CategoryCounts, PostOutcome, PostTemplate } from './cityFeed.ts';
+import type { CategoryCounts, CityAnswer, CityChat, CityPost, JoinedPost, PostOutcome, PostTemplate } from './cityFeed.ts';
 
 const H = 60 * 60 * 1000;
 const DAY = 24 * H;
@@ -378,10 +380,6 @@ test('pick waiting', () => {
   assert.equal(pickWaiting(post({ template: 'free_lend', responseCounts: {} }), 50), false);
   assert.equal(pickWaiting(post({ template: 'found_dog', responseCounts: { seen: 2 } }), 50), false);
   assert.equal(pickWaiting(post({ ...asked, closedAtMs: 40, expiresAtMs: 40 }), 50), false);
-  assert.equal(mineDetail(3, 2, true), '2 new · Pick waiting');
-  assert.equal(mineDetail(3, 0, true), 'Pick waiting');
-  assert.equal(mineDetail(3, 0, false), 'Nothing new');
-  assert.equal(mineDetail(0, 0, false), 'Your posts and walks');
   assert.deepEqual(pickConfirm('Mochi', 'Rex'), { title: 'Pick Mochi?',
     body: 'Your chat with Rex closes, and a new one opens with Mochi’s human.', confirm: 'Pick' });
   assert.deepEqual(pickConfirm('Mochi', null), { title: 'Pick Mochi?',
@@ -513,3 +511,141 @@ test('new post fields read safely', () => {
   assert.equal(post({ swap: 'need', startsAtMs: 7 }).swap, 'need');
   assert.equal(post({ startsAtMs: 7 }).startsAtMs, 7);
 });
+
+// ── Updates ──
+
+const U_NOW = 1_000_000_000;
+const uPost = (id: string, over: Partial<CityPost> = {}): CityPost => ({
+  ...toCityPost(id, { authorUid: 'me', authorDogName: 'Rosie', template: 'ask', createdAtMs: 1, expiresAtMs: U_NOW + DAY }),
+  ...over,
+});
+const uSaid = (uid: string, dogName: string, createdAtMs: number) => ({ id: `r${createdAtMs}`, uid, dogName, text: 'hi', createdAtMs });
+const uChat = (id: string, over: Partial<CityChat> = {}): CityChat => ({
+  ...toCityChat(id, { postId: 'px', template: 'sitter_swap', posterUid: 'sam', posterDogName: 'Sam', pickedUid: 'me',
+    pickedDogName: 'Rosie', memberUids: ['sam', 'me'], pickedAtMs: 1, expiresAtMs: U_NOW + DAY, postExpiresAtMs: U_NOW + DAY }),
+  ...over,
+});
+const uJoined = (p: CityPost, over: Partial<JoinedPost> = {}): JoinedPost =>
+  ({ post: p, kind: null, answeredAtMs: 0, repliedAtMs: 0, ...over });
+const uRows = (over: Partial<Parameters<typeof updateRows>[0]> = {}) => updateRows(
+  { uid: 'me', posts: [], answers: new Map(), joined: [], chats: [], blocked: new Set<string>(), seenAtMs: 0, nowMs: U_NOW, ...over });
+const uHelpers = (...uids: string[]): CityAnswer[] => uids.map((uid, i) => ({ uid, kind: 'help', createdAtMs: 100 + i }));
+
+test('joinedActivity merges answers and replies per post', () => {
+  const m = joinedActivity(
+    [{ postId: 'p1', kind: 'in', createdAtMs: 5 }, { postId: 'p2', kind: 'cheer', createdAtMs: 9 }],
+    [{ postId: 'p1', createdAtMs: 8 }, { postId: 'p1', createdAtMs: 3 }]);
+  assert.equal(m.size, 1);
+  assert.deepEqual(m.get('p1'), { kind: 'in', answeredAtMs: 5, repliedAtMs: 8 });
+});
+
+test('updateRows: one row per type, newest first', () => {
+  const swap = uPost('p2', { template: 'sitter_swap', swap: 'need' });
+  const out = uRows({
+    posts: [uPost('p1', { lastReply: uSaid('maya', 'Maya', 500) }), swap],
+    answers: new Map([['p2', [{ uid: 'a', kind: 'help', createdAtMs: 400 }, { uid: 'b', kind: 'help', createdAtMs: 300 }]]]),
+    joined: [uJoined(uPost('p3', { authorUid: 'dev', lastReply: uSaid('dev', 'Dev', 200) }), { repliedAtMs: 150 })],
+    chats: [uChat('c1', { pickedAtMs: 250 }), uChat('c2', { pickedAtMs: 1, lastMessage: uSaid('sam', 'Sam', 100) })],
+    seenAtMs: 250,
+  });
+  assert.deepEqual(out.map((r) => r.text), ['Maya replied to your post', '2 neighbors offered to sit Rosie',
+    'You were picked by Sam', 'Dev replied after you', 'New message from Sam']);
+  assert.deepEqual(out.map((r) => r.postId ?? r.chatId), ['p1', 'p2', 'c1', 'p3', 'c2']);
+  assert.deepEqual(out.map((r) => r.unread), [true, true, false, false, false]);
+  assert.equal(new Set(out.map((r) => r.key)).size, 5);
+});
+
+test('updateRows: answer wording per category', () => {
+  const line = (over: Partial<CityPost>, kind: CityAnswer['kind'], n: number) => uRows({
+    posts: [uPost('p', over)],
+    answers: new Map([['p', ['a', 'b'].slice(0, n).map((uid) => ({ uid, kind, createdAtMs: 5 }))]]),
+  })[0]?.text;
+  const claimed = { pickedAtMs: 1 };
+  for (const [over, kind, one, two] of [
+    [{ template: 'sitter_swap', swap: 'need', ...claimed }, 'help', '1 neighbor offered to sit Rosie', '2 neighbors offered to sit Rosie'],
+    [{ template: 'sitter_swap', swap: 'offer', ...claimed }, 'help', '1 neighbor says yes please', '2 neighbors say yes please'],
+    [{ template: 'free_lend', ...claimed }, 'want', '1 dog would like it', '2 dogs would like it'],
+    [{ template: 'walk_buddy' }, 'in', '1 neighbor in for your walk', '2 neighbors in for your walk'],
+    [{ template: 'found_dog', ...claimed }, 'mine', '1 neighbor answered about the dog you found', '2 neighbors answered about the dog you found'],
+  ] as const) {
+    assert.equal(line(over, kind, 1), one);
+    assert.equal(line(over, kind, 2), two);
+  }
+});
+
+test('updateRows: blocked latest reply or message gives no row', () => {
+  const bad = uSaid('x', 'Xo', 500);
+  assert.deepEqual(uRows({
+    blocked: new Set(['x']),
+    posts: [uPost('p1', { lastReply: bad })],
+    joined: [uJoined(uPost('p2', { authorUid: 'dev', lastReply: bad }), { repliedAtMs: 1 }),
+      uJoined(uPost('p3', { authorUid: 'x', lastReply: uSaid('dev', 'Dev', 500) }), { repliedAtMs: 1 })],
+    chats: [uChat('c1', { lastMessage: bad }), uChat('c2', { posterUid: 'x' })],
+  }), []);
+});
+
+test('updateRows: anonymous and blocked answerers make no row', () => {
+  assert.deepEqual(uRows({
+    blocked: new Set(['x']),
+    posts: [uPost('p1'), uPost('p2', { template: 'sitter_swap', pickedAtMs: 1 })],
+    answers: new Map([
+      ['p1', [{ uid: 'a', kind: 'same', createdAtMs: 5 }]],
+      ['p2', [{ uid: 'b', kind: 'seen', createdAtMs: 5 }, { uid: 'x', kind: 'help', createdAtMs: 6 }, ...uHelpers('me')]],
+    ] as Array<[string, CityAnswer[]]>),
+  }), []);
+});
+
+test('updateRows: nothing after your own reply or answer', () => {
+  const p = uPost('p', { authorUid: 'dev', lastReply: uSaid('dev', 'Dev', 200) });
+  assert.deepEqual(uRows({ joined: [uJoined(p, { repliedAtMs: 201 })] }), []);
+  assert.deepEqual(uRows({ joined: [uJoined(p, { kind: 'in', answeredAtMs: 201 })] }), []);
+  assert.equal(uRows({ joined: [uJoined(p, { kind: 'in', answeredAtMs: 1 })] })[0].text, 'Dev replied on a post you answered');
+  assert.deepEqual(uRows({ posts: [uPost('mine', { lastReply: uSaid('me', 'Rosie', 5) })] }), []);
+});
+
+test('updateRows: closed, expired and ended items give no row', () => {
+  const lastReply = uSaid('dev', 'Dev', 200);
+  assert.deepEqual(uRows({
+    posts: [uPost('p1', { lastReply, closedAtMs: U_NOW - 1 }), uPost('p2', { lastReply, expiresAtMs: U_NOW })],
+    joined: [uJoined(uPost('p3', { authorUid: 'dev', lastReply, closedAtMs: U_NOW - 1 }), { repliedAtMs: 1 })],
+    chats: [uChat('c1', { expiresAtMs: U_NOW, lastMessage: lastReply }), uChat('c2', { endedAtMs: 1 })],
+  }), []);
+});
+
+test('updateRows: pick waiting stays unread', () => {
+  const swap = (over: Partial<CityPost>) => uRows({
+    posts: [uPost('p', { template: 'sitter_swap', swap: 'need', responseCounts: { help: 1 }, ...over })],
+    answers: new Map([['p', uHelpers('a')]]), seenAtMs: U_NOW,
+  })[0];
+  assert.equal(swap({}).unread, true);
+  assert.match(swap({}).text, / · Pick waiting$/);
+  assert.equal(swap({ pickedAtMs: 1 }).unread, false);
+});
+
+test('updateRows: chat with messages shows only New message', () => {
+  const out = uRows({ chats: [uChat('c', { lastMessage: uSaid('sam', 'Sam', 100) })] });
+  assert.deepEqual(out.map((r) => r.kind), ['message']);
+  assert.deepEqual(uRows({ chats: [uChat('c', { lastMessage: uSaid('me', 'Rosie', 100) })] }), []);
+});
+
+test('tileLabel: says the new count when the detail line replaces it', () => {
+  assert.equal(tileLabel('Walks', 2, 'Next: Sat', 1), 'Walks, 2 posts, Next: Sat, 1 new');
+  assert.equal(tileLabel('Ask', 1, '1 new', 1), 'Ask, 1 post, 1 new');
+  assert.equal(tileLabel('Ask', 3, 'Nothing new', 0), 'Ask, 3 posts, Nothing new');
+  assert.equal(tileLabel('Sniff Spots', undefined, '', 0), 'Sniff Spots');
+});
+
+test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
+  const [row] = uRows({
+    posts: [uPost('p', { template: 'found_dog', responseCounts: { mine: 1, seen: 1 } })],
+    answers: new Map([['p', [
+      { uid: 'blocked', kind: 'mine', createdAtMs: 5 },
+      { uid: 'a', kind: 'seen', createdAtMs: 6 },
+    ]]]),
+    blocked: new Set(['blocked']),
+    seenAtMs: U_NOW,
+  });
+  assert.doesNotMatch(row.text, /Pick waiting/);
+  assert.equal(row.unread, false);
+});
+

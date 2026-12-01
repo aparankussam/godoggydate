@@ -749,6 +749,11 @@ service cloud.firestore {
       allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
     }
 
+    // Mine and Updates: a member lists their own replies across posts the same way.
+    match /{path=**}/cityReplies/{replyId} {
+      allow read: if isSignedIn() && resource.data.uid == request.auth.uid;
+    }
+
     // Private chats opened by a pick (pickCityPost / sendCityChat in cityFeed.ts).
     // Only the two members read; members list theirs with
     // where('memberUids', 'array-contains', me).

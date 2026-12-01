@@ -626,13 +626,6 @@ export function pickConfirm(name: string, previousName: string | null): { title:
   };
 }
 
-/** The line under the Mine row on the front screen. */
-export function mineDetail(total: number, fresh: number, waiting: boolean): string {
-  const parts = [...(fresh > 0 ? [`${fresh} new`] : []), ...(waiting ? ['Pick waiting'] : [])];
-  if (parts.length > 0) return parts.join(' · ');
-  return total > 0 ? 'Nothing new' : 'Your posts and walks';
-}
-
 /** `posts` with saves applied: each changed post replaced, or dropped when null. */
 export function applyPostChanges(posts: CityPost[], changes: ReadonlyMap<string, CityPost | null>): CityPost[] {
   return posts.flatMap((p) => {
@@ -748,6 +741,114 @@ export function isChatNew(chat: CityChat, uid: string, seenAtMs: number): boolea
   return uid === chat.pickedUid && chat.pickedAtMs > seenAtMs;
 }
 
+// ── Updates ──
+
+export interface CityAnswer { uid: string; kind: ResponseKind; createdAtMs: number }
+/** What you've done on someone else's post; times are 0 for never. */
+export interface JoinedActivity { kind: ResponseKind | null; answeredAtMs: number; repliedAtMs: number }
+export interface JoinedPost extends JoinedActivity { post: CityPost }
+
+export type UpdateKind = 'reply_yours' | 'answers' | 'picked' | 'message' | 'reply_joined';
+export interface UpdateRow {
+  key: string; kind: UpdateKind; template: PostTemplate; text: string; atMs: number; unread: boolean;
+  /** Which one is set says what the row opens. */
+  postId?: string; chatId?: string;
+}
+
+/** Your answers and replies, one entry per post. A cheer is not joining in. */
+export function joinedActivity(
+  answers: Array<{ postId: string; kind: ResponseKind; createdAtMs: number }>,
+  replies: Array<{ postId: string; createdAtMs: number }>,
+): Map<string, JoinedActivity> {
+  const out = new Map<string, JoinedActivity>();
+  const entry = (postId: string): JoinedActivity => {
+    const found = out.get(postId) ?? { kind: null, answeredAtMs: 0, repliedAtMs: 0 };
+    out.set(postId, found);
+    return found;
+  };
+  for (const a of answers) {
+    if (a.kind !== 'cheer') Object.assign(entry(a.postId), { kind: a.kind, answeredAtMs: a.createdAtMs });
+  }
+  for (const r of replies) {
+    const e = entry(r.postId);
+    e.repliedAtMs = Math.max(e.repliedAtMs, r.createdAtMs);
+  }
+  return out;
+}
+
+function answersText(post: CityPost, n: number): string {
+  const s = n === 1 ? '' : 's';
+  const neighbors = `${n} neighbor${s}`;
+  if (post.template === 'free_lend') return `${n} dog${s} would like it`;
+  if (post.template === 'walk_buddy') return `${neighbors} in for your walk`;
+  if (post.template === 'found_dog') return `${neighbors} answered about the dog you found`;
+  if (post.swap === 'offer') return `${neighbors} ${n === 1 ? 'says' : 'say'} yes please`;
+  return `${neighbors} offered to sit ${post.authorDogName}`;
+}
+
+/** The Updates list, newest first. Only the latest reply or message is looked
+ *  at: if a blocked member wrote it, there is no row. */
+export function updateRows(input: {
+  uid: string;
+  /** Your own posts. */
+  posts: CityPost[];
+  answers: ReadonlyMap<string, CityAnswer[]>;
+  joined: JoinedPost[];
+  chats: CityChat[];
+  blocked: ReadonlySet<string>;
+  seenAtMs: number;
+  nowMs: number;
+}): UpdateRow[] {
+  const { uid, blocked, seenAtMs, nowMs } = input;
+  const rows: UpdateRow[] = [];
+  const add = (kind: UpdateKind, template: PostTemplate, target: { postId: string } | { chatId: string },
+    text: string, atMs: number, waiting = false) => {
+    const id = 'postId' in target ? target.postId : target.chatId;
+    rows.push({ key: `${kind}:${id}`, kind, template, text, atMs, unread: waiting || atMs > seenAtMs, ...target });
+  };
+  const shown = (p: CityPost) => p.closedAtMs === 0 && isPostLive(p, nowMs) && !blocked.has(p.authorUid);
+  const theirs = (m: { uid: string } | undefined) => !!m && m.uid !== uid && !blocked.has(m.uid);
+
+  for (const post of input.posts.filter(shown)) {
+    const reply = post.lastReply;
+    if (reply && theirs(reply)) {
+      add('reply_yours', post.template, { postId: post.id }, `${reply.dogName} replied to your post`, reply.createdAtMs);
+    }
+    const seeable = new Set(POST_RESPONSES[post.template].filter((r) => r.visibility !== 'none').map((r) => r.kind));
+    const answers = (input.answers.get(post.id) ?? []).filter((a) => seeable.has(a.kind) && theirs(a));
+    const count = new Set(answers.map((a) => a.uid)).size;
+    if (count > 0) {
+      // The stored counts include blocked members; wait only for an answer this member can see.
+      const waiting = pickWaiting(post, nowMs) && answers.some((a) => a.kind === PICK_KINDS[post.template]);
+      add('answers', post.template, { postId: post.id },
+        `${answersText(post, count)}${waiting ? ' · Pick waiting' : ''}`,
+        Math.max(...answers.map((a) => a.createdAtMs)), waiting);
+    }
+  }
+
+  for (const { post, answeredAtMs, repliedAtMs } of input.joined) {
+    const reply = post.lastReply;
+    if (!shown(post) || !reply || !theirs(reply) || reply.createdAtMs <= Math.max(answeredAtMs, repliedAtMs)) continue;
+    add('reply_joined', post.template, { postId: post.id },
+      `${reply.dogName} ${repliedAtMs > 0 ? 'replied after you' : 'replied on a post you answered'}`, reply.createdAtMs);
+  }
+
+  for (const chat of input.chats) {
+    const other = chatOther(chat, uid);
+    if (blocked.has(other.uid)) continue;
+    const last = chat.lastMessage;
+    if (last) {
+      if (theirs(last) && chat.expiresAtMs > nowMs) {
+        add('message', chat.template, { chatId: chat.id }, `New message from ${other.dogName}`, last.createdAtMs);
+      }
+    } else if (chat.pickedUid === uid && isChatOpen(chat, nowMs)) {
+      add('picked', chat.template, { chatId: chat.id }, `You were picked by ${other.dogName}`, chat.pickedAtMs);
+    }
+  }
+
+  return rows.sort((a, b) => b.atMs - a.atMs);
+}
+
 const EMPTY_TILE: Record<PostTemplate, string> = {
   walk_buddy: 'Plan the first walk',
   free_lend: 'Give the first thing',
@@ -767,6 +868,13 @@ export function shorten(text: string, max: number): string {
 /** Whether a tile shows as empty (dashed): Sniff Spots also needs no places. */
 export function isTileEmpty(template: PostTemplate, count: number, places?: number): boolean {
   return count <= 0 && !(template === 'recommend' && (places ?? 0) > 0);
+}
+
+/** Spoken tile label. Some detail lines (next walk, place) replace "N new", so say the badge too. */
+export function tileLabel(label: string, count: number | undefined, detail: string, newCount: number): string {
+  if (count === undefined) return label;
+  const fresh = `${newCount} new`;
+  return [`${label}, ${count} ${count === 1 ? 'post' : 'posts'}`, detail, newCount > 0 && detail !== fresh && fresh].filter(Boolean).join(', ');
 }
 
 /** The line under a category tile. */

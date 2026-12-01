@@ -20,6 +20,7 @@ import { loadNewActivityCount, onTabVisible } from '../../../lib/cityFeed';
 import PackDayCard from '../../../components/PackDayCard';
 import FrontScreen from '../../../components/neighbarkhood/FrontScreen';
 import Composer from '../../../components/neighbarkhood/Composer';
+import HeaderLinks, { useUnreadUpdates } from '../../../components/neighbarkhood/HeaderLinks';
 import type { PackDay } from '../../../../shared/packDay';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
@@ -29,7 +30,7 @@ import { Icon, type IconName } from '../../../components/icons';
 // Same two views, labels and blurbs as the iPhone Pack tab.
 const VIEWS: { id: 'days' | 'feed'; label: string; blurb: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
-  { id: 'feed', label: 'Neighbarkhood', blurb: 'Barks from dog people nearby: ask the Pack, give something away, find a walk buddy.' },
+  { id: 'feed', label: 'Neighbarkhood', blurb: '' }, // its posts speak for themselves
 ];
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
@@ -134,6 +135,9 @@ export default function PackDaysPage() {
     };
   }, [events, blocked, authUser, profile]);
 
+  // The bell's dot. Read only while the Neighbarkhood tab can show it.
+  const unread = useUnreadUpdates(view === 'feed' && newCity ? authUser?.uid : undefined);
+
   if (authLoading) {
     return (
       <div className="flex-1 flex items-center justify-center py-24">
@@ -158,17 +162,18 @@ export default function PackDaysPage() {
 
   return (
     <div className="flex min-h-screen flex-col">
-      <header className="px-4 h-14 flex items-center justify-between gap-3">
-        <h1 className="flex items-center gap-2.5 font-display text-[26px] leading-none text-brown">
+      <header className="px-4 h-14 flex items-center gap-2">
+        <h1 className="flex min-w-0 flex-1 items-center gap-2.5 font-display text-[26px] leading-none text-brown">
           {current.label}
         </h1>
+        {view === 'feed' && myCity && <HeaderLinks unread={unread} />}
         {view === 'days' && canHost && nearby.length + mine.length + elsewhere.length > 0 && (
           <Link href="/app/pack/new" className="btn-secondary inline-flex min-h-[44px] items-center px-4 py-1.5 text-[15px]">Host one</Link>
         )}
       </header>
 
       <div className="w-full flex-1 p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-6">
-        <p className="text-[15px] font-extrabold text-brown leading-snug">{current.blurb}</p>
+        {view === 'days' && <p className="text-[15px] font-extrabold text-brown leading-snug">{current.blurb}</p>}
 
         {/* One bordered track holding both, so it reads as "pick one of
             these" rather than separate buttons. */}
@@ -196,7 +201,7 @@ export default function PackDaysPage() {
             {barking && myCity
               // Closing the form remounts the front screen, which reloads its counts.
               ? <Composer uid={authUser.uid} city={myCity} dogName={dogName} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
-              : <FrontScreen uid={authUser.uid} city={myCity} state={profile?.state} />}
+              : <FrontScreen uid={authUser.uid} city={myCity} state={profile?.state} unread={unread} />}
           </>
         )}
 

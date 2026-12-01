@@ -12,13 +12,13 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, latestActivity, PICK_KINDS, POST_TEMPLATE_KEYS, POST_TEMPLATES, POSTS_PAGE_SIZE,
-  subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, validateChatMessage, validatePostFields, validateReply,
-  visibleAnswers, walkStartProblem,
+  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
+  validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
-  CategoryCounts, ChatMessage, CityChat, CityPost, CityReply, EndingAction, PostTemplate, RecommendCategory, ResponseCounts,
-  ResponseKind, SitterSwap,
+  CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
+  ResponseCounts, ResponseKind, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
 import { stripJpegMetadata } from '../../shared/photoMetadata';
 import { getFirebase } from './firebase';
@@ -257,29 +257,38 @@ export async function loadReplies(postId: string, blocked: ReadonlySet<string>):
   return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked);
 }
 
-/** This member's live posts, and other members' open posts they answered (cheers
- *  aside), latest activity first; and their private chats, latest message first. */
+/** This member's live posts, and other members' open posts they answered
+ *  (cheers aside) or replied to, latest activity first; and their private chats,
+ *  latest message first. */
 export async function loadMine(
   uid: string,
   blocked: ReadonlySet<string>,
-): Promise<{ posts: CityPost[]; joined: Array<{ post: CityPost; kind: ResponseKind }>; chats: CityChat[] }> {
+): Promise<{ posts: CityPost[]; joined: JoinedPost[]; chats: CityChat[] }> {
   const { db } = getFirebase();
-  const [own, answers, chats] = await Promise.all([
+  // Both must match the collection-group rules in firestore.rules exactly.
+  const newestOwn = (group: string, max: number) =>
+    getDocs(query(collectionGroup(db, group), where('uid', '==', uid), orderBy('createdAtMs', 'desc'), limit(max)))
+      .then((snap) => snap.docs.flatMap((d) => {
+        const postId = d.ref.parent.parent?.id;
+        return postId ? [{ postId, kind: d.data().kind as ResponseKind, createdAtMs: Number(d.data().createdAtMs ?? 0) }] : [];
+      }));
+  const [own, answers, replies, chats] = await Promise.all([
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
-    // Must match the collection-group rule in firestore.rules exactly.
-    // shortcut: reads 50 answers, unordered, ended posts included; page them once a member can pass 50.
-    getDocs(query(collectionGroup(db, 'cityResponses'), where('uid', '==', uid), limit(50))),
+    // shortcut: newest 50 answers and 100 replies, ended posts included; page them once a member can pass that.
+    newestOwn('cityResponses', 50),
+    // Replies only add to "You're in", so Mine still loads without them.
+    newestOwn('cityReplies', 100).catch(() => []),
     // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
     getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
   ]);
-  const joined = await Promise.all(answers.docs.map(async (d) => {
-    const kind = d.data().kind as ResponseKind;
-    const postId = d.ref.parent.parent?.id;
-    if (kind === 'cheer' || !postId) return null;
-    const post = await loadPost(postId);
-    const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
-    return open && !blocked.has(post.authorUid) ? { post, kind } : null;
-  }));
+  const ownIds = new Set(own.docs.map((d) => d.id));
+  const joined = await Promise.all([...joinedActivity(answers, replies)]
+    .filter(([postId]) => !ownIds.has(postId))
+    .map(async ([postId, activity]) => {
+      const post = await loadPost(postId);
+      const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
+      return open && !blocked.has(post.authorUid) ? { ...activity, post } : null;
+    }));
   return {
     posts: own.docs.map((d) => toCityPost(d.id, d.data()))
       .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
@@ -291,19 +300,15 @@ export async function loadMine(
   };
 }
 
-/** The two posts where another member acted most recently, paging as far as needed. */
-export async function loadLatestActivity(city: string, uid: string, blocked: ReadonlySet<string>): Promise<CityPost[]> {
-  const found: CityPost[] = [];
-  let cursor: unknown | null = null;
-  do {
-    const page: Awaited<ReturnType<typeof loadPostsPage>> = await loadPostsPage({ city, blocked, cursor });
-    found.push(...page.posts.filter((p) => {
-      const latest = latestActivity(p, blocked);
-      return latest !== null && latest.actorUid !== uid && POST_TEMPLATES[p.template];
-    }));
-    cursor = page.cursor;
-  } while (found.length < 2 && cursor);
-  return found.slice(0, 2);
+/** The rows for the Updates screen and the bell's dot, newest first. */
+export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, seenAtMs: number): Promise<UpdateRow[]> {
+  const mine = await loadMine(uid, blocked);
+  const answered = mine.posts.filter((p) =>
+    POST_RESPONSES[p.template].some((r) => r.visibility !== 'none' && (p.responseCounts[r.kind] ?? 0) > 0));
+  const answers = new Map<string, CityAnswer[]>(await Promise.all(
+    answered.map(async (p) => [p.id, await readNamedAnswers(p, uid)] as const),
+  ));
+  return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, nowMs: Date.now() });
 }
 
 // Lets a screen that changed a post update the lists already on screen.
@@ -329,23 +334,34 @@ export function trackPostChanges(): { apply: (posts: CityPost[]) => CityPost[]; 
   return { apply: (posts) => applyPostChanges(posts, changes), stop };
 }
 
-/** This member's answer, plus the answers they are allowed to see by name.
+/** The answers this member may see by name on a post.
  *  Each list query must match firestore.rules exactly or it is denied. */
+async function readNamedAnswers(post: CityPost, uid: string) {
+  const { db } = getFirebase();
+  const ref = collection(db, 'cityPosts', post.id, 'cityResponses');
+  const lists = await Promise.all([
+    getDocs(query(ref, where('visibility', '==', 'everyone'))),
+    ...(post.authorUid === uid
+      ? [getDocs(query(ref, where('postAuthorUid', '==', uid), where('visibility', '==', 'author')))]
+      : []),
+  ]);
+  const answers: CityAnswer[] = lists.flatMap((list) => list.docs.map((d) => (
+    { uid: d.id, kind: d.data().kind as ResponseKind, createdAtMs: Number(d.data().createdAtMs ?? 0) })));
+  return answers;
+}
+
+/** This member's answer, plus the answers they are allowed to see by name. */
 export async function loadResponses(
   post: CityPost,
   uid: string,
   blocked: ReadonlySet<string>,
 ): Promise<{ mine: ResponseKind | null; names: Array<{ uid: string; kind: ResponseKind }> }> {
   const { db } = getFirebase();
-  const answers = collection(db, 'cityPosts', post.id, 'cityResponses');
-  const [own, ...lists] = await Promise.all([
-    getDoc(doc(answers, uid)),
-    getDocs(query(answers, where('visibility', '==', 'everyone'))),
-    ...(post.authorUid === uid
-      ? [getDocs(query(answers, where('postAuthorUid', '==', uid), where('visibility', '==', 'author')))]
-      : []),
+  const [own, answers] = await Promise.all([
+    getDoc(doc(db, 'cityPosts', post.id, 'cityResponses', uid)),
+    readNamedAnswers(post, uid),
   ]);
-  const names = lists.flatMap((list) => list.docs.map((d) => ({ uid: d.id, kind: d.data().kind as ResponseKind })));
+  const names = answers.map((a) => ({ uid: a.uid, kind: a.kind }));
   return { mine: (own.data()?.kind as ResponseKind | undefined) ?? null, names: visibleAnswers(names, blocked) };
 }
 
@@ -395,6 +411,21 @@ export async function readMineSeen(): Promise<number> {
 export function markMineSeen(): void {
   // setItem can reject (full storage): the count just stays "new".
   void AsyncStorage.setItem(MINE_SEEN_KEY, String(Date.now())).catch(() => {});
+}
+
+// When this device last opened Updates; newer rows are unread.
+const UPDATES_SEEN_KEY = 'neighbarkhood.updatesSeen';
+
+export async function readUpdatesSeen(): Promise<number> {
+  try {
+    return Number(await AsyncStorage.getItem(UPDATES_SEEN_KEY)) || 0;
+  } catch {
+    return 0; // unreadable storage: everything is unread
+  }
+}
+
+export function markUpdatesSeen(): void {
+  void AsyncStorage.setItem(UPDATES_SEEN_KEY, String(Date.now())).catch(() => {});
 }
 
 // ── Picks and private chats ─────────────────────────────────────────────────────
