@@ -816,7 +816,8 @@ export function updateRows(input: {
     const answers = (input.answers.get(post.id) ?? []).filter((a) => seeable.has(a.kind) && theirs(a));
     const count = new Set(answers.map((a) => a.uid)).size;
     if (count > 0) {
-      const waiting = pickWaiting(post, nowMs);
+      // The stored counts include blocked members; wait only for an answer this member can see.
+      const waiting = pickWaiting(post, nowMs) && answers.some((a) => a.kind === PICK_KINDS[post.template]);
       add('answers', post.template, { postId: post.id },
         `${answersText(post, count)}${waiting ? ' · Pick waiting' : ''}`,
         Math.max(...answers.map((a) => a.createdAtMs)), waiting);
@@ -865,6 +866,13 @@ export function shorten(text: string, max: number): string {
 /** Whether a tile shows as empty (dashed): Sniff Spots also needs no places. */
 export function isTileEmpty(template: PostTemplate, count: number, places?: number): boolean {
   return count <= 0 && !(template === 'recommend' && (places ?? 0) > 0);
+}
+
+/** Spoken tile label. Some detail lines (next walk, place) replace "N new", so say the badge too. */
+export function tileLabel(label: string, count: number | undefined, detail: string, newCount: number): string {
+  if (count === undefined) return label;
+  const fresh = `${newCount} new`;
+  return [`${label}, ${count} ${count === 1 ? 'post' : 'posts'}`, detail, newCount > 0 && detail !== fresh && fresh].filter(Boolean).join(', ');
 }
 
 /** The line under a category tile. */

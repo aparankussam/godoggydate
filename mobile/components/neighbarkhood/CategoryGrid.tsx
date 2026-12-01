@@ -5,7 +5,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { Glyph, Paper } from '../pack/kit';
 import { TEMPLATE_GLYPHS, TEMPLATE_ORDER } from './templates';
-import { isTileEmpty, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
+import { isTileEmpty, POST_TEMPLATES, tileDetail, tileLabel } from '../../../shared/cityFeed';
 import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
 
 export function newTotal(counts: CategoryCounts | null): number {
@@ -39,7 +39,7 @@ export default function CategoryGrid({ counts, onPress }: { counts: CategoryCoun
             onPress={() => onPress(t.type)}
             accessibilityRole="button"
             accessibilityState={{ selected: all }}
-            accessibilityLabel={t.count === undefined ? t.label : `${t.label}, ${t.count} ${t.count === 1 ? 'post' : 'posts'}, ${t.detail}`}
+            accessibilityLabel={tileLabel(t.label, t.count, t.detail, t.badge)}
             accessibilityHint={all ? 'Shows the list of posts' : undefined}
             style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
           >

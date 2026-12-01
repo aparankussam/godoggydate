@@ -15,6 +15,7 @@ import {
   visiblePosts,
   visibleAnswers,
   tileDetail,
+  tileLabel,
   timeLeft,
   fillPage,
   POST_TEMPLATE_KEYS,
@@ -626,3 +627,25 @@ test('updateRows: chat with messages shows only New message', () => {
   assert.deepEqual(out.map((r) => r.kind), ['message']);
   assert.deepEqual(uRows({ chats: [uChat('c', { lastMessage: uSaid('me', 'Rosie', 100) })] }), []);
 });
+
+test('tileLabel: says the new count when the detail line replaces it', () => {
+  assert.equal(tileLabel('Walks', 2, 'Next: Sat', 1), 'Walks, 2 posts, Next: Sat, 1 new');
+  assert.equal(tileLabel('Ask', 1, '1 new', 1), 'Ask, 1 post, 1 new');
+  assert.equal(tileLabel('Ask', 3, 'Nothing new', 0), 'Ask, 3 posts, Nothing new');
+  assert.equal(tileLabel('Sniff Spots', undefined, '', 0), 'Sniff Spots');
+});
+
+test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
+  const [row] = uRows({
+    posts: [uPost('p', { template: 'found_dog', responseCounts: { mine: 1, seen: 1 } })],
+    answers: new Map([['p', [
+      { uid: 'blocked', kind: 'mine', createdAtMs: 5 },
+      { uid: 'a', kind: 'seen', createdAtMs: 6 },
+    ]]]),
+    blocked: new Set(['blocked']),
+    seenAtMs: U_NOW,
+  });
+  assert.doesNotMatch(row.text, /Pick waiting/);
+  assert.equal(row.unread, false);
+});
+

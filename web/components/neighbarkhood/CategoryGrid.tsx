@@ -8,6 +8,7 @@ import { useEffect, useId, useRef } from 'react';
 import Link from 'next/link';
 import { Icon, type IconName } from '../icons';
 import HeaderLinks from './HeaderLinks';
+import { tileLabel } from '../../../shared/cityFeed';
 
 export interface Tile {
   type: string;
@@ -44,11 +45,7 @@ export default function CategoryGrid({ tiles, onAll }: { tiles: Tile[]; onAll: (
   return (
     <ul className="grid grid-cols-4 gap-y-1.5 rounded-[22px] border-2 border-brown bg-cream px-0.5 py-2.5">
       {tiles.map((tile) => {
-        // Some detail lines (next walk, place) replace "N new", so say the badge too.
-        const fresh = `${tile.newCount} new`;
-        const label = tile.count === undefined
-          ? tile.label
-          : [`${tile.label}, ${tile.count} ${tile.count === 1 ? 'post' : 'posts'}`, tile.detail, tile.newCount > 0 && tile.detail !== fresh && fresh].filter(Boolean).join(', ');
+        const label = tileLabel(tile.label, tile.count, tile.detail, tile.newCount);
         return (
           <li key={tile.type} className="min-w-0">
             {tile.type === 'all' ? (

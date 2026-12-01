@@ -8,8 +8,9 @@ import { loadPostsPage, onPostChanged, onTabVisible, trackPostChanges } from '..
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { applyPostChanges, type CityPost, type PostTemplate } from '../../../shared/cityFeed';
+import { listOnFailure, listOnReturn } from '../../../shared/listReturn';
 
-export interface PostList { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[] }
+export interface PostList { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[]; paged?: boolean }
 
 interface Options {
   template: PostTemplate | 'all';
@@ -32,13 +33,18 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
   const busy = useRef(false); // no next page while any read is running
   const city = useRef<string>();
   const end = useRef<HTMLDivElement>(null);
+  const shown = useRef<PostList | null>(null); // the list on screen, for a read that finishes later
+  const returning = useRef(false); // this reload is the member coming back to the tab
   const reload = () => setVersion((v) => v + 1);
   const wanted = template === 'all' ? undefined : template;
 
   // Another category or member: nothing on screen carries over.
   useEffect(() => setList(null), [uid, template]);
 
-  useEffect(() => (reloadOnReturn ? onTabVisible(() => setVersion((v) => v + 1)) : undefined), [reloadOnReturn]);
+  useEffect(() => (reloadOnReturn ? onTabVisible(() => {
+    returning.current = true;
+    setVersion((v) => v + 1);
+  }) : undefined), [reloadOnReturn]);
 
   // A block, or its Undo, changes what may be shown: clear first, so a failed
   // reload can't leave a blocked member on screen.
@@ -56,7 +62,12 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
     setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
   }), []);
 
+  // Declared before the load, so the load reads the current list.
+  useEffect(() => { shown.current = list; }, [list]);
+
   useEffect(() => {
+    const back = returning.current;
+    returning.current = false;
     if (!uid) return undefined;
     const run = ++latest.current;
     busy.current = true;
@@ -65,20 +76,30 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
     setLoadingMore(false);
     const saved = trackPostChanges();
     (async () => {
+      let blocksApplied = false;
       try {
         const where = await loadCity();
         if (run !== latest.current) return;
+        const sameCity = where === city.current;
         city.current = where;
         if (!where) return;
         const blocked = await getBlockedUserIds(uid);
+        if (run !== latest.current) return;
+        if (back && sameCity) {
+          // Coming back keeps further pages, and with them the reader's place and drafts.
+          const { reload: again } = listOnReturn(shown.current, blocked);
+          setList((l) => listOnReturn(l, blocked).list);
+          blocksApplied = true;
+          if (!again) return;
+        }
         const page = await loadPostsPage({ city: where, template: wanted, blocked });
         const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
         if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
       } catch (error) {
         console.warn('Failed to load posts:', error);
         if (run !== latest.current) return;
-        // The old list may hold someone blocked since it was read.
-        setList(null);
+        // The old list may hold someone blocked since it was read, unless this read applied the blocks.
+        setList((l) => listOnFailure(l, blocksApplied));
         setFailed(true);
       } finally {
         saved.stop();
@@ -104,7 +125,7 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }
       const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
       if (run === latest.current) {
         const posts = saved.apply(page.posts);
-        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
+        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs], paged: true });
       }
     } catch (error) {
       console.warn('Failed to load more posts:', error);
