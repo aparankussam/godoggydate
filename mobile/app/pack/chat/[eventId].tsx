@@ -192,7 +192,12 @@ export default function PackDayChatScreen() {
   }
 
   async function handlePhoto() {
-    const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.7 });
+    const result = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'], exif: false,
+      // Both are needed to get a re-encoded copy back, even for HEIC (see uploadCleanJpegAt).
+      quality: 0.7,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    });
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
     trackEvent('packday_photo_add', { eventId });

@@ -1,4 +1,6 @@
+import { File, Paths } from 'expo-file-system';
 import { getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
+import { stripJpegMetadata } from '../../shared/photoMetadata';
 import { getFirebase } from './firebase';
 
 function uriToBlob(uri: string): Promise<Blob> {
@@ -39,6 +41,23 @@ export async function uploadDogPhoto(
 /** Uploads a local photo to a Storage path (storage.rules decides who may) and returns its download URL. */
 export async function uploadPhotoAt(path: string, uri: string, mimeType = 'image/jpeg'): Promise<string> {
   return uploadDataAt(path, await uriToBlob(uri), mimeType);
+}
+
+/** Uploads a picked photo (a local JPEG) with its location and other metadata removed (only the
+ *  orientation stays) and returns its download URL. Anything else is refused:
+ *  pick with preferredAssetRepresentationMode Compatible and a quality below 1,
+ *  which makes the picker hand back a JPEG even for HEIC photos. */
+export async function uploadCleanJpegAt(path: string, uri: string): Promise<string> {
+  const clean = stripJpegMetadata(await new File(uri).bytes());
+  if (!clean) throw new Error('This photo format isn’t supported here. Please pick another photo.');
+  // React Native can't make a Blob from bytes, so the clean copy goes up from a temp file.
+  const tmp = new File(Paths.cache, `clean-photo-${Date.now()}.jpg`);
+  tmp.write(clean);
+  try {
+    return await uploadPhotoAt(path, tmp.uri, 'image/jpeg');
+  } finally {
+    try { tmp.delete(); } catch { /* cache is cleared by the system anyway */ }
+  }
 }
 
 /** Uploads a photo Blob to a Storage path (React Native can't upload raw bytes: its Blob can't be made from them) and returns its download URL. */

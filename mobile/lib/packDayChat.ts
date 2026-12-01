@@ -27,7 +27,7 @@ import {
   type PackDayMessageKind,
 } from '../../shared/packDayChat';
 import { getFirebase } from './firebase';
-import { uploadPhotoAt } from './storage';
+import { uploadCleanJpegAt, uploadPhotoAt } from './storage';
 
 export interface PackDayMessage {
   id: string;
@@ -130,8 +130,11 @@ export async function sendPackDayRainCheck(eventId: string, uid: string): Promis
 }
 
 export async function sendPackDayPhoto(eventId: string, uid: string, localUri: string, mimeType: string): Promise<void> {
-  const ext = mimeType === 'image/png' ? 'png' : 'jpg';
-  const url = await uploadPhotoAt(`packDays/${eventId}/photos/${uid}/${Date.now()}.${ext}`, localUri, mimeType);
+  const base = `packDays/${eventId}/photos/${uid}/${Date.now()}`;
+  // A PNG from the picker (handlePhoto's options) is already redrawn without metadata.
+  const url = mimeType === 'image/png'
+    ? await uploadPhotoAt(`${base}.png`, localUri, mimeType)
+    : await uploadCleanJpegAt(`${base}.jpg`, localUri);
   await post(eventId, uid, 'photo', '', url);
 }
 
