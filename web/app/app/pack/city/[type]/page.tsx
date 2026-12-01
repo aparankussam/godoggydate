@@ -4,30 +4,26 @@
 // post form. Sniff Spots lists the city's places above its requests.
 // /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
 
-import { Fragment, useEffect, useRef, useState } from 'react';
+import { Fragment, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Composer from '../../../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../../../components/neighbarkhood/SniffSpots';
+import MorePosts from '../../../../../components/neighbarkhood/MorePosts';
+import { usePostPages } from '../../../../../components/neighbarkhood/usePostPages';
 import LostAlertCard from '../../../../../components/LostAlertCard';
 import SignInGate from '../../../../../components/SignInGate';
 import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
 import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../../../../lib/auth';
 import type { User } from '../../../../../lib/auth';
-import {
-  loadLostAlerts, loadPostsPage, markCategorySeen, onPostChanged, trackPostChanges, type CityLostAlert,
-} from '../../../../../lib/cityFeed';
-import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
+import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import {
-  applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
-} from '../../../../../../shared/cityFeed';
+import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup } from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 
 interface Member { city: string | undefined; state: string | undefined; canPost: boolean; dogName: string }
-interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[] }
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -62,117 +58,44 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const uid = user?.uid;
   const [member, setMember] = useState<Member | null>(null);
-  const [list, setList] = useState<List | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
-  const [failed, setFailed] = useState(false);
-  const [moreFailed, setMoreFailed] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [composing, setComposing] = useState(false);
-  const [version, setVersion] = useState(0);
-  const latest = useRef(0); // a reload makes older reads stale
-  const busy = useRef(false); // no next page while any read is running
-  const end = useRef<HTMLDivElement>(null);
-  const reload = () => setVersion((v) => v + 1);
+  const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = usePostPages({
+    template: template ?? 'all',
+    uid,
+    paused: composing,
+    loadCity: async () => {
+      const profile = await getUserDogProfile(uid!);
+      const city = profile?.city?.trim() || undefined;
+      const state = profile?.state?.trim() || undefined;
+      setMember({ city, state, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
+      return city;
+    },
+  });
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
 
-  useEffect(() => {
-    (template ? [template] : POST_TEMPLATE_KEYS).forEach(markCategorySeen);
-  }, [template]);
+  // All shows every category at once, so it clears none of their badges.
+  useEffect(() => { if (template) markCategorySeen(template); }, [template]);
 
-  // A block, or its Undo, changes what may be shown. Clearing also remounts the
-  // cards, so an unblocked post comes back.
+  // A block, or its Undo, changes what may be shown. The post list clears itself.
   useEffect(() => {
-    const onBlocks = () => {
-      setList(null);
-      setLost([]);
-      setVersion((v) => v + 1);
-    };
+    const onBlocks = () => setLost([]);
     window.addEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
     return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
   }, []);
 
-  // A card changed or lost its post.
-  useEffect(() => onPostChanged((id, post) => {
-    setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
-  }), []);
-
+  // Open alerts head the Found a Pup list.
+  const city = member?.city;
   useEffect(() => {
-    if (!uid) return undefined;
-    const run = ++latest.current;
-    busy.current = true;
-    setFailed(false);
-    setMoreFailed(false);
-    setLoadingMore(false);
-    const saved = trackPostChanges();
-    (async () => {
-      try {
-        const profile = await getUserDogProfile(uid);
-        const city = profile?.city?.trim() || undefined;
-        if (run !== latest.current) return;
-        const state = profile?.state?.trim() || undefined;
-        setMember({ city, state, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
-        if (!city) return;
-        const blocked = await getBlockedUserIds(uid);
-        if (template === 'found_dog') {
-          void loadLostAlerts(city, blocked).then((alerts) => {
-            if (run === latest.current) setLost(alerts.filter((a) => a.data.status !== 'found'));
-          });
-        }
-        const page = await loadPostsPage({ city, template, blocked });
-        const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
-        if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
-      } catch (error) {
-        console.warn('Failed to load posts:', error);
-        if (run !== latest.current) return;
-        // The old list may hold someone blocked since it was read.
-        setList(null);
-        setFailed(true);
-      } finally {
-        saved.stop();
-        if (run === latest.current) busy.current = false;
-      }
-    })();
-    return () => { latest.current += 1; };
-  }, [uid, template, version]);
-
-  async function loadMore() {
-    const city = member?.city;
-    if (!city || !list?.cursor || busy.current) return;
-    const run = latest.current;
-    busy.current = true;
-    setLoadingMore(true);
-    setMoreFailed(false);
-    const saved = trackPostChanges();
-    try {
-      const page = await loadPostsPage({ city, template, blocked: list.blocked, cursor: list.cursor });
-      const known = new Set(list.dogs.map((d) => d.uid));
-      const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
-      if (run === latest.current) {
-        const posts = saved.apply(page.posts);
-        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
-      }
-    } catch (error) {
-      console.warn('Failed to load more posts:', error);
-      if (run === latest.current) setMoreFailed(true);
-    } finally {
-      saved.stop();
-      if (run === latest.current) {
-        busy.current = false;
-        setLoadingMore(false);
-      }
-    }
-  }
-
-  // Next page as the end comes into view; the button stays for retry.
-  useEffect(() => {
-    if (!end.current || moreFailed) return undefined;
-    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) void loadMore(); }, { rootMargin: '200px' });
-    observer.observe(end.current);
-    return () => observer.disconnect();
-    // loadMore reads `list`, so a new list needs a new observer.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [list, moreFailed, composing]);
+    if (!uid || !city || template !== 'found_dog') return undefined;
+    let active = true;
+    getBlockedUserIds(uid)
+      .then((blocked) => loadLostAlerts(city, blocked))
+      .then((alerts) => { if (active) setLost(alerts.filter((a) => a.data.status !== 'found')); })
+      .catch((error) => console.warn('Failed to load lost alerts:', error));
+    return () => { active = false; };
+  }, [uid, city, template, version]);
 
   if (user === undefined) return <Spinner />;
   if (!user) return <SignInGate title="Sign in to see your neighbors" />;
@@ -242,14 +165,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Check again</button>
             </div>
           )}
-          {!!list?.cursor && (
-            <div ref={end} className="flex flex-wrap items-center gap-2">
-              {moreFailed && <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load more posts.</p>}
-              <button type="button" className="chip min-h-[44px] px-4 disabled:opacity-50" disabled={loadingMore} onClick={() => void loadMore()}>
-                {loadingMore ? 'Loading…' : moreFailed ? 'Try again' : 'Show more'}
-              </button>
-            </div>
-          )}
+          {!!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
         </div>
         {template && member && (
           <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 px-4 py-2 lg:bottom-0">
