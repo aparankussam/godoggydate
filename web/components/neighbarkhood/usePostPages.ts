@@ -1,0 +1,134 @@
+'use client';
+// web/components/neighbarkhood/usePostPages.ts
+// One city post list, a page at a time: used by a category screen and the
+// Neighbarkhood home screen.
+
+import { useEffect, useRef, useState } from 'react';
+import { loadPostsPage, onPostChanged, onTabVisible, trackPostChanges } from '../../lib/cityFeed';
+import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
+import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
+import { applyPostChanges, type CityPost, type PostTemplate } from '../../../shared/cityFeed';
+
+export interface PostList { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: Attendee[] }
+
+interface Options {
+  template: PostTemplate | 'all';
+  uid: string | undefined;
+  /** Which city to read, asked on every load. undefined: nothing to list. */
+  loadCity: () => Promise<string | undefined>;
+  /** True while the list is off screen, so its end is watched again once it returns. */
+  paused?: boolean;
+  /** Read again when the member returns to this tab. */
+  reloadOnReturn?: boolean;
+}
+
+export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn }: Options) {
+  const [list, setList] = useState<PostList | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreFailed, setMoreFailed] = useState(false);
+  const latest = useRef(0); // a reload makes older reads stale
+  const busy = useRef(false); // no next page while any read is running
+  const city = useRef<string>();
+  const end = useRef<HTMLDivElement>(null);
+  const reload = () => setVersion((v) => v + 1);
+  const wanted = template === 'all' ? undefined : template;
+
+  // Another category or member: nothing on screen carries over.
+  useEffect(() => setList(null), [uid, template]);
+
+  useEffect(() => (reloadOnReturn ? onTabVisible(() => setVersion((v) => v + 1)) : undefined), [reloadOnReturn]);
+
+  // A block, or its Undo, changes what may be shown: clear first, so a failed
+  // reload can't leave a blocked member on screen.
+  useEffect(() => {
+    const onBlocks = () => {
+      setList(null);
+      setVersion((v) => v + 1);
+    };
+    window.addEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+    return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
+  }, []);
+
+  // A card that changed its own post: show that without re-reading the list.
+  useEffect(() => onPostChanged((id, post) => {
+    setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
+  }), []);
+
+  useEffect(() => {
+    if (!uid) return undefined;
+    const run = ++latest.current;
+    busy.current = true;
+    setFailed(false);
+    setMoreFailed(false);
+    setLoadingMore(false);
+    const saved = trackPostChanges();
+    (async () => {
+      try {
+        const where = await loadCity();
+        if (run !== latest.current) return;
+        city.current = where;
+        if (!where) return;
+        const blocked = await getBlockedUserIds(uid);
+        const page = await loadPostsPage({ city: where, template: wanted, blocked });
+        const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));
+        if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
+      } catch (error) {
+        console.warn('Failed to load posts:', error);
+        if (run !== latest.current) return;
+        // The old list may hold someone blocked since it was read.
+        setList(null);
+        setFailed(true);
+      } finally {
+        saved.stop();
+        if (run === latest.current) busy.current = false;
+      }
+    })();
+    return () => { latest.current += 1; };
+    // loadCity is a new function on every render; what it reads follows these.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [uid, template, version]);
+
+  async function loadMore() {
+    const where = city.current;
+    if (!where || !list?.cursor || busy.current) return;
+    const run = latest.current;
+    busy.current = true;
+    setLoadingMore(true);
+    setMoreFailed(false);
+    const saved = trackPostChanges();
+    try {
+      const page = await loadPostsPage({ city: where, template: wanted, blocked: list.blocked, cursor: list.cursor });
+      const known = new Set(list.dogs.map((d) => d.uid));
+      const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))).filter((id) => !known.has(id)));
+      if (run === latest.current) {
+        const posts = saved.apply(page.posts);
+        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
+      }
+    } catch (error) {
+      console.warn('Failed to load more posts:', error);
+      if (run === latest.current) setMoreFailed(true);
+    } finally {
+      saved.stop();
+      if (run === latest.current) {
+        busy.current = false;
+        setLoadingMore(false);
+      }
+    }
+  }
+
+  useEffect(() => {
+    if (!end.current || moreFailed) return undefined;
+    const observer = new IntersectionObserver(
+      ([entry]) => { if (entry.isIntersecting) void loadMore(); },
+      { rootMargin: '200px' },
+    );
+    observer.observe(end.current);
+    return () => observer.disconnect();
+    // loadMore reads `list`, so a new list needs a new observer.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [list, moreFailed, paused]);
+
+  return { list, failed, version, reload, loadingMore, moreFailed, loadMore, end };
+}

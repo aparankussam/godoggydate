@@ -62,16 +62,16 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     const lastSeen = data.lastSeen ? `Last seen: ${String(data.lastSeen)}` : '';
     const helping = helpers.count > 0 ? `${helpers.count} helping look` : '';
     return (
-      <div className="flex items-center gap-2 rounded-[1.1rem] border-[3px] border-red-600 bg-paper px-2.5 py-1.5">
+      <div className="flex items-center gap-2 rounded-[18px] border-2 border-amber-spine bg-[#FFF1D6] px-3.5 py-2.5">
         <Link
           href={mine ? '/app/lost' : `/lost/${id}`}
           onClick={() => { if (!mine) trackEvent('lost_feed_sighting', {}); }}
           aria-label={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
           className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2"
         >
-          <SirenIcon size={22} className="text-red-600" />
           <span className="min-w-0 flex-1">
-            <span className="block truncate font-display text-[18px] leading-tight text-brown">Lost: {name}</span>
+            <span className="block text-[13px] font-black text-rose">Lost dog nearby · Pinned</span>
+            <span className="block truncate text-[15px] font-black text-brown">Lost: {name}</span>
             {lastSeen && <span className="block truncate text-[13px] font-bold text-brown-mid">{lastSeen}</span>}
             {helping && <span className="block text-[13px] font-black text-red-600">{helping}</span>}
           </span>
