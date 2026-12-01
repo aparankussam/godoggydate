@@ -4,7 +4,7 @@
 // city, then other cities. A swipe deck needs a crowd; one meetup needs about
 // six dogs, so this is how a small community gets its first real playdates.
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Pressable,
@@ -14,6 +14,8 @@ import {
   StyleSheet,
   Text,
   View,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from 'react-native';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
@@ -21,19 +23,20 @@ import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton
 import { useSession } from '../../lib/session';
 import { listUpcomingPackDays } from '../../lib/packDay';
 import { listPackGroups } from '../../lib/packGroup';
-import { loadNewActivityCount } from '../../lib/cityFeed';
+import { loadNewActivityCount, loadUpdates, readUpdatesSeen } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
+import HomeButtons from '../../components/neighbarkhood/HomeButtons';
 import Composer from '../../components/neighbarkhood/Composer';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
 
-const VIEWS: { id: 'days' | 'feed'; label: string; blurb: string }[] = [
+const VIEWS: { id: 'days' | 'feed'; label: string; blurb?: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
-  { id: 'feed', label: 'Neighbarkhood', blurb: 'Barks from dog people nearby: ask the Pack, give something away, find a walk buddy.' },
+  { id: 'feed', label: 'Neighbarkhood' },
 ];
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
@@ -54,6 +57,31 @@ export default function PackDaysTab() {
   const [view, setView] = useState<'days' | 'feed'>('days');
   const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
   useEffect(() => setBarking(false), [view]);
+
+  // The Neighbarkhood's collapsed bar and its sheet of categories.
+  const [collapsed, setCollapsed] = useState(false); // the grid has scrolled out of sight
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [newTotal, setNewTotal] = useState(0);
+  const scroll = useRef<ScrollView>(null);
+  const feedY = useRef(0);
+  const gridEnd = useRef(0);
+  const barHeight = useRef(62);
+  const loadMore = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    setCollapsed(false);
+    setSheetOpen(false);
+    scroll.current?.scrollTo({ y: 0, animated: false });
+  }, [view, barking]);
+
+  /** The scroll position past which the grid is hidden under the bar. */
+  const collapseAt = () => feedY.current + gridEnd.current - barHeight.current;
+
+  function handleScroll({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) {
+    if (view !== 'feed') return;
+    const y = e.contentOffset.y;
+    setCollapsed(gridEnd.current > 0 && y > collapseAt());
+    if (e.contentSize.height - y - e.layoutMeasurement.height < e.layoutMeasurement.height / 2) loadMore.current?.();
+  }
 
   // Notification taps open a view with ?view=; cleared so the same link works again.
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
@@ -120,6 +148,25 @@ export default function PackDaysTab() {
     }, [user, myCity, view, reloadToken]),
   );
 
+  // The bell's dot. A failed load shows none.
+  const [unread, setUnread] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!user || !myCity || view !== 'feed') return undefined;
+      let active = true;
+      void (async () => {
+        const ids = await getBlockedUserIds(user.uid);
+        return (await loadUpdates(user.uid, ids, await readUpdatesSeen())).some((row) => row.unread);
+      })()
+        .catch((err) => {
+          console.warn('Failed to load updates:', err);
+          return false;
+        })
+        .then((any) => { if (active) setUnread(any); });
+      return () => { active = false; };
+    }, [user, myCity, view, reloadToken]),
+  );
+
   const { mine, nearby, elsewhere } = useMemo(() => {
     const uid = user?.uid ?? '';
     const visible = (events ?? []).filter((e) => !blocked.has(e.hostUid));
@@ -170,11 +217,17 @@ export default function PackDaysTab() {
 
   const canHost = profileComplete;
   const anyEvents = mine.length + nearby.length + elsewhere.length > 0;
+  const showHome = view === 'feed' && !!myCity;
+  const blurb = VIEWS.find((v) => v.id === view)?.blurb;
 
   return (
     <SafeAreaView style={styles.container}>
       <Gingham />
+      <View style={styles.body}>
       <ScrollView
+        ref={scroll}
+        onScroll={handleScroll}
+        scrollEventThrottle={16}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
@@ -184,13 +237,14 @@ export default function PackDaysTab() {
           <View style={styles.titleRow}>
             <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{VIEWS.find((v) => v.id === view)?.label}</Text>
           </View>
-          {canHost && anyEvents && (
+          {view === 'days' && canHost && anyEvents && (
             <PaperButton small label="Host one" icon="plus" onPress={handleHost} accessibilityLabel="Host a Pack Day" />
           )}
+          {showHome && <HomeButtons unread={unread} />}
         </View>
-        <Text style={styles.subtitle}>{VIEWS.find((v) => v.id === view)?.blurb}</Text>
+        {!!blurb && <Text style={styles.subtitle}>{blurb}</Text>}
 
-        <View style={styles.switchRow}>
+        <View style={[styles.switchRow, !blurb && styles.switchRowTop]}>
           {VIEWS.map((v) => (
             <Pressable
               key={v.id}
@@ -213,7 +267,21 @@ export default function PackDaysTab() {
         {view === 'feed' && (barking
           // Closing the form remounts the front screen, which reloads its counts.
           ? <Composer onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
-          : <FrontScreen uid={user.uid} city={profile?.city?.trim()} reloadToken={reloadToken} />
+          : (
+            <View onLayout={(e) => { feedY.current = e.nativeEvent.layout.y; }}>
+              <FrontScreen
+                uid={user.uid}
+                city={myCity}
+                reloadToken={reloadToken}
+                sheetOpen={sheetOpen}
+                onCloseSheet={() => setSheetOpen(false)}
+                onNewTotal={setNewTotal}
+                onShowList={() => scroll.current?.scrollTo({ y: collapseAt() + 1, animated: true })}
+                onGridEnd={(y) => { gridEnd.current = y; }}
+                loadMoreRef={loadMore}
+              />
+            </View>
+          )
         )}
 
         {view === 'days' && !canHost && events && (
@@ -321,6 +389,20 @@ export default function PackDaysTab() {
         )}
         </>)}
       </ScrollView>
+      {showHome && !barking && collapsed && (
+        // Over the list rather than above it, so nothing jumps when it appears.
+        <View style={styles.bar} onLayout={(e) => { barHeight.current = e.nativeEvent.layout.height; }}>
+          <PaperButton
+            small
+            label={newTotal > 0 ? `Categories · ${newTotal} new` : 'Categories'}
+            expanded={sheetOpen}
+            onPress={() => setSheetOpen(true)}
+            style={styles.barCategories}
+          />
+          <HomeButtons unread={unread} />
+        </View>
+      )}
+      </View>
       {view === 'feed' && !barking && !!profile?.city?.trim() && (
         <View style={styles.barkBar}>
           {canHost
@@ -342,6 +424,14 @@ const styles = StyleSheet.create({
     padding: 32,
   },
   content: { paddingHorizontal: 16, paddingTop: 8, paddingBottom: 40 },
+  body: { flex: 1 },
+  bar: {
+    position: 'absolute', top: 0, left: 0, right: 0,
+    flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8,
+    paddingHorizontal: 16, paddingVertical: 8, backgroundColor: colors.cream, borderBottomWidth: 2, borderColor: colors.ink,
+  },
+  barCategories: { flexShrink: 1 },
+  switchRowTop: { marginTop: 10 },
   barkBar: { paddingHorizontal: 16, paddingVertical: 8 },
   headerRow: {
     flexDirection: 'row',

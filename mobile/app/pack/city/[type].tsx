@@ -2,7 +2,7 @@
 // post form. Sniff Spots lists the city's places above its requests.
 // /pack/city/{PostTemplate | 'all'}.
 
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { ActivityIndicator, FlatList, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Redirect, router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../../constants/theme';
@@ -11,19 +11,15 @@ import PostCard from '../../../components/neighbarkhood/PostCard';
 import Composer from '../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../components/neighbarkhood/SniffSpots';
 import LostAlertCard from '../../../components/LostAlertCard';
+import { MorePosts, usePostPages } from '../../../components/neighbarkhood/usePostPages';
 import { useSession } from '../../../lib/session';
-import {
-  loadLostAlerts, loadPostsPage, markCategorySeen, onPostChanged, trackPostChanges, type CityLostAlert,
-} from '../../../lib/cityFeed';
-import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
+import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { useKeyboardScroll } from '../../../lib/keyboards';
 import {
-  applyPostChanges, POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
+  POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
 } from '../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../shared/cityFeed';
-
-interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: PackDayAttendee[] }
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -53,61 +49,17 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const { user, profile, profileComplete, loading: sessionLoading } = useSession();
   const uid = user?.uid;
   const city = profile?.city?.trim();
-  const [list, setList] = useState<List | null>(null);
-  const [failed, setFailed] = useState(false);
-  const [moreFailed, setMoreFailed] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const pages = usePostPages(template ?? 'all');
+  const { list, failed, moreFailed, refreshing, setRefreshing, load, loadMore } = pages;
   const [composing, setComposing] = useState(false);
   const formScroll = useKeyboardScroll('focused');
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts
-  const latest = useRef(0); // a reload makes older reads stale
-  const busy = useRef(false); // no next page while any read is running
 
-  useEffect(() => {
-    (template ? [template] : POST_TEMPLATE_KEYS).forEach(markCategorySeen);
-  }, [template]);
-
-  const load = useCallback(async () => {
-    if (!uid || !city) return;
-    const run = ++latest.current;
-    busy.current = true;
-    setFailed(false);
-    setMoreFailed(false);
-    setLoadingMore(false);
-    const saved = trackPostChanges();
-    try {
-      const blocked = await getBlockedUserIds(uid);
-      const page = await loadPostsPage({ city, template, blocked });
-      const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))]);
-      if (run === latest.current) setList({ ...page, posts: saved.apply(page.posts), blocked, dogs });
-    } catch (error) {
-      console.warn('Failed to load posts:', error);
-      if (run === latest.current) setFailed(true);
-    } finally {
-      saved.stop();
-      if (run === latest.current) {
-        busy.current = false;
-        setRefreshing(false);
-      }
-    }
-  }, [uid, city, template]);
+  // Opening one category clears its badge; "all" clears none.
+  useEffect(() => { if (template) markCategorySeen(template); }, [template]);
 
   useEffect(() => { void load(); }, [load]);
-
-  // A post changed here or on its own screen.
-  useEffect(() => onPostChanged((id, post) => {
-    setList((l) => l && { ...l, posts: applyPostChanges(l.posts, new Map([[id, post]])) });
-  }), []);
-
-  // A member blocked on a post screen is hidden here too, on the way back.
-  useFocusEffect(useCallback(() => {
-    if (!uid) return;
-    void getBlockedUserIds(uid).then((blocked) => {
-      setList((l) => (l && [...blocked].some((id) => !l.blocked.has(id)) ? { ...l, blocked } : l));
-    }).catch((error) => console.warn('Failed to load blocks:', error));
-  }, [uid]));
 
   // On focus, so an alert marked found is gone when you come back from it.
   const loadLost = useCallback(async () => {
@@ -121,33 +73,6 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     void load();
     void loadLost();
     setReloads((n) => n + 1);
-  }
-
-  async function loadMore() {
-    if (!city || !list?.cursor || busy.current) return;
-    const run = latest.current;
-    busy.current = true;
-    setLoadingMore(true);
-    setMoreFailed(false);
-    const saved = trackPostChanges();
-    try {
-      const page = await loadPostsPage({ city, template, blocked: list.blocked, cursor: list.cursor });
-      const known = new Set(list.dogs.map((d) => d.uid));
-      const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))].filter((id) => !known.has(id)));
-      if (run === latest.current) {
-        const posts = saved.apply(page.posts);
-        setList((l) => l && { ...l, posts: [...l.posts, ...posts], cursor: page.cursor, dogs: [...l.dogs, ...dogs] });
-      }
-    } catch (error) {
-      console.warn('Failed to load more posts:', error);
-      if (run === latest.current) setMoreFailed(true);
-    } finally {
-      saved.stop();
-      if (run === latest.current) {
-        busy.current = false;
-        setLoadingMore(false);
-      }
-    }
   }
 
   let body: ReactNode;
@@ -223,15 +148,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
               </Paper>
             ) : failed ? null : <ActivityIndicator color={colors.ink} size="large" style={styles.block} />
           }
-          ListFooterComponent={
-            loadingMore ? <ActivityIndicator color={colors.ink} style={styles.block} />
-              : list?.cursor ? (
-                <>
-                  {moreFailed && <Slip tone="error" style={styles.block}>We couldn’t load more posts.</Slip>}
-                  <PaperButton small label={moreFailed ? 'Try again' : 'Show more'} onPress={() => void loadMore()} />
-                </>
-              ) : null
-          }
+          ListFooterComponent={<MorePosts pages={pages} />}
         />
         {template && (
           <View style={styles.footer}>
