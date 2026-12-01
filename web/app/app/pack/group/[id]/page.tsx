@@ -28,6 +28,7 @@ import PackDayCard from '../../../../../components/PackDayCard';
 import SignInGate from '../../../../../components/SignInGate';
 import { PawIcon } from '../../../../../components/PackDayFlyer';
 import { Icon } from '../../../../../components/icons';
+import ReportProfileMenu from '../../../../../components/ReportProfileMenu';
 
 const MEMBER_PREVIEW = 40;
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -325,6 +326,13 @@ export default function PackGroupPage() {
                     Remove
                   </button>
                 )}
+                <ReportProfileMenu
+                  variant="dots"
+                  className="mb-2"
+                  targetUserId={m.uid}
+                  targetName={m.name}
+                  onBlocked={() => setBlocked((ids) => new Set(ids).add(m.uid))}
+                />
               </li>
             ))}
           </ul>

@@ -303,7 +303,7 @@ export default function MatchedDogProfilePage() {
           />
         )}
 
-        {/* Vibe Check: archetype type card + bio + Mutt Meter (breed guess) */}
+        {/* The owner's About, then Vibe Check: type card + Mutt Meter (breed guess) */}
         {profile.bio?.trim() && (
           <div className="px-1">
             <p className="text-xs font-bold text-brown-mid mb-0.5">About {profile.name}</p>
@@ -313,17 +313,6 @@ export default function MatchedDogProfilePage() {
         {vibeCheck && (
           <div className="flex flex-col gap-3">
             <VibeTypeCard archetype={vibeCheck.archetype} />
-            {/* The owner's own About line replaces the AI line when there is one. */}
-            {vibeCheck.bio && !profile.bio?.trim() && (
-              <div className="px-1">
-                <p className="text-xs font-bold text-brown-mid mb-0.5">
-                  ✨ Written by AI from their photos
-                </p>
-                <p className="text-sm italic leading-relaxed text-brown-mid [overflow-wrap:anywhere]">
-                  “{vibeCheck.bio}”
-                </p>
-              </div>
-            )}
             {vibeCheck.breedGuess && (
               <p className="text-xs text-brown-mid px-1">
                 🔍 AI&apos;s read: {vibeCheck.breedGuess.name} · {breedConfidencePhrase(vibeCheck.breedGuess.confidence)}

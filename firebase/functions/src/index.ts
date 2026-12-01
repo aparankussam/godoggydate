@@ -1593,6 +1593,7 @@ export const onReportCreated = functions
       postId?: string;
       chatId?: string;
       placeId?: string;
+      lostAlertId?: string;
       reason?: string;
       source?: string;
     };
@@ -1601,6 +1602,7 @@ export const onReportCreated = functions
     const eventId = isSafeDocId(report.eventId) ? report.eventId : null;
     const postId = isSafeDocId(report.postId) ? report.postId : null;
     const chatId = isSafeDocId(report.chatId) ? report.chatId : null;
+    const lostAlertId = isSafeDocId(report.lostAlertId) ? report.lostAlertId : null;
     // Never a document path here. Older builds sent the place id as targetUserId.
     const placeId = report.source === 'place' ? String(report.placeId ?? report.targetUserId ?? '').slice(0, 300) : null;
 
@@ -1637,6 +1639,7 @@ export const onReportCreated = functions
         eventId,
         chatId,
         placeId,
+        lostAlertId,
         reason: shorten(report.reason),
         source: shorten(report.source),
         alert: alertDecision,
@@ -1679,7 +1682,9 @@ export const onReportCreated = functions
 
     if (postId) {
       try {
-        const postSnap = await db.doc(`cityPosts/${postId}`).get();
+        // It may have moved to its author's Past since the reporter saw it.
+        const livePost = await db.doc(`cityPosts/${postId}`).get();
+        const postSnap = livePost.exists ? livePost : await db.doc(`cityPastPosts/${postId}`).get();
         evidence.cityPost = postSnap.exists ? { id: postSnap.id, ...postSnap.data() } : null;
         // The photo too, kept apart from the post so deleting the post doesn't remove it.
         try {
@@ -1689,7 +1694,7 @@ export const onReportCreated = functions
         }
         // A single reply under the post being reported.
         if (isSafeDocId(report.messageId)) {
-          const replySnap = await db.doc(`cityPosts/${postId}/cityReplies/${report.messageId}`).get();
+          const replySnap = await postSnap.ref.collection('cityReplies').doc(report.messageId).get();
           evidence.cityReply = replySnap.exists ? { id: replySnap.id, ...replySnap.data() } : null;
         }
       } catch (error) {
@@ -1717,6 +1722,20 @@ export const onReportCreated = functions
       }
     }
 
+    if (lostAlertId) {
+      try {
+        const alertSnap = await db.doc(`lostAlerts/${lostAlertId}`).get();
+        evidence.lostAlert = alertSnap.exists ? { id: alertSnap.id, ...alertSnap.data() } : null;
+        // A single sighting under the alert being reported.
+        if (isSafeDocId(report.messageId)) {
+          const sightingSnap = await db.doc(`lostAlerts/${lostAlertId}/sightings/${report.messageId}`).get();
+          evidence.lostSighting = sightingSnap.exists ? { id: sightingSnap.id, ...sightingSnap.data() } : null;
+        }
+      } catch (error) {
+        console.error('onReportCreated: lost alert snapshot failed', { reportId, lostAlertId, error });
+      }
+    }
+
     let evidenceSaved = false;
     if (Object.keys(evidence).length > 0) {
       try {
@@ -1736,6 +1755,7 @@ export const onReportCreated = functions
       : postId ? `city post ${postId}`
         : chatId ? `private chat ${chatId}`
         : placeId ? `place ${placeId}`
+        : lostAlertId ? `lost alert ${lostAlertId}`
           : `match ${matchId ?? 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless

@@ -12,6 +12,7 @@ import { lostAlertUrl, onHelpers, setHelping } from '../lib/lostDog';
 import { lostFacts, timeAgo } from '../../shared/lostDog';
 import { trackEvent } from '../lib/analytics';
 import { Icon, SirenIcon } from './icons';
+import ReportProfileMenu from './ReportProfileMenu';
 
 export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -36,6 +37,11 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     city: '',
     state: '',
   }).slice(0, 3);
+  const ownerId = typeof data.ownerId === 'string' ? data.ownerId : '';
+  // The menu hides itself on your own alert; the lists reload after a block.
+  const report = !mine && ownerId ? (
+    <ReportProfileMenu variant="dots" className="flex-none self-start" targetUserId={ownerId} targetName={name} lostAlertId={id} />
+  ) : null;
 
   async function share() {
     trackEvent('lost_feed_share', {});
@@ -54,6 +60,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
       <div className="rounded-[1.1rem] border-[3px] border-emerald-700 bg-paper p-4">
         <p className="text-[12px] font-black uppercase tracking-wider text-emerald-700">🎉 Home safe</p>
         <p className="font-display text-[22px] leading-tight text-brown">{name} is home. Thank you, neighbors!</p>
+        {report}
       </div>
     );
   }
@@ -88,6 +95,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             I’m helping
           </button>
         )}
+        {report}
       </div>
     );
   }
@@ -102,7 +110,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
           // eslint-disable-next-line @next/next/no-img-element
           <img src={photo} alt={`Photo of ${name}`} className="h-[88px] w-[88px] shrink-0 rounded-xl border-2 border-brown object-cover" />
         )}
-        <div className="min-w-0 space-y-1">
+        <div className="min-w-0 flex-1 space-y-1">
           <p className="font-display text-[22px] leading-tight text-brown">{name}</p>
           {!!data.lastSeen && <p className="text-[14px] font-black text-brown">Last seen: {String(data.lastSeen)}</p>}
           {facts.map((f) => <p key={f} className="text-[13px] font-bold text-brown-mid">{f}</p>)}
@@ -110,6 +118,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             <p className="text-[13px] font-black text-red-600"><Icon name="flashlight" size={16} /> {helpers.count} {helpers.count === 1 ? 'neighbor is' : 'neighbors are'} helping look</p>
           )}
         </div>
+        {report}
       </div>
       {!mine && (
         <div className="px-3 pb-2">

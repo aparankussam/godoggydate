@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { nearbyLine, spotLine, NEW_SPOT_LABEL, packDayParks, placeCityKey, placeIdFor, PLACE_MIN_OWNERS } from './places.ts';
+import {
+  goHereLine, groupSpots, nearbyLine, spotLine, NEW_SPOT_LABEL, packDayParks, placeCityKey, placeIdFor, PLACE_CATEGORY_KEYS, PLACE_MIN_OWNERS,
+} from './places.ts';
+import { PLACE_ICONS } from './placeIcons.ts';
 
 test('the Cloud Functions copy matches shared/places.ts', () => {
   const body = (p: string) => {
@@ -44,4 +47,26 @@ test('places below the threshold show as a new spot', () => {
   assert.equal(spotLine(3, 'Dr. Patel'), '3 dogs nearby use Dr. Patel');
   assert.equal(spotLine(2, 'x'), 'New spot');
   assert.equal(spotLine(null, 'x'), NEW_SPOT_LABEL);
+});
+
+test('eight categories, each with an icon', () => {
+  assert.equal(PLACE_CATEGORY_KEYS.length, 8);
+  assert.deepEqual(Object.keys(PLACE_ICONS), PLACE_CATEGORY_KEYS);
+});
+
+test('your spots split from neighbors’, shared ones first, filtered by category', () => {
+  const row = (placeId: string, ownerCount?: number, category: 'vet' | 'park' = 'vet') => ({ placeId, name: placeId, category, ownerCount });
+  const rows = [row('b'), row('shared', 3), row('top', 9), row('green', 4, 'park'), row('a')];
+  const tags = [row('alone'), row('shared', 3)];
+  const all = groupSpots(rows, tags, null);
+  assert.deepEqual(all.yours.map((r) => r.placeId), ['shared', 'alone']);
+  assert.deepEqual(all.neighbors.map((r) => r.placeId), ['top', 'green', 'a', 'b']);
+  const parks = groupSpots(rows, tags, 'park');
+  assert.deepEqual([parks.yours.length, parks.neighbors.map((r) => r.placeId)], [0, ['green']]);
+});
+
+test('"go here" counts only from the privacy threshold', () => {
+  assert.equal(goHereLine(PLACE_MIN_OWNERS), '3 go here');
+  assert.equal(goHereLine(PLACE_MIN_OWNERS - 1), null);
+  assert.equal(goHereLine(null), null);
 });

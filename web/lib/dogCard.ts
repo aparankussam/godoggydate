@@ -50,7 +50,7 @@ export async function woof(viewerUid: string, dogUid: string): Promise<SwipeResu
   const result = await recordSwipe({
     currentUserId: viewerUid, currentDogId: viewerUid, targetUserId: dogUid, targetDogId: dogUid, action: 'like',
   });
-  rememberSwipe(viewerUid, dogUid);
+  rememberSwipe(viewerUid, dogUid, 'like');
   trackEvent('dog_card_woof', { dog_id: dogUid, matched: result.isMatch });
   return result;
 }

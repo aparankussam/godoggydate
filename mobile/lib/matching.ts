@@ -117,23 +117,27 @@ export function onPassesReset(listener: () => void): () => void {
   };
 }
 
-/** Deletes this user's passes (never likes) and returns how many there were. */
-export async function resetPasses(uid: string): Promise<number> {
+/** Deletes this user's skips of `targetDogIds` (never likes) and returns how many went. */
+export async function resetPasses(uid: string, targetDogIds: string[]): Promise<number> {
   const { db } = getFirebase();
   // From the server: offline, a cached read could wrongly answer "none".
-  const passes = await getDocsFromServer(
+  const snap = await getDocsFromServer(
     query(collection(db, 'swipes', uid, 'decisions'), where('action', '==', 'pass')),
   );
+  const wanted = new Set(targetDogIds);
+  // Only passes that exist: the rules refuse the whole batch over one that doesn't.
+  const passes = snap.docs.filter((pass) => wanted.has(pass.id));
   try {
     // A Firestore batch holds at most 500 writes.
-    for (let start = 0; start < passes.docs.length; start += 450) {
+    for (let start = 0; start < passes.length; start += 450) {
       const batch = writeBatch(db);
-      passes.docs.slice(start, start + 450).forEach((pass) => batch.delete(pass.ref));
+      passes.slice(start, start + 450).forEach((pass) => batch.delete(pass.ref));
       await batch.commit();
     }
   } finally {
     // Also after a failure part-way: earlier chunks are already gone.
-    if (passes.docs.length > 0) passResetListeners.forEach((listener) => listener());
+    // Even with none found, so a stale count on screen is re-read.
+    passResetListeners.forEach((listener) => listener());
   }
-  return passes.docs.length;
+  return passes.length;
 }

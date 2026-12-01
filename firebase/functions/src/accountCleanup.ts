@@ -170,9 +170,11 @@ export async function deleteUserData(
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
   }
 
-  // Their city feed posts, with the answers and replies under each.
-  const posts = await db.collection('cityPosts').where('authorUid', '==', uid).get();
-  if (!dryRun) {
+  // Their city feed posts, past ones too, with the answers and replies under each.
+  // Live first, so a move running meanwhile can't leave a past copy behind.
+  for (const name of ['cityPosts', 'cityPastPosts']) {
+    const posts = await db.collection(name).where('authorUid', '==', uid).get();
+    if (dryRun) continue;
     for (const d of posts.docs) {
       // Expired first, so no answer lands mid-delete and is orphaned.
       await d.ref.update({ expiresAtMs: 0 }).catch(() => undefined);
@@ -204,9 +206,10 @@ export async function deleteUserData(
   // Their replies on other people's posts, with each post's count and preview
   // fallen back (collection group; needs the cityReplies.uid COLLECTION_GROUP index).
   try {
-    const replies = await db.collectionGroup('cityReplies').where('uid', '==', uid).get();
-    if (!dryRun) {
-      for (const d of replies.docs) await deleteCityReply(db, d.ref.parent.parent!.id, d.id);
+    // Twice: a post moving to Past between the read and the delete takes its replies along.
+    for (let pass = 0; pass < 2 && !dryRun; pass += 1) {
+      const replies = await db.collectionGroup('cityReplies').where('uid', '==', uid).get();
+      for (const d of replies.docs) await deleteCityReply(db, d.ref.parent.parent!, d.id);
     }
   } catch (error) {
     warn('could not delete city post replies', error);
@@ -225,8 +228,9 @@ export async function deleteUserData(
   // "Gifted to {their dog}" on other people's closed posts. A whole-document
   // set drops giftedTo without a delete sentinel; the post then reads "Gifted".
   try {
-    const gifted = await db.collection('cityPosts').where('giftedTo.uid', '==', uid).get();
-    if (!dryRun) {
+    // Live before past, twice, for the same reason as the replies.
+    for (const name of dryRun ? [] : ['cityPosts', 'cityPastPosts', 'cityPastPosts']) {
+      const gifted = await db.collection(name).where('giftedTo.uid', '==', uid).get();
       for (const d of gifted.docs) {
         await db.runTransaction(async (tx) => {
           const post = await tx.get(d.ref);

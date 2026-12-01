@@ -17,6 +17,7 @@ import { getFirebase } from '../shared/utils/firebase';
 import { blockUser, unblockUser } from '../lib/blocks';
 import { trackEvent } from '../lib/analytics';
 import { showUndoToast } from '../lib/undoToast';
+import { humanName } from '../../shared/safetyWording';
 
 // 'spam' and 'inappropriate' (and 'block') are what older builds and the iPhone
 // app write; the rest are new. Ops reads `reason` as free text.
@@ -54,11 +55,13 @@ export interface SafetySheetProps {
   eventId?: string;
   /** Set on a city feed post, so a moderator sees which one. */
   postId?: string;
-  /** Set on a reply under that post. */
+  /** A reply under that post, or a sighting under a lost-dog alert. */
   messageId?: string;
+  /** Set on a lost-dog alert. */
+  lostAlertId?: string;
   /** Set on a private chat, so the server keeps it as evidence. */
   chatId?: string;
-  source: 'chat' | 'profile' | 'packday' | 'cityfeed';
+  source: 'chat' | 'profile' | 'packday' | 'cityfeed' | 'lost';
   /** Runs after a block went through, e.g. to leave the screen or drop the card. */
   onBlocked?: () => void;
 }
@@ -67,7 +70,7 @@ const FOCUSABLE = 'button:not([disabled]), textarea, a[href], input:not([disable
 
 /** The report / block sheet. Controlled: render it and flip `open`. */
 export function SafetySheet({
-  open, onClose, targetUserId, targetName, matchId, eventId, postId, messageId, chatId, source, onBlocked,
+  open, onClose, targetUserId, targetName, matchId, eventId, postId, messageId, chatId, lostAlertId, source, onBlocked,
 }: SafetySheetProps) {
   const [step, setStep] = useState<Step>('menu');
   const [reason, setReason] = useState<ReportReason | null>(null);
@@ -141,7 +144,7 @@ export function SafetySheet({
   const uid = getFirebase().auth.currentUser?.uid;
   if (!uid || uid === targetUserId) return null;
 
-  const name = (targetName ?? fetchedName ?? '').trim();
+  const name = humanName(targetName ?? fetchedName);
   const who = name || 'this person';
   const reasonLabel = REPORT_REASONS.find((r) => r.value === reason)?.label ?? '';
 
@@ -156,6 +159,7 @@ export function SafetySheet({
       ...(postId ? { postId } : {}),
       ...(messageId ? { messageId } : {}),
       ...(chatId ? { chatId } : {}),
+      ...(lostAlertId ? { lostAlertId } : {}),
       reason: reasonValue,
       ...(cleanNote ? { note: cleanNote } : {}),
       source,
@@ -363,7 +367,7 @@ export function SafetySheet({
           <>
             <h2 id={titleId} className="text-center font-display text-xl text-brown">Report sent. Thank you.</h2>
             <p className="mt-2 text-center text-sm leading-relaxed text-brown-mid">
-              A person reviews reports. If you want {who} to stop contacting you, blocking takes effect immediately.
+              A person reviews reports. Also block {who}? Blocking takes effect immediately.
             </p>
             <div className="mt-4 flex flex-col gap-2">
               <button
@@ -378,7 +382,7 @@ export function SafetySheet({
                 onClick={onClose}
                 className="btn-primary min-h-[48px] w-full py-3"
               >
-                Done
+                Not now
               </button>
             </div>
           </>
@@ -396,8 +400,10 @@ interface Props {
   eventId?: string;
   /** Set on a city feed post. */
   postId?: string;
-  /** Set on a reply under that post. */
+  /** A reply under that post, or a sighting under a lost-dog alert. */
   messageId?: string;
+  /** Set on a lost-dog alert. */
+  lostAlertId?: string;
   /** Set on a private chat. */
   chatId?: string;
   className?: string;
@@ -408,7 +414,7 @@ interface Props {
   targetName?: string | null;
 }
 
-export default function ReportProfileMenu({ targetUserId, matchId, eventId, postId, messageId, chatId, className, onBlocked, variant = 'pill', targetName }: Props) {
+export default function ReportProfileMenu({ targetUserId, matchId, eventId, postId, messageId, chatId, lostAlertId, className, onBlocked, variant = 'pill', targetName }: Props) {
   const [open, setOpen] = useState(false);
   const uid = getFirebase().auth.currentUser?.uid;
 
@@ -423,7 +429,7 @@ export default function ReportProfileMenu({ targetUserId, matchId, eventId, post
       <button
         type="button"
         onClick={() => setOpen(true)}
-        aria-label={variant === 'dots' && targetName ? `Report or block ${targetName}` : 'Report or block'}
+        aria-label={targetName ? `Report or block ${humanName(targetName)}` : 'Report or block'}
         aria-haspopup="dialog"
         className={
           variant === 'dots'
@@ -447,7 +453,8 @@ export default function ReportProfileMenu({ targetUserId, matchId, eventId, post
         postId={postId}
         messageId={messageId}
         chatId={chatId}
-        source={postId ? 'cityfeed' : eventId ? 'packday' : 'profile'}
+        lostAlertId={lostAlertId}
+        source={lostAlertId ? 'lost' : postId ? 'cityfeed' : eventId ? 'packday' : 'profile'}
         onBlocked={onBlocked}
       />
     </div>

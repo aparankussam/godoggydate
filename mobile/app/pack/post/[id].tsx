@@ -13,7 +13,7 @@ import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { useKeyboardScroll } from '../../../lib/keyboards';
-import { isPostShown, POST_TEMPLATES } from '../../../../shared/cityFeed';
+import { canSeePost, POST_TEMPLATES } from '../../../../shared/cityFeed';
 import type { CityPost } from '../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: PackDayAttendee; blocked: Set<string> }
@@ -41,7 +41,7 @@ export default function CityPostScreen() {
     try {
       const [blocked, post] = await Promise.all([getBlockedUserIds(uid), loadPost(postId)]);
       // loadPost filters neither expiry nor blocks.
-      const shown = post && POST_TEMPLATES[post.template] && isPostShown(post, Date.now()) && !blocked.has(post.authorUid);
+      const shown = post && POST_TEMPLATES[post.template] && canSeePost(post, uid, Date.now()) && !blocked.has(post.authorUid);
       const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
       if (run === latest.current) setData(shown ? { post, dog, blocked } : null);
     } catch (error) {

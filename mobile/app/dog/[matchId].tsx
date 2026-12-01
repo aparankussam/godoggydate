@@ -277,15 +277,6 @@ export default function MatchedDogProfileScreen() {
           {vibeCheck && (
             <View style={styles.vibeSection}>
               <VibeTypeCard archetype={vibeCheck.archetype} />
-              {/* The owner's own About line replaces the AI line when there is one. */}
-              {vibeCheck.bio && !profile.bio?.trim() && (
-                <View>
-                  {/* Says who wrote it: the bio is in the dog's voice, but the
-                      owner didn't type it. Mirrors the web dog page. */}
-                  <Text style={styles.aiLabel}>Written by AI from their photos</Text>
-                  <Text style={styles.bio}>“{vibeCheck.bio}”</Text>
-                </View>
-              )}
               {vibeCheck.breedGuess && (
                 <Text style={styles.muttMeter}>
                   AI&apos;s read: {vibeCheck.breedGuess.name} · {breedConfidencePhrase(vibeCheck.breedGuess.confidence)}
@@ -378,7 +369,6 @@ const styles = StyleSheet.create({
   foundingBadgeText: { fontFamily: fonts.black, fontSize: 13, color: colors.ink },
   vibeSection: { marginTop: 18, gap: 10 },
   aiLabel: { fontFamily: fonts.black, fontSize: 12, color: colors.ink, marginBottom: 2, paddingHorizontal: 2 },
-  bio: { fontFamily: fonts.bold, fontSize: 15, fontStyle: 'italic', color: colors.ink, lineHeight: 21, paddingHorizontal: 2 },
   about: { fontFamily: fonts.bold, fontSize: 15, color: colors.ink, lineHeight: 21, paddingHorizontal: 2 },
   muttMeter: { fontFamily: fonts.bold, fontSize: 13, color: colors.ink, paddingHorizontal: 2 },
   tagSection: { marginTop: 18 },

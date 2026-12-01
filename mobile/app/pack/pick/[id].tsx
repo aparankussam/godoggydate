@@ -11,6 +11,8 @@ import { ageLabel } from '../../../components/discover/DiscoverBits';
 import { useSession } from '../../../lib/session';
 import { emitPostChanged, loadChat, loadPickCandidates, loadPost, pickCityPost } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
+import { openReportSheet } from '../../../lib/reports';
+import { humanName } from '../../../../shared/safetyWording';
 import { isPostLive, pickConfirm, pickEnding, pickLabel, shorten } from '../../../../shared/cityFeed';
 import type { CityChat, CityPost, PostTemplate } from '../../../../shared/cityFeed';
 
@@ -131,6 +133,16 @@ export default function PickScreen() {
                 busy={picking === row.uid} disabled={picked || picking !== null}
                 onPress={() => confirm(data.post, row.uid, name, data.current?.pickedDogName ?? null)}
               />
+              {!!uid && row.uid !== uid && (
+                <PaperButton
+                  small label="Report or block" icon="flag"
+                  accessibilityLabel={`Report or block ${humanName(name)}`}
+                  onPress={() => openReportSheet(
+                    { reporterId: uid, targetUserId: row.uid, source: 'cityfeed', postId: data.post.id, messageId: row.reply?.id },
+                    { name, onBlocked: () => void load() },
+                  )}
+                />
+              )}
             </Paper>
           );
         })}

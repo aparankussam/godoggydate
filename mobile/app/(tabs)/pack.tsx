@@ -279,6 +279,7 @@ export default function PackDaysTab() {
                 onShowList={() => scroll.current?.scrollTo({ y: collapseAt() + 1, animated: true })}
                 onGridEnd={(y) => { gridEnd.current = y; }}
                 loadMoreRef={loadMore}
+                onPost={canHost ? () => setBarking(true) : undefined}
               />
             </View>
           )

@@ -146,7 +146,6 @@ type ValidationErrors = Partial<Record<
 >>;
 
 interface VibeCheckSummary {
-  bio: string;
   archetypeName: string;
   archetypeDescription: string;
 }
@@ -220,10 +219,7 @@ export default function ProfileEditor({
   const [energyLevel, setEnergyLevel] = useState(initialProfile?.energyLevel ?? 60);
   const [temperament, setTemperament] = useState<string[]>((initialProfile?.temperament ?? []).map(temperamentLabel));
   const [playStyles, setPlayStyles] = useState<string[]>(initialProfile?.playStyles ?? []);
-  // No About line yet: start from the AI Vibe Check line as a draft the owner can keep or rewrite.
-  const [bio, setBio] = useState(
-    (initialProfile?.bio ?? initialProfile?.ai?.vibeCheck?.bio ?? '').slice(0, PROFILE_TEXT_LIMITS.bio),
-  );
+  const [bio, setBio] = useState((initialProfile?.bio ?? '').slice(0, PROFILE_TEXT_LIMITS.bio));
   // The 3 web prompts, answered or not. Matched by prompt text, as web does.
   const [prompts, setPrompts] = useState(
     DEFAULT_PROMPTS.map((prompt) => ({
@@ -438,7 +434,6 @@ export default function ProfileEditor({
       if (Array.isArray(vc.temperamentGuesses) && vc.temperamentGuesses.length > 0) setTemperament([...vc.temperamentGuesses]);
       setErrors((prev) => ({ ...prev, breed: undefined, size: undefined, personality: undefined }));
       setVibeCheckResult({
-        bio: vc.bio,
         archetypeName: vc.archetype?.name ?? '',
         archetypeDescription: vc.archetype?.description ?? '',
       });
@@ -903,7 +898,6 @@ export default function ProfileEditor({
             {vibeCheckResult.archetypeName ? (
               <Text style={styles.vibeArchetype}>{vibeCheckResult.archetypeName}</Text>
             ) : null}
-            <Text style={styles.vibeBio}>“{vibeCheckResult.bio}”</Text>
             {vibeCheckResult.archetypeDescription ? (
               <Text style={styles.vibeDescription}>{vibeCheckResult.archetypeDescription}</Text>
             ) : null}
@@ -1505,7 +1499,6 @@ const styles = StyleSheet.create({
     lineHeight: 24,
     color: colors.ink,
   },
-  vibeBio: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 20, color: colors.ink, marginTop: 4 },
   vibeDescription: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18, color: colors.brownMid, marginTop: 8 },
   vibeNote: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownMid, marginTop: 8 },
   suggestions: { marginTop: 8 },

@@ -13,9 +13,10 @@ import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getFirebase } from './firebase';
 import { blockUser } from './blocks';
 import { trackEvent } from './analytics';
+import { humanName } from '../../shared/safetyWording';
 
 export type ReportReason = 'block' | 'spam' | 'inappropriate';
-export type ReportSource = 'profile' | 'chat' | 'packday' | 'cityfeed' | 'place';
+export type ReportSource = 'profile' | 'chat' | 'packday' | 'cityfeed' | 'place' | 'lost';
 
 export interface ReportTarget {
   reporterId: string;
@@ -25,7 +26,7 @@ export interface ReportTarget {
   matchId?: string;
   /** Set when reporting from a Pack Day event, so a moderator can see which one. */
   eventId?: string;
-  /** Set with eventId when reporting one Pack Day chat message, so a moderator sees exactly that message. */
+  /** One Pack Day chat message (with eventId), city reply (with postId) or sighting (with lostAlertId). */
   messageId?: string;
   /** Set when reporting a city feed post, so a moderator can see which one. */
   postId?: string;
@@ -33,6 +34,8 @@ export interface ReportTarget {
   chatId?: string;
   /** Set when reporting a place; targetUserId is then 'place'. */
   placeId?: string;
+  /** Set when reporting from a lost-dog alert. */
+  lostAlertId?: string;
 }
 
 export type ReportOutcome = 'reported' | 'blocked' | 'blocked_report_failed' | 'failed';
@@ -63,6 +66,7 @@ export async function submitReport(target: ReportTarget, reason: ReportReason): 
       ...(target.postId ? { postId: target.postId } : {}),
       ...(target.chatId ? { chatId: target.chatId } : {}),
       ...(target.placeId ? { placeId: target.placeId } : {}),
+      ...(target.lostAlertId ? { lostAlertId: target.lostAlertId } : {}),
       reason,
       source: target.source,
       createdAt: serverTimestamp(),
@@ -76,7 +80,7 @@ export async function submitReport(target: ReportTarget, reason: ReportReason): 
 }
 
 export interface ReportSheetOptions {
-  /** Shown in the sheet title, e.g. the dog's name. */
+  /** The dog's name; the sheet words it as that dog's human. */
   name?: string;
   /** Runs after a successful block, e.g. to leave the screen or drop the card. */
   onBlocked?: () => void;
@@ -84,21 +88,44 @@ export interface ReportSheetOptions {
 
 /** The standard safety sheet: report spam, report inappropriate, or block. */
 export function openReportSheet(target: ReportTarget, options: ReportSheetOptions = {}): void {
+  if (target.reporterId === target.targetUserId) return; // never on yourself
+
+  const who = humanName(options.name);
+  const failed = () => Alert.alert('That didn’t go through', 'Please check your connection and try again.');
+  const blocked = () => Alert.alert('Blocked', 'You won’t see each other on GoDoggyDate any more.', [
+    { text: 'OK', onPress: () => options.onBlocked?.() },
+  ]);
+  // Blocks only: the report just sent already tells ops about this person.
+  const blockAfterReport = async () => {
+    try {
+      await blockUser(target.reporterId, target.targetUserId);
+    } catch (error) {
+      console.warn('Block failed', error);
+      failed();
+      return;
+    }
+    blocked();
+  };
   const run = async (reason: ReportReason) => {
     const outcome = await submitReport(target, reason);
     if (outcome === 'blocked' || outcome === 'blocked_report_failed') {
-      Alert.alert('Blocked', 'You won’t see each other on GoDoggyDate any more.', [
-        { text: 'OK', onPress: () => options.onBlocked?.() },
-      ]);
+      blocked();
     } else if (outcome === 'reported') {
-      Alert.alert('Report sent', 'Thanks for letting us know. We review every report within 24 hours.');
+      Alert.alert(
+        'Report sent',
+        `Thanks for letting us know. We review every report within 24 hours.\n\nAlso block ${who || 'this person'}?`,
+        [
+          { text: 'Not now', style: 'cancel' },
+          { text: 'Block', style: 'destructive', onPress: () => void blockAfterReport() },
+        ],
+      );
     } else {
-      Alert.alert('That didn’t go through', 'Please check your connection and try again.');
+      failed();
     }
   };
 
   Alert.alert(
-    options.name ? `Safety options for ${options.name}` : 'Safety options',
+    who ? `Report or block ${who}` : 'Report or block',
     'Reports are private. The other person isn’t told who reported them.',
     [
       { text: 'Report spam or fake profile', onPress: () => void run('spam') },

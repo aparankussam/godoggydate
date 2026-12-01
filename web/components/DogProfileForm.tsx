@@ -341,7 +341,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
   // dogs/{uid}.ai regardless of whether this specific form submission saves.
   const [vibeChecking, setVibeChecking] = useState(false);
   const [vibeCheckError, setVibeCheckError] = useState<string | null>(null);
-  const [vibeCheckResult, setVibeCheckResult] = useState<{ bio: string; archetypeName: string; archetypeDescription: string } | null>(null);
+  const [vibeCheckResult, setVibeCheckResult] = useState<{ archetypeName: string; archetypeDescription: string } | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const previewUrlsRef = useRef<string[]>([]);
@@ -435,8 +435,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
     setCoverPhotoIndex(typeof initialProfile.coverPhotoIndex === 'number' ? initialProfile.coverPhotoIndex : -1);
     setCoverFocusX(typeof initialProfile.coverFocusX === 'number' ? initialProfile.coverFocusX : 50);
     setCoverFocusY(typeof initialProfile.coverFocusY === 'number' ? initialProfile.coverFocusY : 50);
-    // No About line yet: start from the AI Vibe Check line as a draft the owner can keep or rewrite.
-    setBio((initialProfile.bio ?? initialProfile.ai?.vibeCheck?.bio ?? '').slice(0, PROFILE_TEXT_LIMITS.bio));
+    setBio((initialProfile.bio ?? '').slice(0, PROFILE_TEXT_LIMITS.bio));
     setPrompts(
       DEFAULT_PROMPTS.map((prompt) => {
         const existing = initialProfile.prompts?.find((item) => item.prompt === prompt);
@@ -643,7 +642,6 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
       if (Array.isArray(vc.playStyleGuesses) && vc.playStyleGuesses.length > 0) setPlayStyles(vc.playStyleGuesses);
       if (Array.isArray(vc.temperamentGuesses) && vc.temperamentGuesses.length > 0) setTemperament(vc.temperamentGuesses);
       setVibeCheckResult({
-        bio: vc.bio,
         archetypeName: vc.archetype?.name ?? '',
         archetypeDescription: vc.archetype?.description ?? '',
       });
@@ -1067,7 +1065,6 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
               <p className="text-xs font-bold uppercase tracking-[0.1em] text-brown/70">
                 {vibeCheckResult.archetypeName}
               </p>
-              <p className="mt-1 text-sm text-brown leading-relaxed">&ldquo;{vibeCheckResult.bio}&rdquo;</p>
               <p className="mt-2 text-xs text-brown-light leading-relaxed">
                 {vibeCheckResult.archetypeDescription}
               </p>

@@ -17,6 +17,8 @@ import {
   removePackGroupMember, updatePackGroup,
 } from '../../../lib/packGroup';
 import { getBlockedUserIds } from '../../../lib/blocks';
+import { openReportSheet } from '../../../lib/reports';
+import { humanName } from '../../../../shared/safetyWording';
 import { isPast } from '../../../../shared/packDay';
 import type { PackDay } from '../../../../shared/packDay';
 import {
@@ -304,6 +306,19 @@ export default function PackGroupScreen() {
                     <Text style={styles.remove}>Remove</Text>
                   </Pressable>
                 )}
+                {m.uid !== uid && (
+                  <Pressable
+                    style={styles.report}
+                    onPress={() => openReportSheet(
+                      { reporterId: uid, targetUserId: m.uid, source: 'profile' },
+                      { name: m.name, onBlocked: () => setBlocked((ids) => new Set(ids).add(m.uid)) },
+                    )}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Report or block ${humanName(m.name)}`}
+                  >
+                    <Glyph name="flag" size={16} />
+                  </Pressable>
+                )}
               </View>
             ))}
           </View>
@@ -354,5 +369,6 @@ const styles = StyleSheet.create({
   memberPhoto: { width: '100%', height: 84, backgroundColor: colors.note },
   memberFallback: { alignItems: 'center', justifyContent: 'center' },
   memberName: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, paddingHorizontal: 6, paddingVertical: 5 },
+  report: { minHeight: 44, alignSelf: 'stretch', alignItems: 'center', justifyContent: 'center' },
   remove: { fontFamily: fonts.black, fontSize: 12, color: colors.ink, textDecorationLine: 'underline', paddingBottom: 6 },
 });

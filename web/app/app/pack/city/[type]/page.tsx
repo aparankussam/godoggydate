@@ -1,16 +1,17 @@
 'use client';
 // web/app/app/pack/city/[type]/page.tsx
-// One Neighbarkhood category (or all of them) as a paged list, with that type's
-// post form. Sniff Spots lists the city's places above its requests.
+// One Neighbarkhood category (or all of them) as yours and neighbors' posts, with
+// that type's post form. Sniff Spots lists the city's places above its requests.
 // /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
 
-import { Fragment, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Composer from '../../../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../../../components/neighbarkhood/SniffSpots';
 import MorePosts from '../../../../../components/neighbarkhood/MorePosts';
+import PostGroups from '../../../../../components/neighbarkhood/PostGroups';
 import { usePostPages } from '../../../../../components/neighbarkhood/usePostPages';
 import LostAlertCard from '../../../../../components/LostAlertCard';
 import SignInGate from '../../../../../components/SignInGate';
@@ -22,6 +23,7 @@ import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../.
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
 import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup } from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
+import { FEED_OPEN_AT_FIRST, feedPages } from '../../../../../../shared/cityFeedGroups';
 
 interface Member { city: string | undefined; state: string | undefined; canPost: boolean; dogName: string }
 
@@ -60,10 +62,14 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [member, setMember] = useState<Member | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [composing, setComposing] = useState(false);
+  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
+  // Sniff Spots keeps its single list; every other screen splits yours from neighbors'.
+  const spots = template === 'recommend';
   const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = usePostPages({
     template: template ?? 'all',
     uid,
-    paused: composing,
+    paused: composing || (!spots && !feedPages(open)),
+    excludeOwn: !spots,
     loadCity: async () => {
       const profile = await getUserDogProfile(uid!);
       const city = profile?.city?.trim() || undefined;
@@ -100,13 +106,10 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   if (user === undefined) return <Spinner />;
   if (!user) return <SignInGate title="Sign in to see your neighbors" />;
 
-  const spots = template === 'recommend';
   const group = template && GROUPS[template];
   const now = Date.now();
-  // Blocked authors are left out here too, so no heading stands over nothing.
-  const posts = list ? sortForList(template ?? 'all', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now) : [];
-  // A stable sort: the list's order holds inside each group.
-  if (group) posts.sort((a, b) => group.order.indexOf(group.of(a, now)) - group.order.indexOf(group.of(b, now)));
+  // Sniff Spots' open requests; blocked authors are left out.
+  const asks = spots && list ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now) : [];
 
   let body;
   if (member && !member.city) {
@@ -133,8 +136,32 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         <div className="flex-1 space-y-3 px-4 pb-6">
           {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={user.uid} />)}
           {spots && member?.city && (
-            <SniffSpots uid={user.uid} city={member.city} state={member.state} reloadToken={version} />
+            <SniffSpots
+              uid={user.uid} city={member.city} state={member.state} reloadToken={version}
+              onAsk={() => setComposing(true)} askingCount={asks.length}
+              asking={list && asks.map((post) => (
+                <PostCard
+                  key={post.id} post={post} uid={user.uid} blocked={list.blocked}
+                  dog={list.dogs.find((d) => d.uid === post.authorUid)}
+                  // A changed post arrives through onPostChanged.
+                  onChanged={(updated) => { if (!updated) reload(); }}
+                />
+              ))}
+            />
           )}
+          {!spots && member?.city && (
+            <PostGroups
+              uid={user.uid} city={member.city} template={template} grouping={group}
+              list={list} failed={failed} version={version} reload={reload}
+              open={open} setOpen={setOpen}
+              postButton={!member.canPost
+                ? <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>
+                : <button type="button" className="chip min-h-[44px] px-4" onClick={() => setComposing(true)}>{template ? 'Post here' : 'Bark to your neighbors'}</button>}
+              more={feedPages(open) && !!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+            />
+          )}
+          {spots && (
+            <>
           {failed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
@@ -142,39 +169,20 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             </div>
           )}
           {!list && !failed && <Spinner />}
-          {/* shortcut: sorted across loaded pages only; fine while a category holds a few dozen live posts */}
-          {list && posts.map((post, index) => {
-            const heading = group?.of(post, now);
-            return (
-              <Fragment key={post.id}>
-                {!!heading && (index === 0 || group?.of(posts[index - 1], now) !== heading) && (
-                  <h2 className="font-display text-[22px] leading-none text-brown">{heading}</h2>
-                )}
-                <PostCard
-                  post={post} uid={user.uid} blocked={list.blocked}
-                  dog={list.dogs.find((d) => d.uid === post.authorUid)}
-                  // A changed post arrives through onPostChanged.
-                  onChanged={(updated) => { if (!updated) reload(); }}
-                />
-              </Fragment>
-            );
-          })}
-          {list && posts.length === 0 && (
+          {!!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+            </>
+          )}
+          {!member && !failed && !spots && <Spinner />}
+          {!member && failed && !spots && (
             <div className="card space-y-2 p-4">
-              <p className="text-[15px] font-extrabold text-brown-mid">{spots ? 'Nobody’s asking right now.' : 'Nothing here right now.'}</p>
-              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Check again</button>
+              <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
+              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
             </div>
           )}
-          {!!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
         </div>
-        {template && member && (
+        {template && !spots && member && (
           <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 px-4 py-2 lg:bottom-0">
-            {/* Asking for a spot has a lighter gate than posting; the server explains a refusal. */}
-            {spots ? (
-              <button type="button" onClick={() => setComposing(true)} className="btn-primary min-h-[52px] w-full">
-                Ask neighbors for a spot
-              </button>
-            ) : member.canPost ? (
+            {member.canPost ? (
               <button
                 type="button"
                 aria-label={`Post here, in ${POST_TEMPLATES[template].label}`}

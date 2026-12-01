@@ -21,6 +21,8 @@ export interface SavedDogProfile {
   rabiesExpiry?: string | null;
   createdAt?: number;
   updatedAt?: number;
+  /** The owner's uid, written on every app save. Legacy docs may lack it. */
+  ownerId?: string;
   breed?: string;
   age?: 'puppy' | 'adult' | 'senior';
   sex?: 'M' | 'F';

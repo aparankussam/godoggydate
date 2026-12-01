@@ -47,7 +47,7 @@ export default function GrowPackCard({ uid }: { uid: string }) {
       const radiusMiles = savedRadius();
       loadDiscoverDeck(uid, toFullProfile(saved, uid), { radiusMiles, city: saved.city, state: saved.state })
         .then((deck) => {
-          if (active) setFeed({ unseen: deck.dogs.length, beyond: deck.scope === 'radius' ? deck.beyondRadiusCount ?? 0 : 0, radius: radiusMiles });
+          if (active) setFeed({ unseen: deck.dogs.filter((dog) => !dog.returning).length, beyond: deck.scope === 'radius' ? deck.beyondRadiusCount ?? 0 : 0, radius: radiusMiles });
         })
         .catch(() => { /* the swipe line just stays out */ });
       const here = saved.city?.trim().toLowerCase();

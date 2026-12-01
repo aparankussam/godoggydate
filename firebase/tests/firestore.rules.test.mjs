@@ -472,6 +472,15 @@ describe('blocks', () => {
     await assertSucceeds(deleteDoc(doc(google('a'), 'blocks/a/blocked/b')));
   });
 
+  it('blocking someone already blocked succeeds, with the same shape only', async () => {
+    const block = (over = {}) => setDoc(doc(google('a'), 'blocks/a/blocked/b'), { targetUserId: 'b', createdAt: new Date(), ...over });
+    await assertSucceeds(block());
+    await assertSucceeds(block());
+    await assertFails(block({ targetUserId: 'someone-else' }));
+    await assertFails(block({ note: 'x' }));
+    await assertFails(setDoc(doc(google('mallory'), 'blocks/a/blocked/b'), { targetUserId: 'b', createdAt: new Date() }));
+  });
+
   it("nobody reads another person's block list", async () => {
     await seed((db) => setDoc(doc(db, 'blocks/a/blocked/b'), { targetUserId: 'b' }));
     await assertFails(getDoc(doc(google('b'), 'blocks/a/blocked/b')));
@@ -515,6 +524,11 @@ describe('ratings', () => {
 
 describe('reports', () => {
   const report = (overrides = {}) => ({ reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'profile', createdAt: new Date(), ...overrides });
+
+  it('accepts a report from a lost-dog alert, with a capped alert id', async () => {
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/l1'), report({ source: 'lost', lostAlertId: 'x1', messageId: 's1' })));
+    await assertFails(setDoc(doc(google('a'), 'reports/l2'), report({ source: 'lost', lostAlertId: text(129) })));
+  });
 
   it('anyone signed in can report, with their own id', async () => {
     await assertSucceeds(setDoc(doc(google('a'), 'reports/r1'), report()));
@@ -588,6 +602,49 @@ describe('where we go (placeTags, places, newSpots, placeAsks)', () => {
     await assertFails(setDoc(doc(google('a'), 'newSpots/y'), { name: 'Mine', cityKey: 'austin-tx' }));
     await assertFails(updateDoc(doc(google('a'), 'newSpots/x'), { name: 'Other' }));
     await assertFails(deleteDoc(doc(google('a'), 'newSpots/x')));
+  });
+});
+
+describe('care notes (household)', () => {
+  const path = 'dogs/a/careNotes/sheet';
+  const limits = { feeding: 500, walks: 500, meds: 500, vet: 300, other: 800 };
+
+  beforeEach(async () => {
+    await seed((db) => setDoc(doc(db, 'dogs/a'), { name: 'A', householdMemberIds: ['sitter'] }));
+  });
+
+  it('the owner writes; the owner and a household member read; nobody else', async () => {
+    await assertSucceeds(setDoc(doc(google('a'), path), { feeding: '1 cup' }));
+    await assertSucceeds(setDoc(doc(apple('a'), path), {}));
+    await assertSucceeds(getDoc(doc(google('a'), path)));
+    await assertSucceeds(getDoc(doc(google('sitter'), path)));
+    await assertFails(setDoc(doc(google('sitter'), path), { feeding: '2 cups' }));
+    await assertFails(deleteDoc(doc(google('sitter'), path)));
+    for (const db of [google('mallory'), guest('mallory'), signedOut()]) {
+      await assertFails(getDoc(doc(db, path)));
+      await assertFails(setDoc(doc(db, path), { feeding: 'x' }));
+      await assertFails(deleteDoc(doc(db, path)));
+    }
+    await assertFails(getDocs(collection(google('mallory'), 'dogs/a/careNotes')));
+    await assertFails(getDocs(collectionGroup(google('mallory'), 'careNotes')));
+    await assertSucceeds(deleteDoc(doc(google('a'), path)));
+  });
+
+  it('a member loses access on leaving the household', async () => {
+    await assertSucceeds(setDoc(doc(google('a'), path), { vet: 'Dr. K' }));
+    await seed((db) => updateDoc(doc(db, 'dogs/a'), { householdMemberIds: [] }));
+    await assertFails(getDoc(doc(google('sitter'), path)));
+  });
+
+  it('accepts each field at its limit and refuses one over, other types, fields and documents', async () => {
+    const full = Object.fromEntries(Object.entries(limits).map(([key, max]) => [key, text(max)]));
+    await assertSucceeds(setDoc(doc(google('a'), path), full));
+    for (const [key, max] of Object.entries(limits)) {
+      await assertFails(setDoc(doc(google('a'), path), { [key]: text(max + 1) }));
+      await assertFails(updateDoc(doc(google('a'), path), { [key]: ['x'] }));
+    }
+    await assertFails(setDoc(doc(google('a'), path), { gateCode: '1234' }));
+    await assertFails(setDoc(doc(google('a'), 'dogs/a/careNotes/second'), { feeding: 'x' }));
   });
 });
 
@@ -1000,6 +1057,28 @@ describe('cityPosts', () => {
     await assertSucceeds(setDoc(doc(google('a'), 'reports/rp2'), {
       reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'cityfeed', postId: 'p1', messageId: 'r1',
     }));
+  });
+
+  it('Past posts and their replies: only the author reads, nobody writes', async () => {
+    await seed(async (db) => {
+      await setDoc(doc(db, 'cityPastPosts/q1'), { ...live(), expiresAtMs: 1 });
+      await setDoc(doc(db, 'cityPastPosts/q1/cityReplies/r1'), { uid: 'c', text: 'Hi', createdAtMs: 1 });
+    });
+    const posts = (db) => collection(db, 'cityPastPosts');
+    const replies = (db) => query(collection(db, 'cityPastPosts/q1/cityReplies'), orderBy('createdAtMs', 'asc'), limit(100));
+    await assertSucceeds(getDoc(doc(google('a'), 'cityPastPosts/q1')));
+    await assertSucceeds(getDocs(query(posts(google('a')), where('authorUid', '==', 'a'))));
+    await assertSucceeds(getDocs(replies(google('a'))));
+    for (const db of [google('b'), signedOut()]) {
+      await assertFails(getDoc(doc(db, 'cityPastPosts/q1')));
+      await assertFails(getDocs(query(posts(db), where('authorUid', '==', 'a'))));
+      await assertFails(getDocs(posts(db)));
+      await assertFails(getDocs(replies(db)));
+    }
+    await assertFails(setDoc(doc(google('a'), 'cityPastPosts/q2'), live()));
+    await assertFails(updateDoc(doc(google('a'), 'cityPastPosts/q1'), { text: 'edited' }));
+    await assertFails(deleteDoc(doc(google('a'), 'cityPastPosts/q1')));
+    await assertFails(deleteDoc(doc(google('a'), 'cityPastPosts/q1/cityReplies/r1')));
   });
 
   const answer = (uid, visibility) => ({ uid, kind: 'k', visibility, postId: 'p1', postAuthorUid: 'a', createdAtMs: Date.now() });

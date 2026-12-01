@@ -15,7 +15,7 @@ import type { User } from '../../../../../lib/auth';
 import { loadPost } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { isPostShown, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import { canSeePost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
 import type { CityPost } from '../../../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: Attendee; blocked: Set<string>; canReply: boolean }
@@ -70,7 +70,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
       try {
         const [blocked, post, profile] = await Promise.all([getBlockedUserIds(uid), loadPost(postId), getUserDogProfile(uid)]);
         // loadPost filters neither expiry nor blocks.
-        const shown = post && POST_TEMPLATES[post.template] && isPostShown(post, Date.now()) && !blocked.has(post.authorUid);
+        const shown = post && POST_TEMPLATES[post.template] && canSeePost(post, uid, Date.now()) && !blocked.has(post.authorUid);
         const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
         if (run !== latest.current) return;
         setData(shown ? { post, dog, blocked, canReply: isProfileComplete(profile) } : null);

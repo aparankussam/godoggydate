@@ -349,7 +349,28 @@ service cloud.firestore {
       return v == null || (v is int && v >= 1 && v <= 31);
     }
 
+    // The care sheet's private notes: these fields only, with the apps' limits
+    // (CARE_NOTE_FIELDS in shared/careNotes.ts).
+    function validCareNotes(d) {
+      return d.keys().hasOnly(['feeding', 'walks', 'meds', 'vet', 'other'])
+          && okStr(d.get('feeding', null), 500)
+          && okStr(d.get('walks', null), 500)
+          && okStr(d.get('meds', null), 500)
+          && okStr(d.get('vet', null), 300)
+          && okStr(d.get('other', null), 800);
+    }
+
     match /dogs/{dogId} {
+      // Care notes: the owner writes them; the owner and their household read
+      // them. Never on the dog doc, which any signed-in user can read.
+      match /careNotes/{docId} {
+        allow read: if isSignedIn()
+          && (request.auth.uid == dogId || isHouseholdMember(dogId));
+        allow create, update: if isOwner(dogId) && docId == 'sheet'
+          && validCareNotes(request.resource.data);
+        allow delete: if isOwner(dogId);
+      }
+
       allow read:   if isSignedIn();
       // Creating the profile needs a Google or Apple account (isRealAccount):
       // anonymous guests can browse but not make a profile. A Founding number
@@ -443,10 +464,10 @@ service cloud.firestore {
 
     match /blocks/{userId}/blocked/{targetId} {
       allow read:   if isOwner(userId);
-      allow create: if isOwner(userId)
+      // Update too: blocking someone already blocked rewrites the same doc and must succeed.
+      allow create, update: if isOwner(userId)
                     && request.resource.data.keys().hasOnly(['targetUserId', 'createdAt'])
                     && request.resource.data.targetUserId == targetId;
-      allow update: if false;
       allow delete: if isOwner(userId);
     }
 
@@ -743,6 +764,20 @@ service cloud.firestore {
       }
     }
 
+    // Ended posts and their replies, moved here by cleanupCityFeed and deleted
+    // after 30 days: only the author reads them (list with
+    // where('authorUid', '==', me)). Writes are the Admin SDK only. A separate
+    // collection, so older builds' cityPosts queries keep working.
+    match /cityPastPosts/{postId} {
+      allow read:  if isSignedIn() && resource.data.authorUid == request.auth.uid;
+      allow write: if false;
+      match /cityReplies/{replyId} {
+        allow read:  if isSignedIn()
+                     && get(/databases/$(database)/documents/cityPastPosts/$(postId)).data.authorUid == request.auth.uid;
+        allow write: if false;
+      }
+    }
+
     // Mine: a member lists their own answers across posts with
     // collectionGroup('cityResponses').where('uid', '==', me).
     match /{path=**}/cityResponses/{uid} {
@@ -863,6 +898,8 @@ service cloud.firestore {
                     && okStr(request.resource.data.get('postId', null), 128)
                     // A private chat being reported (cityChats/{chatId}).
                     && okStr(request.resource.data.get('chatId', null), 128)
+                    // A lost-dog alert being reported (lostAlerts/{id}).
+                    && okStr(request.resource.data.get('lostAlertId', null), 128)
                     // A place being reported (places/{placeId}): longer than a uid.
                     && okStr(request.resource.data.get('placeId', null), 300)
                     && okStr(request.resource.data.get('text', null), 1000)

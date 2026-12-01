@@ -9,4 +9,7 @@ export const PLACE_ICONS = {
   daycare: 'home',
   trainer: 'school',
   park: 'tree',
+  petstore: 'store',
+  sitter: 'dog-side',
+  other: 'dots-horizontal',
 } as const satisfies Record<PlaceCategory, string>;

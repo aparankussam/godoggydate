@@ -32,7 +32,6 @@ import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
 import PushPermissionCard from '../../components/PushPermissionCard';
 import PrivacySwitches from '../../components/PrivacySwitches';
-import SeePassedDogsButton from '../../components/SeePassedDogsButton';
 import DogtypeGlimpseCard from '../../components/dogtype/DogtypeGlimpseCard';
 import DogtypeCollection from '../../components/DogtypeCollection';
 import { CHARMS, useCharms } from '../../lib/charms';
@@ -702,13 +701,6 @@ export default function ProfileTab() {
 
         {section === 'about' && (
           <>
-            {profile.ai?.vibeCheck?.bio && (
-              <>
-                <Text style={styles.vibeBioLabel}>Written by AI from their photos</Text>
-                <Text style={styles.vibeBio}>“{profile.ai.vibeCheck.bio}”</Text>
-              </>
-            )}
-
             {profile.ai?.vibeCheck?.archetype && (
               <View style={styles.vibeTypeCardWrap}>
                 <VibeTypeCard archetype={profile.ai.vibeCheck.archetype} />
@@ -806,8 +798,6 @@ export default function ProfileTab() {
           publicPage={profile.publicPage !== false}
           onChanged={refreshProfile}
         />
-
-        <SeePassedDogsButton uid={user.uid} />
 
         {/* Which account this is — guests have no email, so no row. */}
         {user.email ? (
@@ -1042,19 +1032,6 @@ const styles = StyleSheet.create({
   badge: {
     fontFamily: fonts.black,
     fontSize: 13,
-    color: ink,
-  },
-  vibeBioLabel: {
-    marginTop: 12,
-    fontFamily: fonts.black,
-    fontSize: 12,
-    color: softInk,
-  },
-  vibeBio: {
-    marginTop: 3,
-    fontFamily: fonts.hand,
-    fontSize: 22,
-    lineHeight: 25,
     color: ink,
   },
   vibeTypeCardWrap: { marginTop: 12 },

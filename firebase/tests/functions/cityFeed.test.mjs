@@ -365,6 +365,60 @@ describe('city feed endings and cleanup', () => {
     assert.ok(await read(`cityQuotas/${author}_${day()}`));
   });
 
+  test('hourly cleanup moves an ended post to Past without its place, walk time or answers', async () => {
+    const author = randomUUID();
+    const walk = { startsAtMs: 5, localDate: '2026-12-05', localTime: '09:00', text: 'Sat 9:00 AM', expiresAtMs: Date.now() - 1 };
+    const ended = await livePost(author, walk);
+    await seed(`cityPosts/${ended}/cityReplies/r1`, { uid: 'm', dogName: 'Mochi', text: 'In', createdAtMs: 1 });
+    await seed(`cityPosts/${ended}/cityResponses/m`, { uid: 'm', kind: 'in' });
+    const justClosed = await livePost(author, { closedAtMs: Date.now() - HOUR, expiresAtMs: Date.now() - HOUR });
+    await server.cleanupCityFeed.run({}, {});
+    await server.cleanupCityFeed.run({}, {});
+    assert.equal(await read(`cityPosts/${ended}`), undefined);
+    assert.deepEqual(await list(`cityPosts/${ended}/cityReplies`), []);
+    assert.deepEqual(await list(`cityPosts/${ended}/cityResponses`), []);
+    const past = await read(`cityPastPosts/${ended}`);
+    assert.deepEqual([past.past, past.place, past.text, past.startsAtMs, past.localDate, past.localTime],
+      [true, '', '', undefined, undefined, undefined]);
+    assert.deepEqual((await list(`cityPastPosts/${ended}/cityReplies`)).map((r) => r.id), ['r1']);
+    assert.deepEqual(await list(`cityPastPosts/${ended}/cityResponses`), []);
+    // Neighbors still see a closed post for a day.
+    assert.ok(await read(`cityPosts/${justClosed}`));
+  });
+
+  test('Past posts go after 30 days, or at once when their author deletes them', async () => {
+    const [author, stranger] = [await member(), await member()];
+    const [old, recent] = [randomUUID(), randomUUID()];
+    for (const [id, age] of [[old, 31], [recent, 29]]) {
+      await seed(`cityPastPosts/${id}`, { authorUid: author.uid, past: true, expiresAtMs: Date.now() - age * 24 * HOUR });
+      await seed(`cityPastPosts/${id}/cityReplies/r1`, { uid: stranger.uid, text: 'Hi', createdAtMs: 1 });
+    }
+    await server.cleanupCityFeed.run({}, {});
+    assert.equal(await read(`cityPastPosts/${old}`), undefined);
+    assert.deepEqual(await list(`cityPastPosts/${old}/cityReplies`), []);
+    assert.ok(await read(`cityPastPosts/${recent}`));
+    await fails(stranger.update({ postId: recent, action: 'delete' }), 'permission-denied', 'Only the author can change this post.');
+    await author.update({ postId: recent, action: 'delete' });
+    assert.equal(await read(`cityPastPosts/${recent}`), undefined);
+    assert.deepEqual(await list(`cityPastPosts/${recent}/cityReplies`), []);
+  });
+
+  test('account deletion removes Past posts, and the leaver’s replies and name on others’', async () => {
+    const [leaver, other] = [randomUUID(), randomUUID()];
+    const [mine, theirs] = [randomUUID(), randomUUID()];
+    await seed(`cityPastPosts/${mine}`, { authorUid: leaver, expiresAtMs: Date.now() });
+    await seed(`cityPastPosts/${theirs}`, {
+      authorUid: other, expiresAtMs: Date.now(), replyCount: 1, giftedTo: { uid: leaver, dogName: 'Mochi' },
+    });
+    await seed(`cityPastPosts/${theirs}/cityReplies/r1`, { uid: leaver, text: 'Hi', createdAtMs: 1 });
+    const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, leaver);
+    assert.equal(await read(`cityPastPosts/${mine}`), undefined);
+    assert.deepEqual(await list(`cityPastPosts/${theirs}/cityReplies`), []);
+    const post = await read(`cityPastPosts/${theirs}`);
+    assert.deepEqual([post.replyCount, post.giftedTo], [0, undefined]);
+  });
+
   test('account deletion takes the member’s replies off other posts', async () => {
     const [author, leaver] = [await member(), await member()];
     const postId = await livePost(author.uid);
@@ -838,7 +892,7 @@ describe('stage 5 posting', () => {
 
   test('hourly cleanup deletes the photo of an old post', async () => {
     const author = randomUUID();
-    const postId = await livePost(author, { template: 'free_lend', expiresAtMs: Date.now() - 30 * HOUR, photoPath: `cityPosts/${author}/9.jpg` });
+    const postId = await livePost(author, { template: 'free_lend', expiresAtMs: Date.now() - 31 * 24 * HOUR, photoPath: `cityPosts/${author}/9.jpg` });
     deletedFiles.length = 0;
     await server.cleanupCityFeed.run({}, {});
     assert.ok(deletedFiles.includes(`cityPosts/${author}/9.jpg`));
@@ -951,7 +1005,7 @@ describe('sniff spots', () => {
     assert.equal(post.activityAtMs, post.createdAtMs);
     assert.match(post.text, /^Looking for a good vet in Askville \w+ — anyone have a rec\?$/);
     await refuses(server.createCityPost.run({ template: 'ask', text: 'Vet?', place: '' }, as(m.uid)), 'resource-exhausted',
-      'You can have 3 live posts at a time. Delete one or wait for it to expire.');
+      'You have 3 live posts. Close one to post again.');
   });
 
   test('ask detail is filtered and needs posting eligibility', async () => {
@@ -980,6 +1034,18 @@ describe('sniff spots', () => {
       body: `Someone in ${city} is looking for a vet. Tap to tell them where you go.`,
       data: { type: 'cityPost', postId, link: `https://godoggydate.com/app/pack/post/${postId}` },
     }]);
+  });
+
+  test('new categories tag and ask; a dog sitter is never a street address', async () => {
+    const m = await townsfolk(`Sitterville ${letters()}`);
+    for (const category of ['petstore', 'sitter', 'other']) {
+      const { placeId } = await places.tagPlace.run({ category, name: `Spot ${letters()}`, shareNew: true }, as(m.uid));
+      assert.ok(placeId.includes(`__${category}__`));
+    }
+    await refuses(places.tagPlace.run({ category: 'sitter', name: 'Sam, 12 Oak Street' }, as(m.uid)), 'invalid-argument',
+      'Use the business’s name, not a home address.');
+    const { postId } = await places.askPlaceRec.run({ category: 'sitter' }, as(m.uid));
+    assert.match((await read(`cityPosts/${postId}`)).text, /^Looking for a good dog sitting business in /);
   });
 
   test('We go to [place]', async () => {

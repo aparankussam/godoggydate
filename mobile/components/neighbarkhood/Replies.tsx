@@ -9,7 +9,7 @@ import { ago, DogLink, DogPhoto } from './PostCard';
 import { emitPostChanged, loadPost, loadReplies, removeCityReply, replyCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { openReportSheet } from '../../lib/reports';
-import { CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
+import { canSeePost, CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
 
 export interface RepliesProps {
@@ -38,7 +38,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   useEffect(() => {
     let active = true; // a newer read, after a save, wins
     setFailed(false);
-    loadReplies(post.id, blocked)
+    loadReplies(post.id, blocked, post.past)
       .then((rows) => { if (active) setReplies(rows); })
       .catch((e) => { console.warn('Failed to load replies:', e); if (active) setFailed(true); });
     return () => { active = false; };
@@ -66,7 +66,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     sendingRef.current = false;
     setBusy(false);
     setVersion((v) => v + 1);
-    if (fresh !== undefined) emitPostChanged(post.id, fresh && isPostShown(fresh, Date.now()) ? fresh : null);
+    if (fresh !== undefined) emitPostChanged(post.id, fresh && canSeePost(fresh, uid, Date.now()) ? fresh : null);
     onChanged(fresh ?? undefined);
   }
 
@@ -104,8 +104,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
             {r.uid !== uid && (
               <View style={styles.row}>
                 <PaperButton
-                  small label="Report or block" icon="flag"
-                  accessibilityLabel={`Report or block ${name}’s human`}
+                  small label={`Report or block ${name}’s human`} icon="flag"
                   onPress={() => openReportSheet(
                     { reporterId: uid, targetUserId: r.uid, source: 'cityfeed', postId: post.id, messageId: r.id },
                     {
@@ -120,7 +119,8 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
                     },
                   )}
                 />
-                {post.authorUid === uid && (
+                {/* A past post is read-only. */}
+                {post.authorUid === uid && isPostShown(post, Date.now()) && (
                   <PaperButton
                     small label="Remove" disabled={busy} accessibilityLabel={`Remove ${name}’s reply`}
                     onPress={() => Alert.alert('Remove this reply?', undefined, [

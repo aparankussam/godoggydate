@@ -38,7 +38,7 @@ export default function GrowPackCard({ uid, profile }: { uid: string; profile: S
       try {
         const radiusMiles = await loadDiscoverRadius();
         const result = await fetchDiscoverFeed(uid, { radiusMiles });
-        if (active) setFeed({ unseen: result.dogs.length, beyond: result.radiusApplied ? result.beyondRadiusCount : 0, radius: radiusMiles });
+        if (active) setFeed({ unseen: result.dogs.length - result.returningCount, beyond: result.radiusApplied ? result.beyondRadiusCount : 0, radius: radiusMiles });
       } catch {
         if (active) setFeed(null); // the swipe line just stays out
       }

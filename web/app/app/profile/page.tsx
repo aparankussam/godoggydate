@@ -62,7 +62,6 @@ import { loadRevealed, onDiscoveriesChange } from '../../../lib/dogtypeDiscovery
 import { computeDogtype } from '../../../../shared/dogtype';
 import PublicPageSwitch from '../../../components/PublicPageSwitch';
 import BlockedList from '../../../components/BlockedList';
-import SeePassedDogs from '../../../components/SeePassedDogs';
 import FirstNameSwitch from '../../../components/FirstNameSwitch';
 import { uniqueTemperament, sentenceCase } from '../../../../shared/temperament';
 
@@ -603,7 +602,6 @@ export default function ProfilePage() {
         <div className="flex flex-col gap-3">
           <FirstNameSwitch userId={authUser.uid} />
           <BlockedList userId={authUser.uid} />
-          {!householdOnly && <SeePassedDogs userId={authUser.uid} />}
           <div className="card rounded-[1.8rem] divide-y divide-border">
             {/* Account info */}
             {authUser?.email && (
@@ -870,9 +868,6 @@ export default function ProfilePage() {
                 <p className="text-sm text-brown-mid">
                   {dogSummaryLine(savedProfile)}
                 </p>
-                {dogAboutText(savedProfile) && !savedProfile.bio?.trim() && (
-                  <p className="-mb-2 text-xs font-bold text-brown-mid">✨ Written by AI from their photos</p>
-                )}
                 {dogAboutText(savedProfile) ? (
                   <p className="text-[15px] font-semibold leading-snug text-brown whitespace-pre-line">{dogAboutText(savedProfile)}</p>
                 ) : (

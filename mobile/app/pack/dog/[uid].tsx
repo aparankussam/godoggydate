@@ -16,6 +16,7 @@ import { buildMatchReveal } from '../../../lib/matchReveal';
 import { openReportSheet } from '../../../lib/reports';
 import { getRenderablePhotos } from '../../../lib/photos';
 import { resolveHeroIndex } from '../../../lib/coverPhoto';
+import { dogAboutText } from '../../../../shared/dogLabels';
 import { trackEvent } from '../../../lib/analytics';
 
 function goBack() {
@@ -186,8 +187,7 @@ function Details({ card, dog }: { card: DogCard; dog: DiscoverDog }) {
   // Without a finished dog of your own there is nothing to fit against.
   const noFit = own || card.state === 'finish_profile';
   const plays = playsLine(dog);
-  // With no words from the owner the tagline is the fit engine's line.
-  const about = noFit && dog.tagline === dog.compat.microcopy ? '' : dog.tagline;
+  const about = dogAboutText(dog);
   return (
     <Paper style={styles.card}>
       <Heading size={28}>{dog.name}</Heading>

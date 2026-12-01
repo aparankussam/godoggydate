@@ -1,6 +1,7 @@
 // firebase/functions/src/cityFeed.ts
 // City feed: structured board posts (cityPosts/), their expiry cleanup and the
-// once-a-day digest push. Clients read cityPosts/ directly (firestore.rules,
+// once-a-day digest push. An ended post moves to cityPastPosts/, which only its
+// author can read, for PAST_KEPT_MS. Clients read cityPosts/ directly (firestore.rules,
 // live posts only) but never write it: posting goes through createCityPost so
 // the content filter, template rules, per-member limit and the new-account
 // check run on the server. One-tap answers (cityPosts/{id}/cityResponses/{uid})
@@ -25,6 +26,9 @@ import {
   closeOutcome,
   countsTowardLimit,
   hasContactDetails,
+  isPostShown,
+  PAST_KEPT_MS,
+  pastPostData,
   pickEnding,
   PHOTO_TEMPLATES,
   PICK_KINDS,
@@ -201,7 +205,8 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
 
     const { dog, city } = await checkPostingGate(db, uid);
     // One post per photo: deleting either post would delete the other's photo.
-    if (photoPath && !(await db.collection('cityPosts').where('photoPath', '==', photoPath).limit(1).get()).empty) {
+    const photoTaken = async (name: string) => !(await db.collection(name).where('photoPath', '==', photoPath).limit(1).get()).empty;
+    if (photoPath && (await photoTaken('cityPosts') || await photoTaken('cityPastPosts'))) {
       throw new HttpsError('invalid-argument', 'That photo is already on another post. Add it again to use it here.');
     }
 
@@ -209,7 +214,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     const live = await db.collection('cityPosts').where('authorUid', '==', uid).get();
     if (live.docs.filter((d) => (d.data().expiresAtMs as number) > now && countsTowardLimit(d.data())).length
       >= CITY_FEED_LIMITS.maxLivePerAuthor) {
-      throw new HttpsError('resource-exhausted', `You can have ${CITY_FEED_LIMITS.maxLivePerAuthor} live posts at a time. Delete one or wait for it to expire.`);
+      throw new HttpsError('resource-exhausted', `You have ${CITY_FEED_LIMITS.maxLivePerAuthor} live posts. Close one to post again.`);
     }
 
     const ref = db.collection('cityPosts').doc();
@@ -269,8 +274,10 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     // The pick the caller's screen shows. Older builds send none.
     const expectedChatId = typeof data.chatId === 'string' ? data.chatId : '';
     const ref = db.doc(`cityPosts/${postId}`);
-    const snap = await ref.get();
-    if (snap.exists && snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
+    const pastRef = db.doc(`cityPastPosts/${postId}`);
+    const [snap, past] = await Promise.all([ref.get(), pastRef.get()]);
+    const author = (snap.data() ?? past.data())?.authorUid;
+    if (author !== undefined && author !== uid) throw new HttpsError('permission-denied', 'Only the author can change this post.');
     if (action === 'delete') {
       // Closing first stops an answer, reply or pick landing mid-delete and being orphaned.
       if (snap.exists) {
@@ -285,6 +292,9 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
         await deletePostPhoto(snap.data());
         await db.recursiveDelete(ref);
       }
+      // After the source, so a move running meanwhile finds nothing left to keep.
+      await deletePostPhoto(past.data());
+      await db.recursiveDelete(pastRef);
       return { ok: true };
     }
     if (!snap.exists) return { ok: true };
@@ -608,28 +618,61 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     const snap = await db.doc(`cityPosts/${postId}`).get();
     if (!snap.exists) return { ok: true };
     if (snap.data()?.authorUid !== uid) throw new HttpsError('permission-denied', 'Only the poster can remove replies.');
-    await deleteCityReply(db, postId, replyId);
+    await deleteCityReply(db, snap.ref, replyId);
     return { ok: true };
   });
 
-  // Hourly: delete posts a day past expiry (queries already hide them from the
-  // moment they expire) and push counters and reply quotas older than two days,
-  // and remind authors of Up for Grabs and Sitter Swap posts ending in a day.
+  /** Keeps an ended post and its replies where only its author can read them,
+   *  without the meeting place or walk time. The answers are not kept (the post's
+   *  counts are). The move is one transaction, so a delete running meanwhile
+   *  finds each document in one place or the other, never copied behind it. */
+  async function moveToPast(ref: FirebaseFirestore.DocumentReference) {
+    const pastRef = db.doc(`cityPastPosts/${ref.id}`);
+    // First, so stopping here can't orphan them under a post that has moved.
+    await db.recursiveDelete(ref.collection('cityResponses'));
+    await db.runTransaction(async (tx) => {
+      const post = (await tx.get(ref)).data();
+      if (!post) return; // its author deleted it
+      // shortcut: keeps the newest 240 replies, to stay within a transaction's writes; batch the move if a post ever gets that busy.
+      const replies = await tx.get(ref.collection('cityReplies').orderBy('createdAtMs', 'desc').limit(240));
+      tx.set(pastRef, pastPostData(post));
+      replies.docs.forEach((r) => {
+        tx.set(pastRef.collection('cityReplies').doc(r.id), r.data());
+        tx.delete(r.ref);
+      });
+      tx.delete(ref);
+    });
+    await db.recursiveDelete(ref); // anything past the cap
+  }
+
+  // Hourly: move posts neighbors no longer see to the author's Past (queries
+  // already hide them from the moment they expire), delete Past posts after 30
+  // days and push counters and reply quotas older than two days, and remind
+  // authors of Up for Grabs and Sitter Swap posts ending in a day.
   const cleanupCityFeed = functions.pubsub.schedule('every 60 minutes').onRun(async () => {
     const now = Date.now();
-    const old = await db.collection('cityPosts')
-      .where('expiresAtMs', '<', now - CITY_FEED_LIMITS.cleanupGraceHours * 60 * 60 * 1000)
-      .limit(400).get();
     for (const name of ['pushCounters', 'cityQuotas']) {
       const stale = await db.collection(name).where('day', '<', pushDayKey(now - 2 * DAY_MS)).limit(400).get();
       const batch = db.batch();
       stale.docs.forEach((d) => batch.delete(d.ref));
       if (stale.size > 0) await batch.commit();
     }
-    await Promise.all(old.docs.map(async (d) => {
+    const keptSince = now - PAST_KEPT_MS;
+    const remove = async (d: FirebaseFirestore.QueryDocumentSnapshot) => {
       await deletePostPhoto(d.data());
       await db.recursiveDelete(d.ref); // takes the answers and replies too
+    };
+    // Oldest first, so closed posts still on show can't crowd out the rest.
+    const ended = await db.collection('cityPosts').where('expiresAtMs', '<', now).limit(400).get();
+    await Promise.all(ended.docs.map(async (d) => {
+      const post = d.data() as { expiresAtMs: number; closedAtMs?: number };
+      if (isPostShown(post, now)) return;
+      await (post.expiresAtMs < keptSince ? remove(d) : moveToPast(d.ref))
+        .catch((error) => console.warn('cityFeed: post cleanup failed', { postId: d.id, error }));
     }));
+    const forgotten = await db.collection('cityPastPosts').where('expiresAtMs', '<', keptSince).limit(400).get();
+    await Promise.all(forgotten.docs.map((d) => remove(d)
+      .catch((error) => console.warn('cityFeed: past post delete failed', { postId: d.id, error }))));
     // Private chats go 7 days after the pick, read-only or not.
     const oldChats = await db.collection('cityChats').where('expiresAtMs', '<', now).limit(400).get();
     await Promise.all(oldChats.docs.map((d) => deleteCityChat(db, d.id)

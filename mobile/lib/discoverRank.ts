@@ -34,12 +34,15 @@ export interface Ranked {
   locality: Locality;
   distanceMiles?: number;
   score: number;
+  /** A skip that expired: dealt again, behind dogs not seen yet. */
+  returning?: boolean;
 }
 
 const LOCALITY_ORDER: Record<Locality, number> = { near: 0, city: 1, state: 2 };
 
 export function compareRanked(a: Ranked, b: Ranked): number {
   return (
+    Number(!!a.returning) - Number(!!b.returning) ||
     Number(a.cautions > 0) - Number(b.cautions > 0) ||
     LOCALITY_ORDER[a.locality] - LOCALITY_ORDER[b.locality] ||
     (a.distanceMiles ?? Number.MAX_SAFE_INTEGER) - (b.distanceMiles ?? Number.MAX_SAFE_INTEGER) ||

@@ -43,13 +43,20 @@ export interface PlaceDeps {
   isBlockedEitherWay: (uidA: string, uidB: string) => Promise<boolean>;
 }
 
-export function cleanPlaceName(value: unknown): string {
+// A number then a street word: someone's address, which a dog sitter listing must never be.
+// shortcut: US-style addresses only; a private person's name still relies on reports.
+const STREET_ADDRESS = /\b\d{1,6}\s+(?:[\w.'-]+\s+){0,4}(?:street|st|avenue|ave|road|rd|drive|lane|ln|boulevard|blvd|court|ct|apt)\b/i;
+
+export function cleanPlaceName(value: unknown, category?: PlaceCategory): string {
   if (typeof value !== 'string') throw new HttpsError('invalid-argument', 'Enter the place’s name.');
   // eslint-disable-next-line no-control-regex
   const name = value.replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!name) throw new HttpsError('invalid-argument', 'Enter the place’s name.');
   if (name.length > PLACE_NAME_MAX) throw new HttpsError('invalid-argument', `Keep the name to ${PLACE_NAME_MAX} characters.`);
   if (CONTACT_PATTERN.test(name)) throw new HttpsError('invalid-argument', 'Just the place’s name, without links or contact details.');
+  if (category === 'sitter' && STREET_ADDRESS.test(name)) {
+    throw new HttpsError('invalid-argument', 'Use the business’s name, not a home address.');
+  }
   if (!checkContent(name).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
   return name;
 }
@@ -75,7 +82,7 @@ export function makePlaceFunctions({ db, sendPushToUser, isBlockedEitherWay }: P
     const uid = requireUid(context);
     const category = data?.category;
     if (!isPlaceCategory(category)) throw new HttpsError('invalid-argument', 'Pick a category.');
-    const name = cleanPlaceName(data?.name);
+    const name = cleanPlaceName(data?.name, category);
     const mapUrl = typeof data?.mapUrl === 'string' ? data.mapUrl.trim() : '';
     if (mapUrl && (mapUrl.length > 300 || !MAP_LINK.test(mapUrl))) {
       throw new HttpsError('invalid-argument', 'Use a link from Apple Maps or Google Maps.');

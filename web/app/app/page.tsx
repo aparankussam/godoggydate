@@ -33,14 +33,15 @@ import {
   discoverCacheAgeMs,
   resetDiscoverCache,
   hasSwiped,
-  hasPassedDogs,
-  seePassedDogsAgain,
+  skippedInRange,
+  seeSkippedDogsAgain,
   DEFAULT_DISCOVER_RADIUS_MILES,
   DISCOVER_CACHE_TTL_MS,
   DISCOVER_RADIUS_OPTIONS,
   type DiscoverDeck,
   type DiscoverFeedDog,
 } from '../../lib/discover';
+import { NO_SKIPPED_DOGS, SNIFF_AGAIN_HELPER, sniffAgainLabel } from '../../../shared/skips';
 import { computeDogtype, type Dogtype } from '../../../shared/dogtype';
 import DogtypeReveal from '../../components/DogtypeReveal';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
@@ -134,8 +135,8 @@ export default function AppPage() {
   const [showRadius,       setShowRadius]       = useState(false);
   // Bumped to restart the stack at the first card after an undone pass.
   const [deckEpoch,        setDeckEpoch]        = useState(0);
-  const [passedBusy,       setPassedBusy]       = useState(false);
-  const [passedNote,       setPassedNote]       = useState<string | null>(null);
+  const [skippedBusy,      setSkippedBusy]      = useState(false);
+  const [skippedNote,      setSkippedNote]      = useState<string | null>(null);
 
   // ── Retention hook ────────────────────────────────────────────────────────
   const [showRetentionHook, setShowRetentionHook] = useState(false);
@@ -478,7 +479,7 @@ export default function AppPage() {
     setActiveMatchId(null);
   }
 
-  function restorePassedDog(dog: FeedDog) {
+  function restoreSkippedDog(dog: FeedDog) {
     const uid = authUser?.uid;
     if (!uid) return;
     setActiveFeed((feed) => [
@@ -489,21 +490,21 @@ export default function AppPage() {
     setFeedDepleted(false);
   }
 
-  async function handleSeePassedAgain() {
-    if (!authUser || !userDog || passedBusy) return;
+  async function handleSniffAgain() {
+    if (!authUser || !userDog || !deck || skippedBusy) return;
     dismissPassUndo();
-    setPassedBusy(true);
-    setPassedNote(null);
+    setSkippedBusy(true);
+    setSkippedNote(null);
     let note: string;
     try {
-      note = await seePassedDogsAgain(authUser.uid);
+      note = await seeSkippedDogsAgain(authUser.uid, skippedInRange(authUser.uid, deck));
       await refreshDiscoverFeed(authUser, userDog);
     } catch {
-      note = 'We couldn’t bring back your passed dogs. Check your connection and try again.';
+      note = 'We couldn’t bring back your skipped dogs. Check your connection and try again.';
     }
-    setPassedNote(note);
-    setPassedBusy(false);
-    setTimeout(() => setPassedNote(null), 4000);
+    setSkippedNote(note);
+    setSkippedBusy(false);
+    setTimeout(() => setSkippedNote(null), 4000);
   }
 
   async function handleSignOut() {
@@ -691,6 +692,7 @@ export default function AppPage() {
     emptyHeadline = `No dogs ${rangeText} yet`;
     emptyBody = `${dogName || 'Your dog'} might be the first${deck?.viewerCity ? ` in ${deck.viewerCity}` : ''}. Here’s what you can do while the neighborhood fills up.`;
   }
+  const skippedCount = authUser && deck ? skippedInRange(authUser.uid, deck).length : 0;
   const canWiden = deck?.scope === 'radius' && (deck.beyondRadiusCount ?? 0) > 0 && radiusMiles < 100;
   const showWhileYouWait = !feedError && deck?.scope !== 'none';
 
@@ -888,7 +890,7 @@ export default function AppPage() {
           In the page flow under the header (not a floating toast): a floating one
           sat over the "Other dogs can't see you yet" notice at the top for the
           seconds it was most likely being read, and at the bottom it covered the
-          Pass / WOOF buttons on a phone. */}
+          Skip / WOOF buttons on a phone. */}
       {profileSavedToast && (
         <div
           role="status"
@@ -896,7 +898,7 @@ export default function AppPage() {
         >
           <PawIcon size={18} />
           <p className="text-sm font-black">Profile saved.{' '}
-            {deck && !feedDepleted ? 'Swipe right to like, left to pass.' : ''}
+            {deck && !feedDepleted ? 'Swipe right to like, left to skip.' : ''}
           </p>
         </div>
       )}
@@ -1130,6 +1132,28 @@ export default function AppPage() {
                 </p>
               )}
 
+              {/* Skipped dogs, always said right under the radius. Hidden only
+                  while no deck has loaded, when the count isn't known. */}
+              {deck && (
+                <div className="mt-4 flex flex-col items-center text-center">
+                  {skippedCount > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        disabled={skippedBusy}
+                        onClick={handleSniffAgain}
+                        className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
+                      >
+                        {sniffAgainLabel(skippedCount)}
+                      </button>
+                      <p className="mt-2 max-w-xs text-[13px] font-extrabold leading-snug text-brown-mid">{SNIFF_AGAIN_HELPER}</p>
+                    </>
+                  ) : (
+                    <p className="text-[13px] font-extrabold text-brown-mid">{NO_SKIPPED_DOGS}</p>
+                  )}
+                </div>
+              )}
+
               {/* Distances need coordinates on both sides. Without them we match by
                   city/state and say so; this lets the person share their approximate
                   location on purpose. */}
@@ -1251,16 +1275,6 @@ export default function AppPage() {
                 >
                   Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
                 </button>
-                {hasPassedDogs(authUser.uid) && (
-                  <button
-                    type="button"
-                    disabled={passedBusy}
-                    onClick={handleSeePassedAgain}
-                    className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
-                  >
-                    See passed dogs again
-                  </button>
-                )}
               </div>
               {inviteNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{inviteNote}</p>}
               {lastCheckedLabel && (
@@ -1295,12 +1309,12 @@ export default function AppPage() {
             </div>
           )}
 
-          {passedNote && (
+          {skippedNote && (
             <p
               role="status"
               className="fixed left-1/2 top-4 z-[60] w-max max-w-[90vw] -translate-x-1/2 rounded-full border-2 border-brown bg-cream px-5 py-2.5 text-center text-sm font-black text-brown shadow-[0_4px_0_rgba(42,31,74,0.2)]"
             >
-              {passedNote}
+              {skippedNote}
             </p>
           )}
 
@@ -1350,7 +1364,7 @@ export default function AppPage() {
                   currentDogId={userDog?.id ?? authUser.uid}
                   onMatch={(dog, matchId) => handleMatch(dog as FeedDog, matchId)}
                   onEmpty={() => setFeedDepleted(true)}
-                  onRestore={restorePassedDog}
+                  onRestore={restoreSkippedDog}
                 />
               </div>
             </>

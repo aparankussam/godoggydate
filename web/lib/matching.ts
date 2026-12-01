@@ -63,20 +63,23 @@ export async function deletePass(currentUserId: string, targetUserId: string): P
   await deleteDoc(doc(db, 'swipes', currentUserId, 'decisions', targetUserId));
 }
 
-/** Delete all of this person's passes; likes stay. Returns the passed owners' ids. */
-export async function deleteAllPasses(currentUserId: string): Promise<string[]> {
+/** Delete this person's skips of `targetIds`; likes stay. Returns the ids deleted. */
+export async function deletePasses(currentUserId: string, targetIds: string[]): Promise<string[]> {
   const { db } = getFirebase();
-  // From the server: offline, a cached (empty) answer would read as "you passed nobody".
+  // From the server: offline, a cached (empty) answer would read as "you skipped nobody".
   const snap = await getDocsFromServer(
     query(collection(db, 'swipes', currentUserId, 'decisions'), where('action', '==', 'pass')),
   );
+  const wanted = new Set(targetIds);
+  // Only passes that exist: the rules refuse the whole batch over one that doesn't.
+  const docs = snap.docs.filter((d) => wanted.has(d.id));
   // Firestore caps a batch at 500 writes.
-  for (let i = 0; i < snap.docs.length; i += 450) {
+  for (let i = 0; i < docs.length; i += 450) {
     const batch = writeBatch(db);
-    snap.docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
+    docs.slice(i, i + 450).forEach((d) => batch.delete(d.ref));
     await batch.commit();
   }
-  return snap.docs.map((d) => d.id);
+  return docs.map((d) => d.id);
 }
 
 /**
