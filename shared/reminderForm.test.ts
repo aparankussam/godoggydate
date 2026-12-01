@@ -45,6 +45,18 @@ test('shortcut dates', () => {
   assert.equal(form.shortcutDate('month', t(2027, 1, 31)), '2027-02-28');
 });
 
+test('a preset hint shows only while the repeat is the suggested one', () => {
+  const monthly = { type: 'heartworm' as const, defaultLabel: 'Heartworm', repeat: { every: 1, unit: 'month' as const }, helpText: 'Monthly' };
+  const draft = form.withPreset(base, monthly);
+  assert.equal(form.presetHint(monthly, draft), 'Monthly');
+  assert.equal(form.presetHint(monthly, { ...draft, repeat: { every: 1, unit: 'week' } }), null);
+  assert.equal(form.presetHint(monthly, { ...draft, repeat: { every: 2, unit: 'month' } }), null);
+  assert.equal(form.presetHint(monthly, { ...draft, repeat: null }), null);
+  const once = { type: 'insurance_claim' as const, defaultLabel: 'Claim', helpText: 'One-time' };
+  assert.equal(form.presetHint(once, form.withPreset(base, once)), 'One-time');
+  assert.equal(form.presetHint(once, { ...draft, type: 'insurance_claim' }), null);
+});
+
 test('a preset sets type, name and repeat, never the date or time', () => {
   const next = form.withPreset({ ...base, date: '2027-03-01', time: '17:00' }, { type: 'heartworm', defaultLabel: 'Heartworm', repeat: { every: 1, unit: 'month' } });
   assert.deepEqual(next, { ...base, type: 'heartworm', label: 'Heartworm', date: '2027-03-01', time: '17:00', repeat: { every: 1, unit: 'month' } });

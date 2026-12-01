@@ -64,6 +64,12 @@ export function withPreset(d: ReminderDraft, preset: ReminderPresetChoice): Remi
   return { ...next, repeat: repeatOf(next) };
 }
 
+/** The preset's hint names its suggested repeat, so it goes once another is chosen. */
+export function presetHint(p: ReminderPresetChoice & { helpText: string }, d: ReminderDraft): string | null {
+  const [a, b] = [repeatOf(d), p.repeat];
+  return a?.every === b?.every && a?.unit === b?.unit ? p.helpText : null;
+}
+
 export function shortcutDate(id: ShortcutId, now: number = Date.now()): string {
   const d = new Date(now);
   const [y, m, day] = [d.getFullYear(), d.getMonth(), d.getDate()];

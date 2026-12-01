@@ -24,6 +24,7 @@ import {
   shortcutDate,
   summarySentence,
   withPreset,
+  presetHint,
   type ReminderDraft,
   type ShortcutId,
 } from '../../shared/reminderForm';
@@ -134,6 +135,7 @@ export default function RemindersSection({ dogId, reminders, dogName, memorial }
   const open = form && (!form.editingId || editing) ? form : null;
   const draft = open?.draft;
   const preset = REMINDER_PRESETS.find((p) => p.type === draft?.type);
+  const hint = draft && preset ? presetHint(preset, draft) : null;
   const isMed = draft?.type === 'medication';
   const showCustom = !!draft && (customRepeat || !REPEATS.some((o) => sameRepeat(o.repeat, draft.repeat)));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -227,7 +229,7 @@ export default function RemindersSection({ dogId, reminders, dogName, memorial }
           />
         ))}
       </View>
-      {preset && <Text style={styles.helpText}>{preset.helpText}</Text>}
+      {hint && <Text style={styles.helpText}>{hint}</Text>}
 
       <Text style={styles.fieldLabel}>{isMed ? 'Medicine name' : 'Name'}</Text>
       <TextInput
