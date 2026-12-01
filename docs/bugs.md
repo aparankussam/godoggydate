@@ -3,7 +3,7 @@
 ## Open
 
 Known limits after the 2026-12-01 build:
-- Web checked locally on 2026-12-01 (Neighbarkhood, Sniff Spots, Walkies, Pupfile, care sheet, Discover skips, report and block). Not checked: the pink Playroom replay button, Past posts on screen, and anything on iPhone.
+- Web checked locally on 2026-12-01 (Neighbarkhood, Sniff Spots, Walkies, Pupfile, care sheet, Discover skips, report and block). iPhone Simulator checked the same day: Discover skip and Sniff again, Neighbarkhood groups, Sniff Spots, report and block, Pupfile, care notes. Not checked: the pink Playroom replay button, Past posts on screen, lost-alert report button.
 - Item 8: an older iPhone build can crash in "Add a spot" if the same user added a pet store, dog sitter or other spot from a newer app.
 - Item 7: a past post keeps its photo; a link someone already has works until deletion.
 - Item 9: blocking does not hide a sighting already sent about your lost dog.
