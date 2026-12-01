@@ -727,7 +727,6 @@ export default function ProfileTab() {
               reminders={reminders}
               dogName={profile.name}
               memorial={Boolean(profile.memorialSince)}
-              onPassedAway={profile.memorialSince ? undefined : () => confirmMemorial(true)}
             />
             {!profile.memorialSince && <MilestonesCard savedProfile={profile} userId={user.uid} onAddDate={() => openEditor('birthday')} />}
           </>

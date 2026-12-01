@@ -147,6 +147,7 @@ export default function HouseholdScreen() {
                 </Pressable>
                 <RemindersSection
                   dogId={dog.dogId}
+                  dogName={dog.profile.name}
                   reminders={reminders[dog.dogId] ?? []}
                   memorial={Boolean(dog.profile.memorialSince)}
                 />

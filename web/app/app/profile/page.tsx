@@ -782,6 +782,7 @@ export default function ProfilePage() {
                   <RemindersSection
                     dogId={dog.dogId}
                     reminders={householdReminders[dog.dogId] ?? []}
+                    dogName={dog.profile.name}
                   />
                 </div>
               </div>
@@ -1011,7 +1012,6 @@ export default function ProfilePage() {
                   dogId={authUser.uid}
                   reminders={reminders}
                   dogName={savedProfile.name}
-                  onPassedAway={savedProfile.memorialSince ? undefined : toggleMemorial}
                 />
                 {!savedProfile.memorialSince && <MilestonesCard savedProfile={savedProfile} userId={authUser.uid} onAddDate={() => openEdit('birthday')} />}
               </div>

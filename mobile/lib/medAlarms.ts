@@ -48,13 +48,14 @@ export async function syncMedAlarms(dogId: string, reminders: Reminder[]): Promi
     for (const [identifier, r] of want) {
       const due = new Date(r.dueDate);
       const at = `${due.getHours()}:${due.getMinutes()}`;
+      const title = `💊 Time for ${r.label}`;
       const existing = scheduled.find((n) => n.identifier === identifier);
-      if (existing && existing.content.data?.at === at && existing.content.title?.includes(r.label)) continue;
+      if (existing && existing.content.data?.at === at && existing.content.title === title) continue;
       // Same identifier replaces the earlier schedule.
       await Notifications.scheduleNotificationAsync({
         identifier,
         content: {
-          title: `💊 Time for ${r.label}`,
+          title,
           body: 'Tap Given in GoDoggyDate once it’s done to keep the streak going.',
           data: { type: 'reminder', dogId, at },
         },

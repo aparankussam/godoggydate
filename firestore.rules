@@ -338,6 +338,17 @@ service cloud.firestore {
         get(/databases/$(database)/documents/dogs/$(dogId)).data.get('householdMemberIds', []);
     }
 
+    // A reminder's calendar repeat (shared/reminderSchedule.ts); null clears it.
+    function okRepeat(r) {
+      return r == null || (r is map && r.keys().hasOnly(['every', 'unit']) && r.keys().hasAll(['every', 'unit'])
+        && r.every is int && r.every >= 1 && r.every <= 365 && r.unit in ['day', 'week', 'month', 'year']);
+    }
+
+    // The intended day of month for month and year repeats.
+    function okAnchorDay(v) {
+      return v == null || (v is int && v >= 1 && v <= 31);
+    }
+
     match /dogs/{dogId} {
       allow read:   if isSignedIn();
       // Creating the profile needs a Google or Apple account (isRealAccount):
@@ -366,13 +377,16 @@ service cloud.firestore {
           && (request.auth.uid == dogId || isHouseholdMember(dogId));
         allow create, update: if isSignedIn()
           && (request.auth.uid == dogId || isHouseholdMember(dogId))
-          && request.resource.data.keys().size() <= 15
+          && request.resource.data.keys().size() <= 20
           && okStr(request.resource.data.get('label', null), 200)
           && okStr(request.resource.data.get('type', null), 40)
           && okStr(request.resource.data.get('time', null), 10)
           && okStr(request.resource.data.get('location', null), 120)
           && okNum(request.resource.data.get('recurrenceDays', null))
-          && okNum(request.resource.data.get('currentStreak', null));
+          && okNum(request.resource.data.get('currentStreak', null))
+          && okStr(request.resource.data.get('timeZone', null), 64)
+          && okAnchorDay(request.resource.data.get('anchorDay', null))
+          && okRepeat(request.resource.data.get('repeat', null));
       }
 
       // Pet Twin "moments" — the AI-imagined daily cards, GROUNDED in a real

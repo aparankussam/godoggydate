@@ -1,18 +1,34 @@
 // mobile/components/RemindersSection.tsx
-// Mirrors web/components/RemindersSection.tsx — Cadence. Uses quick-pick
-// interval chips instead of a native date picker: no
-// @react-native-community/datetimepicker dependency exists in this project
-// yet, and adding one needs a native rebuild that can't be verified in this
-// pass, so due dates are set via relative intervals (works for every preset
-// except a truly arbitrary date, which falls back to typed month/day/year).
+// Mirrors web/components/RemindersSection.tsx — Cadence. The rules behind the
+// form and list live in shared/reminderForm.ts.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
+import DatePickButton from './DatePickButton';
 import { colors, fonts, radius, secondaryButton } from '../constants/theme';
 import { Glyph } from './pack/kit';
-import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder } from '../lib/reminders';
+import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder, updateReminder } from '../lib/reminders';
 import type { Reminder, ReminderType } from '../../shared/types';
 import { APPOINTMENT_REMINDER_TYPES } from '../../shared/types';
-import { formatDoseTime, isSameLocalDay, nextDoseAt, reminderDueLabel } from '../../shared/dates';
+// Wording lives in shared/dates.ts's reminderDueLabel so the same reminder
+// can't describe itself two different ways across tabs or platforms.
+import { REMINDER_MAX_YEARS_AHEAD, formatDoseTime, isSameLocalDay, reminderDueLabel } from '../../shared/dates';
+import {
+  createFields,
+  draftFromReminder,
+  draftProblem,
+  editPatch,
+  groupReminders,
+  newDraft,
+  reminderClock,
+  repeatLabel,
+  shortcutDate,
+  summarySentence,
+  withPreset,
+  presetHint,
+  type ReminderDraft,
+  type ShortcutId,
+} from '../../shared/reminderForm';
+import type { ReminderRepeat, RepeatUnit } from '../../shared/reminderSchedule';
 import { formatPlaydateClock, parsePlaydateTime } from '../../shared/playdates';
 import { askForMedAlarms, syncMedAlarms } from '../lib/medAlarms';
 import { trackEvent } from '../lib/analytics';
@@ -20,52 +36,64 @@ import { trackEvent } from '../lib/analytics';
 interface Props {
   dogId: string;
   reminders: Reminder[];
-  /** Owner only: offered after a reminder is removed, in case that is why. */
   dogName?: string;
-  onPassedAway?: () => void;
   /** Memorial mode: the list stays, the phone stops pinging. */
   memorial?: boolean;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-const QUICK_PICKS: { label: string; days: number }[] = [
-  { label: '1 week', days: 7 },
-  { label: '1 month', days: 30 },
-  { label: '3 months', days: 90 },
-  { label: '1 year', days: 365 },
+const SHORTCUTS: { id: ShortcutId; label: string }[] = [
+  { id: 'today', label: 'Today' },
+  { id: 'tomorrow', label: 'Tomorrow' },
+  { id: 'week', label: 'In a week' },
+  { id: 'month', label: 'In a month' },
 ];
 
-const DOSE_TIMES: { label: string; hour: number }[] = [
-  { label: 'Morning 8 AM', hour: 8 },
-  { label: 'Midday 12 PM', hour: 12 },
-  { label: 'Evening 6 PM', hour: 18 },
-  { label: 'Bedtime 9 PM', hour: 21 },
+const REPEATS: { label: string; repeat: ReminderRepeat | null }[] = [
+  { label: 'Never', repeat: null },
+  { label: 'Daily', repeat: { every: 1, unit: 'day' } },
+  { label: 'Weekly', repeat: { every: 1, unit: 'week' } },
+  { label: 'Every 15 days', repeat: { every: 15, unit: 'day' } },
+  { label: 'Monthly', repeat: { every: 1, unit: 'month' } },
+  { label: 'Yearly', repeat: { every: 1, unit: 'year' } },
 ];
 
-// Wording lives in shared/dates.ts's reminderDueLabel so the same reminder
-// can't describe itself two different ways across tabs or platforms.
-const dueLabel = reminderDueLabel;
+const UNITS: RepeatUnit[] = ['day', 'week', 'month', 'year'];
+
+const sameRepeat = (a: ReminderRepeat | null, b: ReminderRepeat | null) => a?.every === b?.every && a?.unit === b?.unit;
+
+// A draft holds YYYY-MM-DD; the picker speaks MM/DD/YYYY.
+const toUsDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8)}/${iso.slice(0, 4)}`;
+const fromUsDate = (us: string) => `${us.slice(6)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
 
 // The usual ones, offered as one-tap starters (never pre-made: a fake due date could be trusted).
 const QUICK_ADD_TYPES: ReminderType[] = ['heartworm', 'flea_tick', 'rabies', 'vet_visit', 'microchip_check', 'grooming'];
 
-export default function RemindersSection({ dogId, reminders, dogName, onPassedAway, memorial }: Props) {
-  const [removedOne, setRemovedOne] = useState(false);
-  const [showAdd, setShowAdd] = useState(false);
-  const [presetType, setPresetType] = useState<ReminderType>('heartworm');
-  const [customLabel, setCustomLabel] = useState('');
-  const [dueDateMs, setDueDateMs] = useState(Date.now() + 30 * DAY_MS);
-  const [customMonth, setCustomMonth] = useState('');
-  const [customDay, setCustomDay] = useState('');
-  const [customYear, setCustomYear] = useState('');
-  const [useCustomDate, setUseCustomDate] = useState(false);
-  const [repeats, setRepeats] = useState(true);
-  const [doseHour, setDoseHour] = useState(8);
-  const [timeHour, setTimeHour] = useState('');
-  const [timeMinute, setTimeMinute] = useState('');
-  const [timeMeridiem, setTimeMeridiem] = useState<'AM' | 'PM'>('AM');
-  const [location, setLocation] = useState('');
+function Chip({ label, on, onPress, dashed, accessibilityLabel }: {
+  label: string;
+  on?: boolean;
+  onPress: () => void;
+  dashed?: boolean;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={3}
+      accessibilityRole="button"
+      accessibilityState={{ selected: !!on }}
+      accessibilityLabel={accessibilityLabel}
+      style={[styles.presetChip, on && styles.presetChipActive, dashed && styles.quickChip]}
+    >
+      <Text style={[styles.presetChipText, on && styles.presetChipTextActive]}>{label}</Text>
+    </Pressable>
+  );
+}
+
+export default function RemindersSection({ dogId, reminders, dogName, memorial }: Props) {
+  // One form for add and edit. `initial` is the draft as opened; editingId is
+  // null for a new reminder. `atEnd` opens it where Quick add was tapped.
+  const [form, setForm] = useState<{ draft: ReminderDraft; initial: ReminderDraft; editingId: string | null; atEnd?: boolean } | null>(null);
+  const [customRepeat, setCustomRepeat] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -77,12 +105,16 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
     [reminders],
   );
 
-  function startQuickAdd(type: ReminderType) {
-    setPresetType(type);
-    setRepeats(true);
+  function openForm(next: ReminderDraft, editingId: string | null, atEnd?: boolean) {
+    setForm({ draft: next, initial: next, editingId, atEnd });
+    setCustomRepeat(false);
     setError(null);
-    setShowAdd(true);
   }
+
+  function change(patch: Partial<ReminderDraft>) {
+    setForm((f) => f && { ...f, draft: { ...f.draft, ...patch } });
+  }
+
   const celebrateOpacity = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
@@ -98,24 +130,23 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
   // Keep this phone's daily medicine pings in step with the list.
   useEffect(() => { void syncMedAlarms(dogId, memorial ? [] : reminders); }, [dogId, memorial, reminders]);
 
-  const isMed = presetType === 'medication';
-  const isAppointment = APPOINTMENT_REMINDER_TYPES.includes(presetType);
-  const preset = useMemo(() => REMINDER_PRESETS.find((p) => p.type === presetType) ?? REMINDER_PRESETS[0], [presetType]);
-  const sorted = useMemo(() => [...reminders].sort((a, b) => a.dueDate - b.dueDate), [reminders]);
-
-  /** Typed hour/minute/AM-PM → stored 'HH:MM' 24-hour, or undefined if incomplete/invalid. */
-  function appointmentTime(): string | undefined {
-    const h = parseInt(timeHour, 10);
-    const m = parseInt(timeMinute, 10);
-    if (!h || h < 1 || h > 12 || Number.isNaN(m) || m < 0 || m > 59 || timeMinute === '') return undefined;
-    const h24 = timeMeridiem === 'PM' ? (h % 12) + 12 : h % 12;
-    return `${String(h24).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
-  }
+  // The latest copy of the reminder being edited. If it is gone (deleted, or a one-time Done), so is the form.
+  const editing = reminders.find((r) => r.id === form?.editingId);
+  const open = form && (!form.editingId || editing) ? form : null;
+  const draft = open?.draft;
+  const preset = REMINDER_PRESETS.find((p) => p.type === draft?.type);
+  const hint = draft && preset ? presetHint(preset, draft) : null;
+  const isMed = draft?.type === 'medication';
+  const showCustom = !!draft && (customRepeat || !REPEATS.some((o) => sameRepeat(o.repeat, draft.repeat)));
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const summary = open ? summarySentence(open.draft, zone, Date.now(), editing ? { r: editing, initial: open.initial } : undefined) : '';
+  const groups = groupReminders(reminders);
 
   async function handleAddToCalendar(r: Reminder) {
     trackEvent('reminder_calendar', { type: r.type, method: 'share' });
-    const minutes = parsePlaydateTime(r.time);
-    const when = minutes !== null ? `${dueLabel(r.dueDate).text} at ${formatPlaydateClock(minutes)}` : dueLabel(r.dueDate).text;
+    const minutes = parsePlaydateTime(reminderClock(r));
+    const due = reminderDueLabel(r.dueDate).text;
+    const when = minutes !== null ? `${due} at ${formatPlaydateClock(minutes)}` : due;
     const lines = [r.label, when, r.location].filter(Boolean);
     try {
       await Share.share({ message: lines.join('\n') });
@@ -124,56 +155,26 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
     }
   }
 
-  async function handleAdd() {
-    const label = presetType === 'custom' || isMed ? customLabel.trim() : preset.defaultLabel;
-    if (!label) {
-      setError(isMed ? 'Name the medicine' : 'Give it a name');
+  async function handleSave() {
+    if (!open) return;
+    const problem = draftProblem(open.draft, editing ? open.initial : null);
+    if (problem) {
+      setError(problem);
       return;
     }
-
-    let dueDate = isMed ? nextDoseAt(doseHour, 0) : dueDateMs;
-    if (useCustomDate && !isMed) {
-      const m = parseInt(customMonth, 10);
-      const d = parseInt(customDay, 10);
-      const y = parseInt(customYear, 10);
-      if (!m || !d || !y || m < 1 || m > 12 || d < 1 || d > 31 || y < 2020) {
-        setError('Enter a valid month, day, and year');
-        return;
-      }
-      // Range checks alone accept impossible dates: JS silently rolls them
-      // over, so "02/30/2026" became March 2 without telling the user. Confirm
-      // the constructed date reads back as the one they typed.
-      const candidate = new Date(y, m - 1, d, 12);
-      if (
-        candidate.getFullYear() !== y ||
-        candidate.getMonth() !== m - 1 ||
-        candidate.getDate() !== d
-      ) {
-        setError(`There's no such date as ${m}/${d}/${y}`);
-        return;
-      }
-      dueDate = candidate.getTime();
-    }
-
     setSaving(true);
     setError(null);
-    // Ask before saving, so the list update that follows can schedule the ping.
-    if (isMed) await askForMedAlarms();
     try {
-      await createReminder(dogId, {
-        label,
-        type: presetType,
-        dueDate,
-        time: isAppointment ? appointmentTime() : undefined,
-        location: isAppointment ? location : undefined,
-        recurrenceDays: repeats || isMed ? preset.recurrenceDays : undefined,
-      });
-      setShowAdd(false);
-      setCustomLabel('');
-      setUseCustomDate(false);
-      setTimeHour('');
-      setTimeMinute('');
-      setLocation('');
+      // Ask before saving, so the list update that follows can schedule the ping.
+      if (open.draft.type === 'medication') await askForMedAlarms();
+      if (editing) {
+        const patch = editPatch(editing, open.initial, open.draft, zone);
+        if (Object.keys(patch).length) await updateReminder(dogId, editing.id, patch);
+      } else {
+        await createReminder(dogId, createFields(open.draft, zone));
+      }
+      // The user may have cancelled and opened another form meanwhile.
+      setForm((f) => (f?.initial === open.initial ? null : f));
     } catch {
       setError('Could not save — try again');
     } finally {
@@ -191,6 +192,8 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
       if (result && result.streak >= 2) {
         setCelebrateId(reminder.id);
       }
+    } catch {
+      // Non-critical — the reminder just stays as-is, user can retry.
     } finally {
       setBusyId(null);
     }
@@ -200,261 +203,271 @@ export default function RemindersSection({ dogId, reminders, dogName, onPassedAw
     setBusyId(reminder.id);
     try {
       await deleteReminder(dogId, reminder.id);
-      setRemovedOne(true);
     } catch {
       setBusyId(null);
     }
   }
 
+  const formView = open && draft ? (
+    <View key="form" style={styles.addForm}>
+      <Text style={styles.formTitle} accessibilityRole="header">
+        {open.editingId ? 'Edit reminder' : `New reminder for ${dogName || 'your dog'}`}
+      </Text>
+      <Text style={styles.fieldLabel}>What is it?</Text>
+      <View style={styles.chipRow}>
+        {REMINDER_PRESETS.map((p) => (
+          <Chip
+            key={p.type}
+            label={p.label}
+            on={draft.type === p.type}
+            onPress={() => {
+              // Tapping the chosen one again must not wipe a typed name.
+              if (p.type === draft.type) return;
+              change(withPreset(draft, p));
+              setCustomRepeat(false);
+            }}
+          />
+        ))}
+      </View>
+      {hint && <Text style={styles.helpText}>{hint}</Text>}
+
+      <Text style={styles.fieldLabel}>{isMed ? 'Medicine name' : 'Name'}</Text>
+      <TextInput
+        value={draft.label}
+        onChangeText={(label) => change({ label })}
+        placeholder={isMed ? 'e.g. Apoquel, 1 tablet' : 'e.g. Refill anxiety meds'}
+        placeholderTextColor={colors.brownLight}
+        accessibilityLabel={isMed ? 'Medicine name' : 'Name'}
+        maxLength={isMed ? 60 : 80}
+        returnKeyType="done"
+        style={styles.input}
+      />
+
+      <Text style={styles.fieldLabel}>Date</Text>
+      <DatePickButton
+        label="Date"
+        value={toUsDate(draft.date)}
+        text={toUsDate(draft.date)}
+        max={new Date(new Date().getFullYear() + REMINDER_MAX_YEARS_AHEAD, new Date().getMonth(), new Date().getDate())}
+        onPick={(us) => change({ date: fromUsDate(us) })}
+      />
+      <View style={styles.chipRow}>
+        {SHORTCUTS.map((q) => (
+          <Chip key={q.id} label={q.label} on={draft.date === shortcutDate(q.id)} onPress={() => change({ date: shortcutDate(q.id) })} />
+        ))}
+      </View>
+
+      <Text style={styles.fieldLabel}>Time</Text>
+      <DatePickButton
+        label="Time"
+        mode="time"
+        value={draft.time}
+        text={formatPlaydateClock(parsePlaydateTime(draft.time) ?? 0)}
+        onPick={(time) => change({ time })}
+      />
+
+      {!isMed && (
+        <>
+          <Text style={styles.fieldLabel}>Repeat</Text>
+          <View style={styles.chipRow}>
+            {REPEATS.map((o) => (
+              <Chip
+                key={o.label}
+                label={o.label}
+                on={!showCustom && sameRepeat(o.repeat, draft.repeat)}
+                onPress={() => {
+                  change({ repeat: o.repeat });
+                  setCustomRepeat(false);
+                }}
+              />
+            ))}
+            <Chip
+              label="Custom"
+              on={showCustom}
+              onPress={() => {
+                change({ repeat: draft.repeat ?? { every: 1, unit: 'day' } });
+                setCustomRepeat(true);
+              }}
+            />
+          </View>
+          {showCustom && draft.repeat && (
+            <View style={styles.chipRow}>
+              <View style={styles.everyRow}>
+                <Text style={styles.fieldLabel}>Every</Text>
+                <TextInput
+                  value={String(draft.repeat.every || '')}
+                  onChangeText={(n) => {
+                    change({ repeat: { ...draft.repeat!, every: Number(n.replace(/\D/g, '')) } });
+                    setCustomRepeat(true);
+                  }}
+                  accessibilityLabel="Repeat every"
+                  keyboardType="number-pad"
+                  maxLength={3}
+                  style={[styles.input, styles.everyInput]}
+                />
+              </View>
+              {UNITS.map((u) => (
+                <Chip
+                  key={u}
+                  label={`${u}s`}
+                  on={draft.repeat?.unit === u}
+                  onPress={() => {
+                    change({ repeat: { ...draft.repeat!, unit: u } });
+                    setCustomRepeat(true);
+                  }}
+                />
+              ))}
+            </View>
+          )}
+        </>
+      )}
+
+      {APPOINTMENT_REMINDER_TYPES.includes(draft.type) && (
+        <>
+          <Text style={styles.fieldLabel}>Location</Text>
+          <TextInput
+            value={draft.location}
+            onChangeText={(location) => change({ location })}
+            placeholder="Where (optional)"
+            placeholderTextColor={colors.brownLight}
+            accessibilityLabel="Location"
+            maxLength={120}
+            returnKeyType="done"
+            style={styles.input}
+          />
+        </>
+      )}
+
+      {summary ? <Text style={styles.summary} accessibilityLiveRegion="polite">{summary}</Text> : null}
+      {error && <Text style={styles.errorText} accessibilityRole="alert">{error}</Text>}
+
+      <Pressable
+        style={[styles.submitBtn, saving && { opacity: 0.6 }]}
+        onPress={handleSave}
+        disabled={saving}
+        accessibilityRole="button"
+      >
+        <Text style={styles.submitText}>{saving ? 'Saving…' : 'Save reminder'}</Text>
+      </Pressable>
+      <Pressable style={styles.cancelBtn} onPress={() => setForm(null)} accessibilityRole="button">
+        <Text style={styles.cancelText}>Cancel</Text>
+      </Pressable>
+    </View>
+  ) : null;
+
   return (
     <View style={styles.card}>
       <View style={styles.header}>
-        <View>
+        <View style={{ flex: 1 }}>
           <Text style={styles.title}>Reminders</Text>
-          <Text style={styles.subtitle}>The dates nobody holds in their head</Text>
+          <Text style={styles.subtitle}>Sorted by what needs you first.</Text>
         </View>
-        <Pressable onPress={() => setShowAdd((v) => !v)}>
-          <Text style={styles.addLink}>{showAdd ? 'Cancel' : '+ Add reminder'}</Text>
-        </Pressable>
+        {!open && (
+          <Pressable onPress={() => openForm(newDraft(REMINDER_PRESETS[0]), null)} hitSlop={12} accessibilityRole="button">
+            <Text style={styles.addLink}>+ Add reminder</Text>
+          </Pressable>
+        )}
       </View>
 
-      {showAdd && (
-        <View style={styles.addForm}>
-          <View style={styles.chipRow}>
-            {REMINDER_PRESETS.map((p) => (
-              <Pressable
-                key={p.type}
-                onPress={() => setPresetType(p.type)}
-                style={[styles.presetChip, presetType === p.type && styles.presetChipActive]}
-              >
-                <Text style={[styles.presetChipText, presetType === p.type && styles.presetChipTextActive]}>
-                  {p.label}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+      {open && !open.editingId && !open.atEnd ? formView : null}
 
-          {(presetType === 'custom' || isMed) && (
-            <TextInput
-              value={customLabel}
-              onChangeText={setCustomLabel}
-              placeholder={isMed ? 'e.g. Apoquel, 1 tablet' : 'e.g. Refill anxiety meds'}
-              placeholderTextColor={colors.brownLight}
-              maxLength={60}
-              returnKeyType="done"
-              style={styles.input}
-            />
-          )}
-
-          <Text style={styles.helpText}>{preset.helpText}</Text>
-
-          {isMed ? (
-            <View style={styles.chipRow}>
-              {DOSE_TIMES.map((t) => (
-                <Pressable
-                  key={t.hour}
-                  onPress={() => setDoseHour(t.hour)}
-                  style={[styles.presetChip, doseHour === t.hour && styles.presetChipActive]}
-                >
-                  <Text style={[styles.presetChipText, doseHour === t.hour && styles.presetChipTextActive]}>{t.label}</Text>
-                </Pressable>
-              ))}
-            </View>
-          ) : !useCustomDate ? (
-            <>
-              <View style={styles.chipRow}>
-                {QUICK_PICKS.map((q) => {
-                  const active = !useCustomDate && Math.abs(dueDateMs - (Date.now() + q.days * DAY_MS)) < DAY_MS;
-                  return (
-                    <Pressable
-                      key={q.label}
-                      onPress={() => setDueDateMs(Date.now() + q.days * DAY_MS)}
-                      style={[styles.presetChip, active && styles.presetChipActive]}
-                    >
-                      <Text style={[styles.presetChipText, active && styles.presetChipTextActive]}>In {q.label}</Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-              <Pressable onPress={() => setUseCustomDate(true)}>
-                <Text style={styles.customDateLink}>Pick an exact date instead</Text>
-              </Pressable>
-            </>
-          ) : (
-            <>
-              <View style={styles.dateRow}>
-                <TextInput
-                  value={customMonth}
-                  onChangeText={setCustomMonth}
-                  placeholder="MM"
-                  placeholderTextColor={colors.brownLight}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  style={[styles.input, styles.dateInput]}
-                />
-                <TextInput
-                  value={customDay}
-                  onChangeText={setCustomDay}
-                  placeholder="DD"
-                  placeholderTextColor={colors.brownLight}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  style={[styles.input, styles.dateInput]}
-                />
-                <TextInput
-                  value={customYear}
-                  onChangeText={setCustomYear}
-                  placeholder="YYYY"
-                  placeholderTextColor={colors.brownLight}
-                  keyboardType="number-pad"
-                  maxLength={4}
-                  style={[styles.input, styles.dateInputYear]}
-                />
-              </View>
-              <Pressable onPress={() => setUseCustomDate(false)}>
-                <Text style={styles.customDateLink}>Use a quick pick instead</Text>
-              </Pressable>
-            </>
-          )}
-
-          {isAppointment && (
-            <>
-              <View style={styles.dateRow}>
-                <TextInput
-                  value={timeHour}
-                  onChangeText={setTimeHour}
-                  placeholder="HH"
-                  placeholderTextColor={colors.brownLight}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  style={[styles.input, styles.dateInput]}
-                />
-                <TextInput
-                  value={timeMinute}
-                  onChangeText={setTimeMinute}
-                  placeholder="MM"
-                  placeholderTextColor={colors.brownLight}
-                  keyboardType="number-pad"
-                  maxLength={2}
-                  style={[styles.input, styles.dateInput]}
-                />
-                {(['AM', 'PM'] as const).map((m) => (
-                  <Pressable
-                    key={m}
-                    onPress={() => setTimeMeridiem(m)}
-                    style={[styles.presetChip, timeMeridiem === m && styles.presetChipActive]}
-                  >
-                    <Text style={[styles.presetChipText, timeMeridiem === m && styles.presetChipTextActive]}>{m}</Text>
-                  </Pressable>
-                ))}
-              </View>
-              <TextInput
-                value={location}
-                onChangeText={setLocation}
-                placeholder="Where (optional) — e.g. Main St Vet"
-                placeholderTextColor={colors.brownLight}
-                maxLength={120}
-                returnKeyType="done"
-                style={styles.input}
-              />
-            </>
-          )}
-
-          {preset.recurrenceDays && !isMed && (
-            <Pressable style={styles.repeatsRow} onPress={() => setRepeats((v) => !v)}>
-              <View style={[styles.checkbox, repeats && styles.checkboxChecked]}>
-                {repeats && <Glyph name="check-bold" size={13} color={colors.cream} />}
-              </View>
-              <Text style={styles.repeatsText}>Repeats</Text>
-            </Pressable>
-          )}
-
-          {error && <Text style={styles.errorText}>{error}</Text>}
-
-          <Pressable style={[styles.submitBtn, saving && { opacity: 0.6 }]} onPress={handleAdd} disabled={saving}>
-            <Text style={styles.submitText}>{saving ? 'Saving…' : 'Add reminder'}</Text>
-          </Pressable>
-        </View>
-      )}
-
-      {sorted.length === 0 && !showAdd && (
+      {reminders.length === 0 && !open && (
         <View style={styles.empty}>
           <Text style={styles.emptyText}>Nothing due yet. Add your first reminder.</Text>
         </View>
       )}
 
-      {sorted.map((r) => {
-        const due = dueLabel(r.dueDate);
-        const busy = busyId === r.id;
-        const hasStreak = !!r.recurrenceDays && (r.currentStreak ?? 0) >= 2;
-        const med = r.type === 'medication';
-        // A daily dose ticked off today stays ticked until tomorrow, so a
-        // second tap can't skip a day ahead.
-        const givenToday = med && isSameLocalDay(r.lastCompletedAt);
-        return (
-          <View key={r.id} style={styles.row}>
-            {/* Streak celebration — a real, honest count (consecutive
-                on-time completions of THIS recurring reminder, tracked
-                forward from when currentStreak shipped), not a vanity
-                number. Only fires on the completion that reaches 2+. */}
-            {celebrateId === r.id && (
-              <Animated.View
-                style={[styles.celebrateOverlay, { opacity: celebrateOpacity }]}
-                pointerEvents="none"
-              >
-                <Glyph name="paw" size={30} />
-              </Animated.View>
-            )}
-            <View style={{ flex: 1 }}>
-              <Text style={styles.rowLabel}>{r.label}</Text>
-              <Text style={[styles.rowDue, due.urgent && styles.rowDueUrgent]}>
-                {med
-                  ? givenToday
-                    ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
-                    : `${due.text} · ${formatDoseTime(r.dueDate)}`
-                  : `${due.text}${r.time ? ` · ${formatPlaydateClock(parsePlaydateTime(r.time) ?? 0)}` : ''}${r.recurrenceDays ? ' · repeats' : ''}`}
-                {hasStreak && <Text style={styles.streakText}>  · {r.currentStreak}{med ? ' days' : ''} in a row</Text>}
-              </Text>
-              {r.location && <Text style={styles.rowLocation}>{r.location}</Text>}
-            </View>
-            {APPOINTMENT_REMINDER_TYPES.includes(r.type) && (
-              <Pressable onPress={() => handleAddToCalendar(r)} hitSlop={8} accessibilityLabel={`Add ${r.label} to calendar`}>
-                <Glyph name="calendar" size={18} />
-              </Pressable>
-            )}
-            <Pressable
-              onPress={() => handleComplete(r)}
-              disabled={busy || givenToday}
-              accessibilityLabel={med ? `Mark ${r.label} as given` : `Mark ${r.label} as done`}
-              style={[styles.doneBtn, (busy || givenToday) && { opacity: 0.5 }]}
-            >
-              <Text style={styles.doneBtnText}>{med ? 'Given' : 'Done'}</Text>
-            </Pressable>
-            <Pressable onPress={() => handleDelete(r)} disabled={busy} hitSlop={8} style={styles.deleteBtn}>
-              <Text style={styles.deleteBtnText}>×</Text>
-            </Pressable>
-          </View>
-        );
-      })}
-      {removedOne && onPassedAway ? (
-        <Pressable accessibilityRole="button" onPress={onPassedAway} style={styles.passedRow}>
-          <Text style={styles.passedText}>Stopping these because {dogName} passed away?</Text>
-        </Pressable>
-      ) : null}
-      {!showAdd && quickAdd.length > 0 && (
+      {groups.map((group) => (
+        <View key={group.title}>
+          <Text style={styles.groupTitle} accessibilityRole="header">{group.title}</Text>
+          {group.items.map((r) => {
+            // The edit form takes its row's place, so it opens where the tap was.
+            if (open?.editingId === r.id) return formView;
+            const due = reminderDueLabel(r.dueDate);
+            const clock = parsePlaydateTime(reminderClock(r));
+            const busy = busyId === r.id;
+            const hasStreak = !!r.recurrenceDays && (r.currentStreak ?? 0) >= 2;
+            const med = r.type === 'medication';
+            // A daily dose ticked off today stays ticked until tomorrow, so a
+            // second tap can't skip a day ahead.
+            const givenToday = med && isSameLocalDay(r.lastCompletedAt);
+            return (
+              <View key={r.id} style={styles.row}>
+                {/* Streak celebration — a real, honest count (consecutive
+                    on-time completions of THIS recurring reminder, tracked
+                    forward from when currentStreak shipped), not a vanity
+                    number. Only fires on the completion that reaches 2+. */}
+                {celebrateId === r.id && (
+                  <Animated.View
+                    style={[styles.celebrateOverlay, { opacity: celebrateOpacity }]}
+                    pointerEvents="none"
+                  >
+                    <Glyph name="paw" size={30} />
+                  </Animated.View>
+                )}
+                <View style={styles.rowText}>
+                  <Text style={styles.rowLabel}>{r.label}</Text>
+                  <Text style={[styles.rowDue, due.urgent && styles.rowDueUrgent]}>
+                    {givenToday
+                      ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
+                      : [due.text, clock === null ? '' : formatPlaydateClock(clock), repeatLabel(r)].filter(Boolean).join(' · ')}
+                    {hasStreak && <Text style={styles.streakText}>  · {r.currentStreak}{med ? ' days' : ''} in a row</Text>}
+                  </Text>
+                  {r.location && <Text style={styles.rowLocation}>{r.location}</Text>}
+                </View>
+                <View style={styles.rowActions}>
+                  {APPOINTMENT_REMINDER_TYPES.includes(r.type) && (
+                    <Pressable onPress={() => handleAddToCalendar(r)} hitSlop={8} accessibilityLabel={`Add ${r.label} to calendar`}>
+                      <Glyph name="calendar" size={18} />
+                    </Pressable>
+                  )}
+                  <Pressable
+                    onPress={() => handleComplete(r)}
+                    disabled={busy || givenToday}
+                    accessibilityLabel={med ? `Mark ${r.label} as given` : `Mark ${r.label} as done`}
+                    style={[styles.doneBtn, (busy || givenToday) && { opacity: 0.5 }]}
+                  >
+                    <Text style={styles.doneBtnText}>{med ? 'Given' : 'Done'}</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => openForm(draftFromReminder(r), r.id)}
+                    disabled={busy || saving}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Edit ${r.label}`}
+                    style={(busy || saving) && { opacity: 0.5 }}
+                  >
+                    <Text style={styles.editText}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                    onPress={() => handleDelete(r)}
+                    disabled={busy}
+                    hitSlop={8}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Delete ${r.label}`}
+                    style={styles.deleteBtn}
+                  >
+                    <Text style={styles.deleteBtnText}>×</Text>
+                  </Pressable>
+                </View>
+              </View>
+            );
+          })}
+        </View>
+      ))}
+      {open && !open.editingId && open.atEnd ? formView : null}
+      {!open && quickAdd.length > 0 && (
         <View style={styles.quickAdd}>
           <Text style={styles.quickAddLabel}>Quick add</Text>
           <View style={styles.chipRow}>
             {quickAdd.map((p) => (
-              <Pressable
+              <Chip
                 key={p.type}
-                onPress={() => startQuickAdd(p.type)}
-                accessibilityRole="button"
+                label={`+ ${p.label}`}
+                dashed
                 accessibilityLabel={`Add a ${p.label} reminder`}
-                style={[styles.presetChip, styles.quickChip]}
-              >
-                <Text style={styles.presetChipText}>+ {p.label}</Text>
-              </Pressable>
+                onPress={() => openForm(newDraft(p), null, true)}
+              />
             ))}
           </View>
         </View>
@@ -490,7 +503,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.creamDark,
     gap: 10,
   },
-  chipRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  chipRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   presetChip: {
     borderWidth: 2,
     borderColor: colors.ink,
@@ -517,29 +530,31 @@ const styles = StyleSheet.create({
     color: colors.brown,
   },
   helpText: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownMid },
-  dateRow: { flexDirection: 'row', gap: 8 },
-  dateInput: { width: 56, textAlign: 'center' },
-  dateInputYear: { width: 76, textAlign: 'center' },
-  customDateLink: { fontFamily: fonts.bold, fontSize: 12, color: colors.rose, textDecorationLine: 'underline' },
-  repeatsRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  checkbox: {
-    width: 18, height: 18, borderRadius: 4, borderWidth: 2, borderColor: colors.ink,
-    alignItems: 'center', justifyContent: 'center', backgroundColor: colors.cream,
+  formTitle: { fontFamily: fonts.black, fontSize: 14, color: colors.brown },
+  fieldLabel: { fontFamily: fonts.black, fontSize: 12, color: colors.brownMid },
+  everyRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginRight: 4 },
+  everyInput: { width: 64, textAlign: 'center' },
+  summary: { fontFamily: fonts.bold, fontSize: 12, color: colors.brown },
+  cancelBtn: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  cancelText: { fontFamily: fonts.black, fontSize: 14, color: colors.brown },
+  groupTitle: {
+    fontFamily: fonts.black, fontSize: 12, color: colors.brownMid, textTransform: 'uppercase',
+    paddingHorizontal: 16, paddingTop: 12,
   },
-  checkboxChecked: { backgroundColor: colors.ink, borderColor: colors.ink },
-  checkboxMark: { color: colors.cream, fontSize: 12, fontFamily: fonts.black },
-  repeatsText: { fontFamily: fonts.bold, fontSize: 13, color: colors.brownMid },
   errorText: { fontFamily: fonts.bold, fontSize: 12, color: colors.danger },
   submitBtn: { ...secondaryButton, borderRadius: radius.full, paddingVertical: 11, alignItems: 'center' },
   submitText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   empty: { padding: 20, alignItems: 'center' },
   emptyText: { fontFamily: fonts.bold, fontSize: 13, color: colors.brownMid, textAlign: 'center' },
   row: {
-    flexDirection: 'row', alignItems: 'center', gap: 10,
+    flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 10,
     paddingHorizontal: 16, paddingVertical: 12,
     borderBottomWidth: 1, borderBottomColor: colors.creamDark,
     position: 'relative', overflow: 'hidden',
   },
+  rowText: { flexGrow: 1, flexShrink: 1, flexBasis: 160 },
+  rowActions: { flexDirection: 'row', alignItems: 'center', gap: 12, marginLeft: 'auto' },
+  editText: { fontFamily: fonts.black, fontSize: 12, color: colors.ink, textDecorationLine: 'underline' },
   rowLabel: { fontFamily: fonts.bold, fontSize: 13, color: colors.brown },
   rowDue: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownMid, marginTop: 2 },
   rowDueUrgent: { color: colors.danger, fontFamily: fonts.black },
@@ -550,14 +565,11 @@ const styles = StyleSheet.create({
     alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(255,249,236,0.94)', zIndex: 10,
   },
-  celebrateText: { fontSize: 20 },
   doneBtn: {
     backgroundColor: colors.cream, borderWidth: 2, borderColor: colors.ink, borderBottomWidth: 4,
     borderRadius: radius.full, paddingHorizontal: 12, paddingVertical: 7,
   },
   doneBtnText: { fontFamily: fonts.black, fontSize: 12, color: colors.ink },
   deleteBtn: { paddingHorizontal: 4 },
-  passedRow: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 14 },
-  passedText: { fontFamily: fonts.semibold, fontSize: 13, color: colors.brownMid, textDecorationLine: 'underline' },
   deleteBtnText: { fontSize: 18, color: colors.brownMid },
 });

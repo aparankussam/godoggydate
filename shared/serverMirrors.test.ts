@@ -20,7 +20,7 @@ function body(relativePath: string): string {
   return source.slice(start);
 }
 
-for (const name of ['founding', 'photoUrl']) {
+for (const name of ['founding', 'photoUrl', 'reminderSchedule']) {
   test(`firebase/functions/src/${name}.ts matches shared/${name}.ts`, () => {
     assert.equal(
       body(`../firebase/functions/src/${name}.ts`),
