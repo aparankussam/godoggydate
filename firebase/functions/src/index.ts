@@ -27,6 +27,7 @@ import {
 import { isOwnStoragePhotoUrl } from './photoUrl';
 import type { PhotoUrlPolicy } from './photoUrl';
 import { deleteUserData } from './accountCleanup';
+import { makeReminderFunctions, nextDueTimestamp } from './reminders';
 
 admin.initializeApp();
 const db = admin.firestore();
@@ -1848,71 +1849,70 @@ export const sendReminderNotifications = functions.pubsub
       return memorial.get(dogId) === true;
     };
     for (const doc of snap.docs) {
-      const data = doc.data() as {
-        dueDate?: FirebaseFirestore.Timestamp;
-        notifiedAt?: FirebaseFirestore.Timestamp;
-        recurrenceDays?: number;
-        label?: string;
-        type?: string;
-      };
-      const dogId = doc.ref.parent.parent?.id;
-      if (!dogId || !data.dueDate) continue;
-      if (await inMemorial(dogId)) continue;
+      // One bad reminder must not stop the rest of the run.
+      try {
+        const data = doc.data() as {
+          dueDate?: unknown;
+          notifiedAt?: unknown;
+          label?: string;
+          type?: string;
+        };
+        const dogId = doc.ref.parent.parent?.id;
+        if (!dogId || !(data.dueDate instanceof Timestamp)) continue;
+        if (await inMemorial(dogId)) continue;
 
-      const dueMs = data.dueDate.toMillis();
-      const alreadyNotified = data.notifiedAt
-        && Math.abs(data.notifiedAt.toMillis() - dueMs) < 60_000;
+        const dueMs = data.dueDate.toMillis();
+        const alreadyNotified = data.notifiedAt instanceof Timestamp
+          && Math.abs(data.notifiedAt.toMillis() - dueMs) < 60_000;
 
-      if (alreadyNotified) {
-        // A recurring reminder only advanced when the user pressed "Done", so
-        // ignoring one notification silenced it FOREVER — a monthly heartworm
-        // reminder fired once, ever, and then sat overdue in perpetuity. The
-        // schedule is the schedule; pressing Done is acknowledgement, not a
-        // precondition for the next cycle. Once an occurrence is a full day
-        // past due, roll forward to the next one so the cadence survives an
-        // ignored notification without ever nagging daily.
-        const recurrence = typeof data.recurrenceDays === 'number' && data.recurrenceDays > 0
-          ? data.recurrenceDays
-          : null;
-        if (recurrence && dueMs < now - 24 * 60 * 60 * 1000) {
-          const intervalMs = recurrence * 24 * 60 * 60 * 1000;
-          let nextDue = dueMs + intervalMs;
-          while (nextDue <= now) nextDue += intervalMs;
-          // Reaching here means this occurrence was notified and then never
-          // completed — completeReminder() clears notifiedAt when it advances
-          // a reminder, so a completed one can't take this branch. The user
-          // let the occurrence lapse, and currentStreak counts CONSECUTIVE
-          // on-time completions (the single definition lives in
-          // web/lib/reminders.ts), so a lapse breaks it. Without this reset
-          // the stale count survived the miss and both clients went on
-          // showing a streak that hadn't been earned.
-          await doc.ref.update({
-            dueDate: Timestamp.fromMillis(nextDue),
-            notifiedAt: FieldValue.delete(),
-            currentStreak: 0,
-          });
+        if (alreadyNotified) {
+          // A recurring reminder only advanced when the user pressed "Done", so
+          // ignoring one notification silenced it FOREVER — a monthly heartworm
+          // reminder fired once, ever, and then sat overdue in perpetuity. The
+          // schedule is the schedule; pressing Done is acknowledgement, not a
+          // precondition for the next cycle. Once an occurrence is a full day
+          // past due, roll forward to the next one so the cadence survives an
+          // ignored notification without ever nagging daily.
+          const nextDue = dueMs < now - 24 * 60 * 60 * 1000 ? nextDueTimestamp(data, now) : null;
+          if (nextDue) {
+            // Reaching here means this occurrence was notified and then never
+            // completed — completeReminder() clears notifiedAt when it advances
+            // a reminder, so a completed one can't take this branch. The user
+            // let the occurrence lapse, and currentStreak counts CONSECUTIVE
+            // on-time completions (the single definition lives in
+            // web/lib/reminders.ts), so a lapse breaks it. Without this reset
+            // the stale count survived the miss and both clients went on
+            // showing a streak that hadn't been earned.
+            await doc.ref.update({
+              dueDate: nextDue,
+              notifiedAt: FieldValue.delete(),
+              currentStreak: 0,
+            });
+          }
+          continue;
         }
-        continue;
-      }
 
-      // Daily medicine rings on the phone itself at the dose time
-      // (mobile/lib/medAlarms.ts). A push at whatever hour this job runs would
-      // be a second, mistimed ping, so only mark it notified: that keeps the
-      // roll-forward above working for a missed dose.
-      if (data.type === 'medication') {
+        // Daily medicine rings on the phone itself at the dose time
+        // (mobile/lib/medAlarms.ts). A push at whatever hour this job runs would
+        // be a second, mistimed ping, so only mark it notified: that keeps the
+        // roll-forward above working for a missed dose.
+        if (data.type === 'medication') {
+          await doc.ref.update({ notifiedAt: data.dueDate });
+          continue;
+        }
+
+        const dogName = await getDogName(dogId);
+        const overdue = dueMs < now;
+        await sendPushToUser(dogId, {
+          title: overdue ? `${dogName} has something overdue` : `${dogName} has something due`,
+          body: data.label ?? 'Check your reminders',
+          data: { type: 'reminder', dogId, link: 'https://godoggydate.com/app/profile' },
+        });
         await doc.ref.update({ notifiedAt: data.dueDate });
-        continue;
+        sent += 1;
+      } catch (err) {
+        console.error(`Reminder ${doc.ref.path} failed`, err);
       }
-
-      const dogName = await getDogName(dogId);
-      const overdue = dueMs < now;
-      await sendPushToUser(dogId, {
-        title: overdue ? `${dogName} has something overdue` : `${dogName} has something due`,
-        body: data.label ?? 'Check your reminders',
-        data: { type: 'reminder', dogId, link: 'https://godoggydate.com/app/profile' },
-      });
-      await doc.ref.update({ notifiedAt: data.dueDate });
-      sent += 1;
     }
     console.log(`Sent ${sent} reminder notifications`);
   });
@@ -2485,6 +2485,9 @@ export const { tagPlace, onPlaceTagWritten, askPlaceRec } = (require('./places')
 
 // Local waitlist (joinWaitlist, leaveWaitlist, neighbor-joined push). See ./waitlist.ts
 export * from './waitlist';
+
+// Calendar repeats after an old app's Done, see ./reminders.ts
+export const { correctOldAppReminderDone } = makeReminderFunctions({ db });
 
 // Lost dog alert (free): alert pushes, thank-yous and sighting pushes, see ./lostDog.ts
 export const { onDogCoverFocus } = (require('./coverFocus') as typeof import('./coverFocus')).makeCoverFocusFunction({ db, photoUrlPolicy });

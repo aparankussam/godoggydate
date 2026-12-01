@@ -1,5 +1,7 @@
 // shared/types/index.ts
 
+import type { ReminderRepeat } from '../reminderSchedule';
+
 export type DogSize = 'S' | 'M' | 'L' | 'XL';
 export type DogAge  = 'puppy' | 'adult' | 'senior';
 export type DogSex  = 'M' | 'F';
@@ -202,6 +204,11 @@ export interface Reminder {
   time?: string; // 'HH:MM' 24-hour, appointment reminders only
   location?: string;
   recurrenceDays?: number; // undefined = one-time (e.g. an insurance claim window)
+  // Calendar repeat (see shared/reminderSchedule.ts). recurrenceDays is always
+  // saved with it, because older apps delete a reminder on Done without it.
+  repeat?: ReminderRepeat;
+  anchorDay?: number; // intended day of month for month/year repeats (Jan 31 -> Feb 28 -> Mar 31)
+  timeZone?: string; // IANA zone of the device that last set the date or time
   lastCompletedAt?: number;
   notifiedAt?: number; // last due date (unix ms) a push already fired for — prevents duplicate sends
   createdAt: number;
