@@ -23,16 +23,17 @@ import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton
 import { useSession } from '../../lib/session';
 import { listUpcomingPackDays } from '../../lib/packDay';
 import { listPackGroups } from '../../lib/packGroup';
-import { loadNewActivityCount, loadUpdates, readUpdatesSeen } from '../../lib/cityFeed';
+import { loadNewActivityCount, loadUpdates, readSeenMap, readUpdatesSeen } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
-import HomeButtons from '../../components/neighbarkhood/HomeButtons';
+import MyBarksButton from '../../components/neighbarkhood/MyBarksButton';
 import Composer from '../../components/neighbarkhood/Composer';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
+import { newLines, type PostTemplate } from '../../../shared/cityFeed';
 
 const VIEWS: { id: 'days' | 'feed'; label: string; blurb?: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
@@ -55,7 +56,8 @@ export default function PackDaysTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [view, setView] = useState<'days' | 'feed'>('days');
-  const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
+  // The Neighbarkhood post form: shut, asking what kind, or open on a kind.
+  const [barking, setBarking] = useState<PostTemplate | 'choose' | false>(false);
   useEffect(() => setBarking(false), [view]);
 
   // The Neighbarkhood's collapsed bar and its sheet of categories.
@@ -148,21 +150,21 @@ export default function PackDaysTab() {
     }, [user, myCity, view, reloadToken]),
   );
 
-  // The bell's dot. A failed load shows none.
-  const [unread, setUnread] = useState(false);
+  // The number on My Barks. A failed load shows none.
+  const [barksNew, setBarksNew] = useState(0);
   useFocusEffect(
     useCallback(() => {
       if (!user || !myCity || view !== 'feed') return undefined;
       let active = true;
       void (async () => {
         const ids = await getBlockedUserIds(user.uid);
-        return (await loadUpdates(user.uid, ids, await readUpdatesSeen())).some((row) => row.unread);
+        return newLines(await loadUpdates(user.uid, ids, await readUpdatesSeen(), await readSeenMap())).length;
       })()
         .catch((err) => {
           console.warn('Failed to load updates:', err);
-          return false;
+          return 0;
         })
-        .then((any) => { if (active) setUnread(any); });
+        .then((n) => { if (active) setBarksNew(n); });
       return () => { active = false; };
     }, [user, myCity, view, reloadToken]),
   );
@@ -240,7 +242,7 @@ export default function PackDaysTab() {
           {view === 'days' && canHost && anyEvents && (
             <PaperButton small label="Host one" icon="plus" onPress={handleHost} accessibilityLabel="Host a Pack Day" />
           )}
-          {showHome && <HomeButtons unread={unread} />}
+          {showHome && <MyBarksButton count={barksNew} />}
         </View>
         {!!blurb && <Text style={styles.subtitle}>{blurb}</Text>}
 
@@ -266,7 +268,7 @@ export default function PackDaysTab() {
 
         {view === 'feed' && (barking
           // Closing the form remounts the front screen, which reloads its counts.
-          ? <Composer onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
+          ? <Composer template={barking === 'choose' ? undefined : barking} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
           : (
             <View onLayout={(e) => { feedY.current = e.nativeEvent.layout.y; }}>
               <FrontScreen
@@ -279,7 +281,7 @@ export default function PackDaysTab() {
                 onShowList={() => scroll.current?.scrollTo({ y: collapseAt() + 1, animated: true })}
                 onGridEnd={(y) => { gridEnd.current = y; }}
                 loadMoreRef={loadMore}
-                onPost={canHost ? () => setBarking(true) : undefined}
+                onPost={canHost ? setBarking : undefined}
               />
             </View>
           )
@@ -403,14 +405,14 @@ export default function PackDaysTab() {
           {!profile?.memorialSince && (
             <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} compact where="neighbarkhood" />
           )}
-          <HomeButtons unread={unread} />
+          <MyBarksButton count={barksNew} />
         </View>
       )}
       </View>
       {view === 'feed' && !barking && !!profile?.city?.trim() && (
         <View style={styles.barkBar}>
           {canHost
-            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking(true)} />
+            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking('choose')} />
             : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
         </View>
       )}

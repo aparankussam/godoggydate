@@ -1,44 +1,70 @@
-// A Neighbarkhood list as two groups: yours (with Past under it), then
-// neighbors'. The rows come from shared/cityFeedGroups.ts; the front screen and
-// each category draw them with FeedRowView.
+// The Neigh-barks list: neighbors' posts, on the home under any pinned safety
+// posts, and in each category with a way to your own. The rows come from
+// shared/cityFeedGroups.ts.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { ActivityIndicator, Pressable, StyleSheet, Text } from 'react-native';
-import { useFocusEffect } from 'expo-router';
-import { colors } from '../../constants/theme';
+import { Pressable, StyleSheet, Text } from 'react-native';
+import { router, useFocusEffect } from 'expo-router';
 import { Glyph, Heading, Paper, PaperButton, type } from '../pack/kit';
 import PostCard from './PostCard';
 import type { usePostPages } from './usePostPages';
-import { loadNeighborCount, loadOwnPosts, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
+import { loadNeighborCount, loadOwnPosts, loadPostsPage, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
-import { applyPostChanges, sortForList, splitOwnPosts } from '../../../shared/cityFeed';
+import { applyPostChanges, isPostLive, PINNED_TEMPLATES, pinnedSafety, sortForList } from '../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../shared/cityFeed';
-import { buildFeedRows, feedNoun, type FeedGrouping, type FeedOpen, type FeedRow } from '../../../shared/cityFeedGroups';
+import { neighborRows, type FeedGrouping, type NeighborRow } from '../../../shared/cityFeedGroups';
 
-/** The rows of one list. `list` holds neighbors' pages, from usePostPages with excludeOwn. */
-export function useFeed({ uid, city, template, grouping, list, open, reloadKey }: {
+/** What a list needs besides neighbors' pages: the home's pinned safety posts, or
+ *  a category's own live posts. */
+interface Extra { posts: CityPost[]; dogs: PackDayAttendee[]; blocked: Set<string> }
+
+async function loadPinned(city: string, uid: string): Promise<Extra> {
+  const blocked = await getBlockedUserIds(uid);
+  const leftOut = new Set([...blocked, uid]);
+  // By type, so an older warning is not lost behind the first page.
+  const pages = await Promise.all(PINNED_TEMPLATES.map((template) => loadPostsPage({ city, template, blocked: leftOut })));
+  const posts = pinnedSafety(pages.flatMap((p) => p.posts), uid, blocked, Date.now());
+  return { posts, blocked, dogs: await loadDogCards([...new Set(posts.map((p) => p.authorUid))]) };
+}
+
+/** Neighbors' live posts this list can show, by query. */
+async function countNeighbors(city: string, uid: string, home: boolean, template?: PostTemplate): Promise<number> {
+  const blocked = await getBlockedUserIds(uid);
+  if (!home) return loadNeighborCount(city, uid, blocked, template);
+  // The home lists safety posts only when pinned.
+  const [all, ...skipped] = await Promise.all(
+    [undefined, ...PINNED_TEMPLATES].map((t) => loadNeighborCount(city, uid, blocked, t)),
+  );
+  return Math.max(0, skipped.reduce((n, s) => n - s, all));
+}
+
+/** One Neigh-barks list. `list` holds neighbors' pages, from usePostPages with excludeOwn. */
+export function useNeighbors({ uid, city, home, template, grouping, list, all, reloadKey }: {
   uid: string | undefined;
   /** undefined: nothing to read. */
   city: string | undefined;
+  /** The home: safety posts pinned on top, closed posts left out. */
+  home?: boolean;
   /** undefined: every category. */
   template?: PostTemplate;
   grouping?: FeedGrouping;
   list: ReturnType<typeof usePostPages>['list'];
-  open: FeedOpen;
+  /** "See all" was tapped. */
+  all: boolean;
   /** Changes to read again. */
   reloadKey: string | number;
 }) {
-  const [own, setOwn] = useState<{ posts: CityPost[]; dogs: PackDayAttendee[] } | null>(null);
+  const [extra, setExtra] = useState<Extra | null>(null);
   const [failed, setFailed] = useState(false);
   const [count, setCount] = useState<number>();
 
   useEffect(() => onPostChanged((id, post) => {
-    setOwn((o) => o && { ...o, posts: applyPostChanges(o.posts, new Map([[id, post]])) });
+    setExtra((e) => e && { ...e, posts: applyPostChanges(e.posts, new Map([[id, post]])) });
   }), []);
 
   // Another member or category: nothing on screen carries over.
-  useEffect(() => { setOwn(null); setCount(undefined); }, [uid, city, template]);
+  useEffect(() => { setExtra(null); setCount(undefined); }, [uid, city, template]);
 
   // On focus, so a post made, closed or blocked elsewhere shows on the way back.
   useFocusEffect(useCallback(() => {
@@ -48,100 +74,87 @@ export function useFeed({ uid, city, template, grouping, list, open, reloadKey }
     const saved = trackPostChanges();
     void (async () => {
       try {
-        const [posts, dogs] = await Promise.all([loadOwnPosts(uid), loadDogCards([uid])]);
-        if (active) setOwn({ posts: saved.apply(posts), dogs });
+        const next = home
+          ? await loadPinned(city, uid)
+          : { posts: await loadOwnPosts(uid), dogs: [], blocked: new Set<string>() };
+        if (active) setExtra({ ...next, posts: saved.apply(next.posts) });
       } catch (error) {
-        console.warn('Failed to load your posts:', error);
+        console.warn('Failed to load posts:', error);
         if (active) setFailed(true);
       } finally {
         saved.stop();
       }
     })();
-    // On its own: without it the heading counts what has loaded.
-    getBlockedUserIds(uid)
-      .then((blocked) => loadNeighborCount(city, uid, blocked, template))
+    // On its own: without it "See all" has no number.
+    countNeighbors(city, uid, !!home, template)
       .then((n) => { if (active) setCount(n); })
       .catch((error) => console.warn('Failed to count posts:', error));
     return () => { active = false; };
-  }, [uid, city, template, reloadKey]));
+  }, [uid, city, home, template, reloadKey]));
 
   const now = Date.now();
-  const kind = template ?? 'all';
-  const mine = own && splitOwnPosts(own.posts.filter((p) => !template || p.template === template), now);
-  // Blocked authors are left out here too, so no heading stands over nothing.
-  const theirs = list && sortForList(kind, list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now);
-  const rows = buildFeedRows({
-    noun: feedNoun(kind),
-    mine: mine && { posts: sortForList(kind, mine.posts, now), past: mine.past },
-    theirs,
-    theirCount: count,
-    hasMore: !!list?.cursor,
-    open,
-    grouping,
-    nowMs: now,
+  const blocked = list?.blocked ?? extra?.blocked ?? new Set<string>();
+  const skip = home ? PINNED_TEMPLATES : [];
+  const pinned = home && extra && uid ? pinnedSafety(extra.posts, uid, blocked, now) : [];
+  // Blocked authors are left out here too. The home waits for its pinned posts
+  // (or their failure), so it never calls a street with a warning quiet.
+  const theirs = list && (!home || extra || failed)
+    ? sortForList(template ?? 'all', list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now)
+    : null;
+  const loaded = theirs?.filter((p) => !skip.includes(p.template) && !(home && p.closedAtMs > 0)).length ?? 0;
+  const { rows, short } = neighborRows({
+    theirs, pinned, count: count === undefined ? undefined : Math.max(count, loaded),
+    hasMore: !!list?.cursor, all, hideClosed: !!home, skip, grouping, nowMs: now,
   });
-  return {
-    rows, failed,
-    loadingOwn: !own && !failed,
-    loadingTheirs: !theirs,
-    blocked: list?.blocked ?? new Set<string>(),
-    dogs: [...(own?.dogs ?? []), ...(list?.dogs ?? [])],
-  };
+  const ownLive = home || !extra ? 0
+    : extra.posts.filter((p) => (!template || p.template === template) && isPostLive(p, now) && !p.closedAtMs).length;
+  // Without the pinned posts the home can't claim nothing is up.
+  const shown = home && failed && !extra ? rows.filter((r) => r.kind !== 'quiet') : rows;
+  return { rows: shown, short, failed, loading: !theirs, ownLive, blocked, dogs: [...(extra?.dogs ?? []), ...(list?.dogs ?? [])] };
 }
 
-export function FeedRowView({ row, feed, uid, open, setOpen, reload, postButton }: {
-  row: FeedRow;
-  feed: ReturnType<typeof useFeed>;
+export function NeighborRowView({ row, feed, uid, compact, quiet, onSeeAll, reload }: {
+  row: NeighborRow;
+  feed: ReturnType<typeof useNeighbors>;
   uid: string;
-  open: FeedOpen;
-  setOpen: (open: FeedOpen) => void;
+  compact?: boolean;
+  /** What stands there when no neighbor has anything up. */
+  quiet: ReactNode;
+  onSeeAll: () => void;
   reload: () => void;
-  /** Shown with the line saying nothing here is yours. */
-  postButton: ReactNode;
 }) {
-  if (row.kind === 'section') {
-    return (
-      <>
-        {/* Your posts still loading: say so above neighbors' heading. */}
-        {row.section === 'neighbors' && open.yours && feed.loadingOwn && <ActivityIndicator color={colors.ink} style={styles.block} />}
-        <Pressable
-          style={({ pressed }) => [styles.heading, pressed && styles.pressed]}
-          onPress={() => setOpen({ ...open, [row.section]: !row.open })}
-          accessibilityRole="button" accessibilityLabel={row.title} accessibilityState={{ expanded: row.open }}
-        >
-          <Heading size={row.section === 'past' ? 20 : 24} style={styles.grow}>{row.title}</Heading>
-          <Glyph name={row.open ? 'chevron-up' : 'chevron-down'} size={24} />
-        </Pressable>
-        {row.section === 'neighbors' && row.open && feed.loadingTheirs && <ActivityIndicator color={colors.ink} style={styles.block} />}
-      </>
-    );
-  }
   if (row.kind === 'sub') return <Heading size={19} style={styles.block}>{row.title}</Heading>;
-  if (row.kind === 'post') {
-    return (
-      <PostCard
-        post={row.post} uid={uid} blocked={feed.blocked}
-        dog={feed.dogs.find((d) => d.uid === row.post.authorUid)}
-        // A changed post arrives through onPostChanged.
-        onChanged={(updated) => { if (!updated) reload(); }}
-      />
-    );
-  }
+  if (row.kind === 'quiet') return <Paper style={styles.quiet}><Heading size={22}>Be the first to bark</Heading>{quiet}</Paper>;
   if (row.kind === 'seeAll') {
-    return <PaperButton small label="See all" onPress={() => setOpen({ ...open, all: true })} style={styles.block} />;
+    return <PaperButton small label={row.count ? `See all ${row.count}` : 'See all'} onPress={onSeeAll} style={styles.block} />;
   }
   return (
-    <Paper style={styles.empty}>
-      <Text style={type.soft}>{row.kind === 'noneMine' ? 'Nothing of yours here right now.' : 'Nothing from neighbors right now.'}</Text>
-      {row.kind === 'noneMine' ? postButton : <PaperButton small label="Check again" icon="refresh" onPress={reload} />}
-    </Paper>
+    <PostCard
+      post={row.post} uid={uid} blocked={feed.blocked} compact={compact}
+      dog={feed.dogs.find((d) => d.uid === row.post.authorUid)}
+      // A changed post arrives through onPostChanged.
+      onChanged={(updated) => { if (!updated) reload(); }}
+    />
+  );
+}
+
+/** "You have N posts here", the way from a category to your own. */
+export function OwnPostsRow({ count }: { count: number }) {
+  if (count === 0) return null;
+  return (
+    <Pressable onPress={() => router.push('/pack/mine')} accessibilityRole="button" style={({ pressed }) => [styles.block, pressed && styles.pressed]}>
+      <Paper style={styles.own}>
+        <Text style={[type.strong, styles.grow]}>{`You have ${count} ${count === 1 ? 'post' : 'posts'} here`}</Text>
+        <Glyph name="chevron-right" size={20} />
+      </Paper>
+    </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, marginBottom: 10 },
-  grow: { flex: 1, minWidth: 0 },
   block: { marginBottom: 14 },
-  empty: { gap: 10, marginBottom: 14 },
+  quiet: { gap: 10, marginBottom: 14 },
+  own: { flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44 },
+  grow: { flex: 1, minWidth: 0 },
   pressed: { opacity: 0.85 },
 });

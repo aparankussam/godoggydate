@@ -33,6 +33,8 @@ interface Props {
 export default function Composer({ template: fixed, onPosted, onCancel }: Props) {
   const { user, profile } = useSession();
   const uid = user?.uid;
+  // Any successful post shows itself in My Barks.
+  const posted = () => { onPosted(); router.push('/pack/mine'); };
   const city = profile?.city?.trim();
   const [chosen, setChosen] = useState<PostTemplate | null>(null);
   const template = fixed ?? chosen;
@@ -102,7 +104,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
     postingRef.current = false;
     setPosting(false);
     if (err) { setPostError(err); return; }
-    onPosted();
+    posted();
   }
 
   if (!template) {
@@ -117,8 +119,8 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
     );
   }
 
-  if (template === 'walk_buddy') return <WalkForm onPosted={onPosted} onCancel={onCancel} />;
-  if (template === 'recommend') return <SpotAskForm onAsked={onPosted} onCancel={onCancel} />;
+  if (template === 'walk_buddy') return <WalkForm onPosted={posted} onCancel={onCancel} />;
+  if (template === 'recommend') return <SpotAskForm onAsked={posted} onCancel={onCancel} />;
 
   return (
     <Paper style={formStyles.form}>
