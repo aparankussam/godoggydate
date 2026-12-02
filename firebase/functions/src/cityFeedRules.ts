@@ -21,7 +21,7 @@ export const POST_TEMPLATES: Record<
   recommend: { label: 'Sniff Spots', emoji: '⭐', prompt: 'Which kind of place are you looking for?', placeRequired: false, expiryHours: 7 * 24 },
   free_lend: { label: 'Up for Grabs', emoji: '🎁', prompt: 'What are you giving away or lending?', placeRequired: false, expiryHours: 7 * 24 },
   walk_buddy: { label: 'Walkies', emoji: '🦮', prompt: 'When and where are you walking?', placeRequired: true, expiryHours: 24 },
-  found_dog: { label: 'Found a Pup', emoji: '🔎', prompt: 'Where did you find a dog? Describe them.', placeRequired: true, expiryHours: 72 },
+  found_dog: { label: 'Found a Dog', emoji: '🔎', prompt: 'Where did you find a dog? Describe them.', placeRequired: true, expiryHours: 72 },
   heads_up: { label: 'Heads Up', emoji: '⚠️', prompt: 'What should dog owners nearby watch out for? A coyote, a loose dog, algae, glass or poison bait.', placeRequired: true, expiryHours: 48 },
   sitter_swap: { label: 'Sitter Swap', emoji: '🤝', prompt: 'Need a sitter, or can you help? Neighbors trade dog-sitting, no money. Say when.', placeRequired: false, expiryHours: 7 * 24 },
 };
@@ -347,7 +347,7 @@ export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: Response
 };
 
 /** A claimed post takes no new one-taps, nor does one with a standing pick,
- *  except Found a Pup: the real owner must still be able to speak up. */
+ *  except Found a Dog: the real owner must still be able to speak up. */
 export function takesNoAnswers(post: { template: PostTemplate; claimed: boolean; pickedAtMs: number }): boolean {
   return post.claimed || (post.pickedAtMs > 0 && post.template !== 'found_dog');
 }

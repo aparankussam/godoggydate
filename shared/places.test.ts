@@ -70,3 +70,8 @@ test('"go here" counts only from the privacy threshold', () => {
   assert.equal(goHereLine(PLACE_MIN_OWNERS - 1), null);
   assert.equal(goHereLine(null), null);
 });
+
+test('place tiles use the new icons', async () => {
+  const { PLACE_ICONS } = await import('./placeIcons.ts');
+  assert.deepEqual(Object.values(PLACE_ICONS), ['medical-bag', 'content-cut', 'bed', 'whistle', 'tree', 'store', 'account-heart', 'map-marker']);
+});

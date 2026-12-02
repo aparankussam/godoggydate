@@ -429,7 +429,7 @@ test('contact details, however they are spaced', () => {
     'Crate 24 x 18 in, 2 years old', 'Between 9:30 and 11:45 (ish)']) assert.equal(hasContactDetails(t), false, t);
 });
 
-test('a standing pick stops new answers, except on Found a Pup', () => {
+test('a standing pick stops new answers, except on Found a Dog', () => {
   const g = { authorUid: 'a', uid: 'z', expiresAtMs: 10, closedAtMs: 0, claimed: false, pickedAtMs: 3, nowMs: 5, profileComplete: true, blocked: false };
   const taken = { ok: false, message: 'This one is already taken care of.' };
   assert.deepEqual(responseGate({ ...g, template: 'free_lend', kind: 'want' }), taken);
@@ -754,4 +754,8 @@ test('cardActions: one next step, the rest behind the menu', () => {
   assert.deepEqual(cardActions({ ...own, past: true, post: uPost('a') }), { next: null, more: ['delete'] });
   assert.deepEqual(cardActions({ ...own, post: uPost('a', { closedAtMs: 5 }) }), { next: null, more: ['delete'] });
   assert.deepEqual(cardActions({ ...own, own: false, post: uPost('a') }), { next: null, more: ['report'] });
+});
+
+test('the found-dog category reads Found a Dog', () => {
+  assert.equal(POST_TEMPLATES.found_dog.label, 'Found a Dog');
 });

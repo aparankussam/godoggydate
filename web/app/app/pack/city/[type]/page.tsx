@@ -91,7 +91,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
   }, []);
 
-  // Open alerts head the Found a Pup list.
+  // Open alerts head the Found a Dog list.
   const city = member?.city;
   useEffect(() => {
     if (!uid || !city || template !== 'found_dog') return undefined;

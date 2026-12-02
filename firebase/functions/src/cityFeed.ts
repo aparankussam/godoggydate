@@ -195,7 +195,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
     let photoPath = '';
     if (photoUrl) {
       if (!PHOTO_TEMPLATES.includes(template)) {
-        throw new HttpsError('invalid-argument', 'Photos go on Up for Grabs and Found a Pup only.');
+        throw new HttpsError('invalid-argument', 'Photos go on Up for Grabs and Found a Dog only.');
       }
       photoPath = storagePhotoObjectPath(photoUrl, photoUrlPolicy()) ?? '';
       if (!photoPath.startsWith(`cityPosts/${uid}/`) || photoPath.includes('..')) {
@@ -236,7 +236,7 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
       activityAtMs: now,
       expiresAtMs: postExpiresAtMs(template, now, startsAtMs),
     });
-    // "Found a Pup" meets "Lost dog": every owner with an open alert in this city
+    // "Found a Dog" meets "Lost dog": every owner with an open alert in this city
     // hears about it straight away, so the two sides of a reunion find each other.
     if (template === 'found_dog' && city) {
       try {

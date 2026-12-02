@@ -68,7 +68,7 @@ export async function createCityPost(input: {
   /** Walkies: the start, with the poster's wall-clock day ('YYYY-MM-DD') and time ('HH:MM'). */
   startsAtMs?: number; localDate?: string; localTime?: string;
   swap?: SitterSwap;
-  /** From uploadPostPhoto; Up for Grabs and Found a Pup only. */
+  /** From uploadPostPhoto; Up for Grabs and Found a Dog only. */
   photoUrl?: string;
 }): Promise<string | null> {
   const fields = validatePostFields(input);

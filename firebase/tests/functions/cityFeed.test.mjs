@@ -556,7 +556,7 @@ describe('picks and private chats', () => {
     assert.ok((await third.reply({ postId, text: 'Is it still there?' })).replyId);
   });
 
-  test('a picked Found a Pup still takes new answers, so the real owner can speak up', async () => {
+  test('a picked Found a Dog still takes new answers, so the real owner can speak up', async () => {
     const p = await pickedPost('found_dog', 'mine');
     const [owner, witness] = [await member(), await member()];
     await owner.respond({ postId: p.postId, kind: 'mine' });
@@ -863,7 +863,7 @@ describe('stage 5 posting', () => {
     assert.equal(post.photoUrl, photoUrl(uid));
     assert.equal(post.photoPath, `cityPosts/${uid}/1.jpg`);
     await refuses(create(uid, { template: 'ask', text: 'Vet?', place: '', photoUrl: photoUrl(uid) }),
-      'invalid-argument', 'Photos go on Up for Grabs and Found a Pup only.');
+      'invalid-argument', 'Photos go on Up for Grabs and Found a Dog only.');
     const bad = 'That photo didn’t upload properly. Try adding it again.';
     await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(other.uid) }), 'invalid-argument', bad);
     await refuses(create(uid, { template: 'free_lend', text: 'Leash', place: '', photoUrl: photoUrl(uid, 'other.appspot.com') }), 'invalid-argument', bad);

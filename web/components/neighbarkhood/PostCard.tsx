@@ -172,7 +172,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
   const picks = own && !closed && !past ? pickEnding(post.template) : null;
-  // A picked Found a Pup still takes "Might be mine", so it isn't shown as claimed.
+  // A picked Found a Dog still takes "Might be mine", so it isn't shown as claimed.
   const claimed = takesNoAnswers(post);
   // Hidden until read, and never names a blocked member.
   const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
