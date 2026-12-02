@@ -5,14 +5,14 @@
 // "Bark" button belongs to the page (app/app/pack/page.tsx).
 // Mirrors mobile/components/neighbarkhood/FrontScreen.tsx.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import LostAlertCard from '../LostAlertCard';
 import PostGroups from './PostGroups';
 import MorePosts from './MorePosts';
 import { usePostPages } from './usePostPages';
 import CategoryGrid, { CategorySheet, CollapsedBar, type Tile } from './CategoryGrid';
-import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
+import { TEMPLATE_ORDER } from './templates';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { isTileEmpty, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
@@ -24,6 +24,8 @@ interface Props {
   uid: string; city: string | undefined; state?: string; unread: boolean;
   /** Opens the post form; without it (an unfinished profile) none is offered. */
   onPost?: () => void;
+  /** The round lost-dog button for the collapsed bar; none for a memorial profile. */
+  siren?: ReactNode;
 }
 
 export default function FrontScreen({ city, ...rest }: Props) {
@@ -38,7 +40,7 @@ export default function FrontScreen({ city, ...rest }: Props) {
   return <Home key={city} city={city} {...rest} />;
 }
 
-function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
+function Home({ uid, city, state, unread, onPost, siren }: Props & { city: string }) {
   const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
   // For the Sniff Spots tile's number of places.
   const cityKey = state?.trim() ? placeCityKey(city, state.trim()) : undefined;
@@ -111,13 +113,13 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
   const tiles: Tile[] = [
     {
-      type: 'all', label: 'All', icon: 'view-grid', count: counts?.all, newCount: newTotal, empty: counts?.all === 0,
+      type: 'all', label: 'All', count: counts?.all, newCount: newTotal, empty: counts?.all === 0,
       detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : newTotal > 0 ? `${newTotal} new` : 'Nothing new',
     },
     ...TEMPLATE_ORDER.map((k) => {
       const c = counts?.byTemplate[k];
       return {
-        type: k, label: POST_TEMPLATES[k].label, icon: TEMPLATE_ICONS[k], count: c?.count, newCount: c?.newCount ?? 0,
+        type: k, label: POST_TEMPLATES[k].label, count: c?.count, newCount: c?.newCount ?? 0,
         empty: !!c && isTileEmpty(k, c.count, c.places),
         detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
       };
@@ -126,7 +128,7 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
 
   return (
     <div>
-      {collapsed && <CollapsedBar newTotal={newTotal} unread={unread} onOpen={() => setSheetOpen(true)} />}
+      {collapsed && <CollapsedBar newTotal={newTotal} unread={unread} siren={siren} onOpen={() => setSheetOpen(true)} />}
       {sheetOpen && (
         <CategorySheet
           tiles={tiles}

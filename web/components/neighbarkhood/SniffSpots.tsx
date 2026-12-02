@@ -1,8 +1,8 @@
 'use client';
 // web/components/neighbarkhood/SniffSpots.tsx
-// The top of the Sniff Spots category: category tiles, then your spots and
-// neighbors' spots, each with a one-tap "We go here", and the form to add one.
-// The "Neighbors asking" requests are ordinary posts the category page passes in.
+// The top of the Sniff Spots category: category tiles, then neighbors' requests,
+// your spots and neighbors' spots, each with a one-tap "We go here", and the form
+// to add one. The "Neighbors asking" requests are ordinary posts the category page passes in.
 // Mirrors mobile/components/neighbarkhood/SniffSpots.tsx.
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
@@ -10,6 +10,7 @@ import Link from 'next/link';
 import { Icon } from '../icons';
 import WhereWeGoSection, { removeSpotQuestion, spotsSharingCopy } from '../WhereWeGoSection';
 import { FormError } from './formParts';
+import { CREAM, INK, PLACE_COLORS, PlaceArt } from './TileArt';
 import {
   listCityPackDays, listCityPlaces, listMyPlaceTags, listNewSpots, placeErrorMessage, removePlaceTag, tagPlace, type MyPlaceTag,
 } from '../../lib/places';
@@ -18,31 +19,33 @@ import {
   goHereLine, groupSpots, packDayParks, placeCityKey, placeIdFor, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, PLACE_TOP_NEIGHBORS,
   spotLine, type PlaceCategory, type SpotRow,
 } from '../../../shared/places';
-import { PLACE_ICONS } from '../../../shared/placeIcons';
 
 interface Loaded { rows: SpotRow[]; tags: MyPlaceTag[] }
 type Group = 'asking' | 'yours' | 'neighbors';
 
+/** Your spots and neighbors' requests listed before "See all". */
+export const PLACE_TOP_YOURS = 2;
+export const ASKS_SHOWN = 2;
+
 const NOTE = 'text-[15px] font-extrabold text-brown-mid';
 const FILTERS = [
-  { key: null, label: 'All', icon: 'view-grid' as const },
-  ...PLACE_CATEGORY_KEYS.map((key) => ({ key, label: PLACE_CATEGORIES[key].label, icon: PLACE_ICONS[key] })),
+  { key: null, label: 'All' },
+  ...PLACE_CATEGORY_KEYS.map((key) => ({ key, label: PLACE_CATEGORIES[key].label })),
 ];
 
 /** `reloadToken`: a new one reads the places again.
- *  `asking`: the open requests, listed above your spots when `askingCount` is over 0.
+ *  `asking`: the open requests, one node each, listed above your spots.
  *  `onAsk`: shows "Ask neighbors" at the top. */
-export default function SniffSpots({ uid, city, state, reloadToken, asking, askingCount = 0, onAsk }: {
+export default function SniffSpots({ uid, city, state, reloadToken, asking = [], onAsk }: {
   uid: string; city: string; state: string | undefined; reloadToken: number;
-  asking?: ReactNode; askingCount?: number; onAsk?: () => void;
+  asking?: ReactNode[]; onAsk?: () => void;
 }) {
   const cityKey = state ? placeCityKey(city, state) : null;
   const [data, setData] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<PlaceCategory | null>(null); // null: All
   const [adding, setAdding] = useState(false);
-  const [closed, setClosed] = useState<Partial<Record<Group, boolean>>>({}); // all open at first
-  const [seeAll, setSeeAll] = useState(false);
+  const [all, setAll] = useState<Partial<Record<Group, boolean>>>({}); // "See all" taps
   const listRef = useRef<HTMLDivElement>(null);
   const [saving, setSaving] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -102,10 +105,14 @@ export default function SniffSpots({ uid, city, state, reloadToken, asking, aski
 
   const { yours, neighbors } = groupSpots(data?.rows ?? [], data?.tags ?? [], filter);
   const used = new Set([...(data?.rows ?? []), ...(data?.tags ?? [])].map((r) => r.category));
+  const asks = asking.length;
 
   function spot(row: SpotRow, own: boolean) {
     return (
       <li key={row.placeId} className="card flex items-center gap-2.5 p-3">
+        <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl border-2 border-brown" style={{ backgroundColor: PLACE_COLORS[row.category] ?? PLACE_COLORS.other }}>
+          <PlaceArt category={row.category in PLACE_COLORS ? row.category : 'other'} color={INK} />
+        </span>
         {/* The place's page has its map link, Pack Days and "Report this place". */}
         <Link
           href={`/app/places/${encodeURIComponent(row.placeId)}?name=${encodeURIComponent(row.name)}&city=${encodeURIComponent(row.city ?? city)}`}
@@ -131,20 +138,20 @@ export default function SniffSpots({ uid, city, state, reloadToken, asking, aski
     );
   }
 
-  function section(key: Group, title: string, count: number, children: ReactNode) {
-    const open = !closed[key];
+  /** A heading, the first `limit` items, and "See all N" opening the rest in place. */
+  function section(key: Group, title: string, items: ReactNode[], limit: number, empty?: string, footer?: ReactNode) {
     return (
       <section className="space-y-2">
-        <h2 className="font-display text-[22px] leading-none text-brown">
-          <button
-            type="button" aria-expanded={open} onClick={() => setClosed((c) => ({ ...c, [key]: open }))}
-            className="flex min-h-[44px] w-full items-center justify-between gap-2 text-left"
-          >
-            {title} ({count})
-            <Icon name={open ? 'chevron-up' : 'chevron-down'} size={22} />
-          </button>
-        </h2>
-        {open && children}
+        <h2 className="font-display text-[22px] leading-none text-brown">{title}</h2>
+        {items.length === 0
+          ? <p className={`card p-4 ${NOTE}`}>{empty}</p>
+          : key === 'asking'
+            ? <div className="space-y-3">{all[key] ? items : items.slice(0, limit)}</div>
+            : <ul className="space-y-2">{all[key] ? items : items.slice(0, limit)}</ul>}
+        {!all[key] && items.length > limit && (
+          <button type="button" className="chip min-h-[44px] px-4" onClick={() => setAll((a) => ({ ...a, [key]: true }))}>See all {items.length}</button>
+        )}
+        {footer}
       </section>
     );
   }
@@ -173,23 +180,25 @@ export default function SniffSpots({ uid, city, state, reloadToken, asking, aski
             <WhereWeGoSection
               city={city}
               // Shows the new spot, whatever was picked or closed.
-              onAdded={() => { setFilter(null); setClosed((c) => ({ ...c, yours: false })); void load(); }}
+              onAdded={() => { setFilter(null); setAll({ yours: true }); void load(); }}
             />
           )}
-          <div role="group" aria-label="Place category" className="grid grid-cols-3 gap-y-1.5 rounded-[22px] border-2 border-brown bg-cream px-0.5 py-2">
+          <div role="group" aria-label="Place category" className="mx-auto grid w-full max-w-xs grid-cols-3 gap-2">
             {FILTERS.map((f) => {
               const selected = filter === f.key;
               const empty = !!data && (f.key ? !used.has(f.key) : used.size === 0);
+              const color = selected ? CREAM : INK;
               return (
                 <button
                   key={f.label} type="button" aria-pressed={selected} aria-label={empty ? `${f.label}, no spots yet` : f.label}
-                  onClick={() => { setFilter(f.key); setSeeAll(false); }}
-                  className="flex min-h-[62px] min-w-0 flex-col items-center gap-1 px-0.5 text-brown"
+                  onClick={() => { setFilter(f.key); setAll({}); }}
+                  className="flex aspect-square min-w-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-brown p-1"
+                  style={{ backgroundColor: selected ? INK : f.key ? PLACE_COLORS[f.key] : CREAM, color }}
                 >
-                  <span className={`flex h-9 w-9 items-center justify-center rounded-full border-2 border-brown ${selected ? 'bg-brown text-cream' : empty ? 'border-dashed bg-cream-dark' : 'bg-note'}`}>
-                    <Icon name={f.icon} size={20} />
+                  <span className={empty && !selected ? 'opacity-[0.45]' : ''}>
+                    {f.key ? <PlaceArt category={f.key} color={color} /> : <span aria-hidden="true" className="flex h-8 items-center"><Icon name="view-grid" size={28} /></span>}
                   </span>
-                  <span className="max-w-full text-center text-[12px] font-black leading-tight">{f.label}</span>
+                  <span className="max-w-full break-words text-center text-[12px] font-black leading-tight">{f.label}</span>
                 </button>
               );
             })}
@@ -203,25 +212,14 @@ export default function SniffSpots({ uid, city, state, reloadToken, asking, aski
           <FormError>{error}</FormError>
         </>
       )}
-      {askingCount > 0 && section('asking', 'Neighbors asking', askingCount, <div className="space-y-3">{asking}</div>)}
+      {asks > 0 && section('asking', 'Neighbors asking', asking, ASKS_SHOWN)}
       {cityKey && !data && !failed && <p role="status" className={`py-4 text-center ${NOTE}`}>Loading…</p>}
       {cityKey && data && (
         <>
-          {section('yours', 'Your spots', yours.length, yours.length > 0
-            ? <ul className="space-y-2">{yours.map((row) => spot(row, true))}</ul>
-            : <p className={`card p-4 ${NOTE}`}>You haven’t added a spot here yet.</p>)}
-          {section('neighbors', 'Neighbors’ spots', neighbors.length, (
-            <>
-              {neighbors.length > 0
-                ? <ul className="space-y-2">{(seeAll ? neighbors : neighbors.slice(0, PLACE_TOP_NEIGHBORS)).map((row) => spot(row, false))}</ul>
-                : <p className={`card p-4 ${NOTE}`}>No neighbors’ spots here yet.</p>}
-              {!seeAll && neighbors.length > PLACE_TOP_NEIGHBORS && (
-                <button type="button" className="chip min-h-[44px] px-4" onClick={() => setSeeAll(true)}>See all</button>
-              )}
-              {/* Stays by the "We go here" buttons; the open form says this itself. */}
-              {!adding && <p className={NOTE}>{spotsSharingCopy(city)}</p>}
-            </>
-          ))}
+          {section('yours', 'Your sniffs', yours.map((row) => spot(row, true)), PLACE_TOP_YOURS, 'You haven’t added a spot here yet.')}
+          {section('neighbors', 'Neigh-sniffs', neighbors.map((row) => spot(row, false)), PLACE_TOP_NEIGHBORS, 'No neighbors’ spots here yet.',
+            // Stays by the "We go here" buttons; the open form says this itself.
+            !adding && <p className={NOTE}>{spotsSharingCopy(city)}</p>)}
         </>
       )}
     </div>

@@ -25,7 +25,7 @@ import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, wa
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 import { FEED_OPEN_AT_FIRST, feedPages } from '../../../../../../shared/cityFeedGroups';
 
-interface Member { city: string | undefined; state: string | undefined; canPost: boolean; dogName: string }
+interface Member { city: string | undefined; state: string | undefined; canPost: boolean }
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -74,7 +74,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
       const profile = await getUserDogProfile(uid!);
       const city = profile?.city?.trim() || undefined;
       const state = profile?.state?.trim() || undefined;
-      setMember({ city, state, canPost: isProfileComplete(profile), dogName: profile?.name?.trim() || 'Your dog' });
+      setMember({ city, state, canPost: isProfileComplete(profile) });
       return city;
     },
   });
@@ -124,7 +124,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     body = (
       <div className="px-4 pb-10">
         <Composer
-          uid={user.uid} city={member.city} dogName={member.dogName} template={template}
+          uid={user.uid} city={member.city} template={template}
           onCancel={() => setComposing(false)}
           onPosted={() => { setComposing(false); reload(); }}
         />
@@ -138,15 +138,15 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           {spots && member?.city && (
             <SniffSpots
               uid={user.uid} city={member.city} state={member.state} reloadToken={version}
-              onAsk={() => setComposing(true)} askingCount={asks.length}
-              asking={list && asks.map((post) => (
+              onAsk={() => setComposing(true)}
+              asking={list ? asks.map((post) => (
                 <PostCard
                   key={post.id} post={post} uid={user.uid} blocked={list.blocked}
                   dog={list.dogs.find((d) => d.uid === post.authorUid)}
                   // A changed post arrives through onPostChanged.
                   onChanged={(updated) => { if (!updated) reload(); }}
                 />
-              ))}
+              )) : []}
             />
           )}
           {!spots && member?.city && (

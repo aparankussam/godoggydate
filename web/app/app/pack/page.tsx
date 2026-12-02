@@ -196,15 +196,16 @@ export default function PackDaysPage() {
 
         {view === 'feed' && profile !== undefined && (
           <>
-            {/* The Bark chooser holds this button; without Bark it has to show here. */}
-            {(!canHost || !myCity) && <LostDogButton uid={authUser.uid} dogName={dogName} />}
+            {/* Never behind a finished profile or a city. */}
+            {!profile?.memorialSince && <LostDogButton uid={authUser.uid} dogName={dogName} />}
             {barking && myCity
               // Closing the form remounts the front screen, which reloads its counts.
-              ? <Composer uid={authUser.uid} city={myCity} dogName={dogName} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
+              ? <Composer uid={authUser.uid} city={myCity} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
               : (
                 <FrontScreen
                   uid={authUser.uid} city={myCity} state={profile?.state} unread={unread}
                   onPost={canHost ? () => setBarking(true) : undefined}
+                  siren={profile?.memorialSince ? undefined : <LostDogButton uid={authUser.uid} dogName={dogName} compact round />}
                 />
               )}
           </>
