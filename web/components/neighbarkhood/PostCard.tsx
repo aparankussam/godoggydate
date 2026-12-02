@@ -178,8 +178,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const closed = post.closedAtMs > 0;
   // Null when the newest replier is blocked, which hides the count and the preview.
   const activity = latestActivity(post, blocked);
-  // The post page lists every visible reply instead.
-  const reply = !showWho && !compact && !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
   // A picked Found a Dog still takes "Might be mine", so it isn't shown as claimed.
   const claimed = takesNoAnswers(post);
@@ -332,14 +330,29 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     : past ? `Ended ${ago(post.expiresAtMs)}`
       : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
   const brief = [when && post.place ? `${when} · ${post.place}` : when, note].filter(Boolean).join(' — ');
+  const meta = `${template.label} · ${closed || past ? age : claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
   // Your own post leads with what you wrote; a neighbor's with their dog's name.
   const compactHead = (
     <Link href={`/app/pack/post/${post.id}`} className="block min-h-[44px] space-y-1">
-      <span className="flex items-baseline gap-1.5">
-        <span className="min-w-0 truncate text-[16px] font-black text-brown">{own ? brief || template.label : dogName}</span>
-        <span className="flex-none text-[13px] font-bold text-brown-mid">· {template.label} · {closed || past ? age : claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}</span>
-      </span>
-      {!own && !!brief && <span className="line-clamp-2 break-words text-[16px] font-bold text-brown">{brief}</span>}
+      {own ? (
+        <>
+          <span className="line-clamp-2 break-words text-[16px] font-black text-brown">{brief || template.label}</span>
+          <span className="block text-[13px] font-bold text-brown-mid">{meta}</span>
+        </>
+      ) : (
+        <>
+          <span className="flex items-center gap-2">
+            {dog?.photo
+              // eslint-disable-next-line @next/next/no-img-element
+              ? <img src={dog.photo} alt="" className="h-7 w-7 flex-none rounded-full border-2 border-brown object-cover" />
+              : <Icon name="paw" size={20} className="text-brown" />}
+            <span className="min-w-0 truncate text-[16px] font-black text-brown">{dogName}</span>
+            <span className="flex-none text-[13px] font-bold text-brown-mid">· {meta}</span>
+          </span>
+          {!!brief && <span className="line-clamp-2 break-words text-[16px] font-bold text-brown">{brief}</span>}
+          {!past && !!post.place && !when && <span className="block truncate text-[13px] font-bold text-brown-mid">{post.place}</span>}
+        </>
+      )}
     </Link>
   );
 
@@ -388,7 +401,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             return line ? <p key={o.kind} className="text-[15px] font-black text-brown">{line}</p> : null;
           })}
         </div>
-        {reply?.kind === 'replied' && <p className="break-words text-[14px] font-bold text-brown-mid">{reply.actorName}: {shorten(reply.text, 80)}</p>}
         {loadFailed && !answers && (
           <div className="flex flex-wrap items-center gap-2">
             <p role="alert" className="text-[14px] font-black text-brown">We couldn’t load the answers.</p>
