@@ -1,23 +1,26 @@
-// The Neighbarkhood home: lost dogs, the category tiles, then your posts and your
-// neighbors'.
+// The Neighbarkhood home: lost dogs, the category tiles, then Neigh-barks.
 // Its header, collapsed bar and pinned "Bark" button belong to the tab
 // (app/(tabs)/pack.tsx), which also owns the scrolling.
 
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { ActivityIndicator, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
 import CategoryGrid, { newTotal } from './CategoryGrid';
-import { FeedRowView, useFeed } from './PostGroups';
+import { NeighborRowView, useNeighbors } from './PostGroups';
+import { TEMPLATE_GLYPHS } from './templates';
 import { MorePosts, usePostPages } from './usePostPages';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
+import { POST_TEMPLATES } from '../../../shared/cityFeed';
 import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
 import { placeCityKey } from '../../../shared/places';
-import { FEED_OPEN_AT_FIRST, feedPages } from '../../../shared/cityFeedGroups';
 import { useSession } from '../../lib/session';
+
+/** What a quiet street is invited to post. */
+const FIRST_BARKS: PostTemplate[] = ['walk_buddy', 'ask', 'free_lend'];
 
 interface Props {
   uid: string;
@@ -32,14 +35,16 @@ interface Props {
   onGridEnd: (y: number) => void;
   /** Filled with what the tab calls when its scroll nears the end. */
   loadMoreRef: MutableRefObject<(() => void) | null>;
-  /** Opens the post form; without it (an unfinished profile) none is offered. */
-  onPost?: () => void;
+  /** Opens the post form on a type; without it (an unfinished profile) none is offered. */
+  onPost?: (template: PostTemplate) => void;
 }
 
 export default function FrontScreen({
   uid, city, reloadToken, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef, onPost,
 }: Props) {
-  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
+  const [all, setAll] = useState(false);
+  const allRef = useRef(all);
+  allRef.current = all;
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
@@ -49,7 +54,7 @@ export default function FrontScreen({
   const cityKey = city && state ? placeCityKey(city, state) : undefined;
   const pages = usePostPages('all', true);
   const { list, load, loadMore, moreFailed, paged } = pages;
-  const feed = useFeed({ uid, city, list, open, reloadKey: `${reloadToken}.${retry}` });
+  const feed = useNeighbors({ uid, city, home: true, list, all, reloadKey: `${reloadToken}.${retry}` });
   // What the list was last asked for; a change reloads it even after "Show more".
   const [asked] = useState<{ key: string }>(() => ({ key: '' }));
 
@@ -70,9 +75,9 @@ export default function FrontScreen({
           if (active) setCountsFailed(true);
         }
       })();
-      // Coming back from a post keeps the extra pages you had scrolled to.
+      // Coming back from a post keeps the extra pages you had scrolled to after "See all".
       const key = `${city}.${reloadToken}.${retry}`;
-      if (asked.key !== key || !paged.current) {
+      if (asked.key !== key || !paged.current || !allRef.current) {
         asked.key = key;
         void load();
       }
@@ -82,9 +87,12 @@ export default function FrontScreen({
 
   // shortcut: every loaded post is mounted in the tab's one scroller; virtualize if a city outgrows a few pages
   useEffect(() => {
-    loadMoreRef.current = () => { if (!moreFailed && feedPages(open)) void loadMore(); };
+    loadMoreRef.current = () => { if (!moreFailed && all) void loadMore(); };
     return () => { loadMoreRef.current = null; };
   });
+
+  // Too few to show: the next page. loadMore ignores a call while one is running.
+  useEffect(() => { if (feed.short && !moreFailed) void loadMore(); });
 
   const total = newTotal(counts);
   useEffect(() => onNewTotal(total), [total, onNewTotal]);
@@ -120,15 +128,17 @@ export default function FrontScreen({
           <PaperButton small label="Try again" icon="refresh" onPress={reload} style={styles.retry} />
         </Slip>
       )}
+      <Heading size={24} style={styles.block}>Neigh-barks</Heading>
+      {feed.loading && !pages.failed && <ActivityIndicator color={colors.ink} style={styles.block} />}
       {feed.rows.map((row) => (
-        <FeedRowView
-          key={row.key} row={row} feed={feed} uid={uid} open={open} setOpen={setOpen} reload={reload}
-          postButton={onPost
-            ? <PaperButton small label="Bark to your neighbors" onPress={onPost} />
+        <NeighborRowView
+          key={row.key} row={row} feed={feed} uid={uid} compact onSeeAll={() => setAll(true)} reload={reload}
+          quiet={onPost
+            ? FIRST_BARKS.map((t) => <PaperButton key={t} small label={POST_TEMPLATES[t].label} icon={TEMPLATE_GLYPHS[t]} onPress={() => onPost(t)} />)
             : <Text style={type.soft}>Finish your dog’s profile to post to your neighbors.</Text>}
         />
       ))}
-      {feedPages(open) && <MorePosts pages={pages} />}
+      {(all || feed.short) && <MorePosts pages={pages} />}
 
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={onCloseSheet}>
         <View style={styles.sheetScreen} accessibilityViewIsModal>

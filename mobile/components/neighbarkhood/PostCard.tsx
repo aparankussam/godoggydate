@@ -1,5 +1,6 @@
-// One Neighbarkhood post: who wrote it, what it says, its one-tap answers and
-// how its poster ends it; once closed, the outcome and Cheer.
+// One Neighbarkhood post: who wrote it, what it says, its one-tap answers and its
+// poster's next step, with everything rarer behind "⋯"; once closed, the outcome
+// and Cheer. `compact` is the shorter card on the home and in My Barks.
 // Answer rules and wording live in shared/cityFeed.ts; reads and writes in
 // lib/cityFeed.ts.
 
@@ -9,6 +10,7 @@ import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit';
 import { ageLabel } from '../discover/DiscoverBits';
+import ActionSheet, { type ActionItem } from './ActionSheet';
 import {
   emitPostChanged, loadChat, loadPost, loadResponses, replyWithSpot, respondCityPost, updateCityPost,
 } from '../../lib/cityFeed';
@@ -17,11 +19,11 @@ import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../l
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, canSeePost, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, mainEnding, moreEndings, pickEnding, pickLabel,
-  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, seeRepliesLabel, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, pickLabel,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
   walkWhen,
 } from '../../../shared/cityFeed';
-import type { CityChat, CityPost, EndingAction, ResponseKind } from '../../../shared/cityFeed';
+import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
 export interface PostCardProps {
@@ -37,6 +39,8 @@ export interface PostCardProps {
   onChanged: (updated?: CityPost) => void;
   /** The post screen: adds the "Who's in" list and drops the Reply / See replies button. */
   showWho?: boolean;
+  /** Home and My Barks: a one-line header, two lines of text and no photo. */
+  compact?: boolean;
 }
 
 type Answers = Awaited<ReturnType<typeof loadResponses>>;
@@ -77,7 +81,7 @@ export function confirmEnding(action: EndingAction, run: () => void) {
   ]);
 }
 
-export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }: PostCardProps) {
+export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, compact }: PostCardProps) {
   const options = POST_RESPONSES[post.template] ?? [];
   const [counts, setCounts] = useState(post.responseCounts);
   const [answers, setAnswers] = useState<Answers | null>(null); // null until read
@@ -85,7 +89,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const [retry, setRetry] = useState(0);
   const [cards, setCards] = useState<PackDayAttendee[]>([]);
   const [saving, setSaving] = useState(false);
-  const [more, setMore] = useState(false); // the other endings are showing
+  const [menu, setMenu] = useState(false); // the ⋯ sheet is open
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
   const [spots, setSpots] = useState<MyPlaceTag[] | null>(null); // the "We go to…" choices; null while shut
@@ -142,19 +146,19 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const cardFor = (id: string) => cards.find((c) => c.uid === id);
 
   const closed = post.closedAtMs > 0;
-  // Null when the newest replier is blocked, which hides the count and the preview.
+  // Null when the newest replier is blocked, which hides the count.
   const activity = latestActivity(post, blocked);
-  // The post page lists every visible reply instead.
-  const reply = !showWho && !closed && post.replyCount > 0 && activity?.kind === 'replied' ? activity : null;
-  const main = mainEnding(post.template);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
-  const picks = own && !closed && !past ? pickEnding(post.template) : null;
   // A picked Found a Dog still takes "Might be mine", so it isn't shown as claimed.
   const claimed = takesNoAnswers(post);
   // Hidden until read, and never names a blocked member.
   const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
   const pickAgain = () => router.push({ pathname: '/pack/pick/[id]', params: { id: post.id } });
   const openPost = () => router.push({ pathname: '/pack/post/[id]', params: { id: post.id } });
+  const { next, more } = cardActions({ post, own, past, picked: !!picked });
+  // The count includes blocked members' replies, so with any block it isn't shown.
+  const count = activity && blocked.size === 0 ? post.replyCount : 0;
+  const replyLabel = count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : closed || past ? 'See replies' : 'Reply';
 
   function startSave() {
     savingRef.current = true;
@@ -227,7 +231,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     }
     const fresh = await loadPost(post.id).catch(() => undefined);
     endSave();
-    setMore(false);
     if (fresh === null) {
       drop();
       return;
@@ -270,12 +273,21 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
     ]);
   }
 
-  const ending = (action: EndingAction) => (
-    <PaperButton
-      key={action} small label={ENDINGS[action].label} disabled={saving}
-      onPress={() => confirmEnding(action, () => void end(action))}
-    />
-  );
+  function menuItem(action: MenuAction): ActionItem {
+    if (action === 'report') {
+      const name = `${dogName}’s human`;
+      return {
+        key: action, label: `Report or block ${name}`, icon: 'flag', danger: true,
+        onPress: () => openReportSheet({ reporterId: uid, targetUserId: post.authorUid, source: 'cityfeed', postId: post.id }, { name, onBlocked: drop }),
+      };
+    }
+    if (action === 'repick') return { key: action, label: 'Pick someone else', icon: 'hand-pointing-right', onPress: pickAgain };
+    return {
+      key: action, label: ENDINGS[action].label, danger: action === 'delete',
+      icon: action === 'delete' ? 'trash-can-outline' : 'check',
+      onPress: () => confirmEnding(action, () => void end(action)),
+    };
+  }
 
   const when = !past && post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
   // A walk posted without a note has its day and time as text; the line above says
@@ -283,9 +295,9 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
   const note = (when || past) && post.text === walkDayTime(post.localDate ?? '', post.localTime ?? '') ? '' : post.text;
   const text = (
     <>
-      {!!when && <Text style={type.strong}>{post.place ? `${when} · ${post.place}` : when}</Text>}
-      {!!note && <Text style={type.body}>{note}</Text>}
-      {!!post.photoUrl && (
+      {!!when && <Text style={type.strong} numberOfLines={compact ? 2 : undefined}>{post.place ? `${when} · ${post.place}` : when}</Text>}
+      {!!note && <Text style={type.body} numberOfLines={compact ? 2 : undefined}>{note}</Text>}
+      {!compact && !!post.photoUrl && (
         <Image
           source={{ uri: post.photoUrl }} style={styles.postPhoto}
           accessible accessibilityLabel={`Photo: ${shorten(post.text, 40)}`}
@@ -293,6 +305,12 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
       )}
     </>
   );
+  const age = closed ? `Closed ${ago(post.closedAtMs)}`
+    : past ? `Ended ${ago(post.expiresAtMs)}`
+      : compact ? (claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now()))
+        : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
+  // Your own compact card is headed by what you wrote instead of your dog's name.
+  const ownTitle = note || when || template.label;
 
   return (
     <View style={styles.wrap}>
@@ -303,30 +321,41 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               <Text style={type.strong}>{postOutcomeLine(post, blocked)}</Text>
             </View>
             {!!cheers && <Text style={type.strong} accessibilityLiveRegion="polite">{cheers}</Text>}
-            {text}
+            {!compact && text}
           </>
         )}
-        <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
-          <DogPhoto dog={dog} />
-          <View style={styles.grow}>
-            <Text style={type.strong}>{dogName}</Text>
-            {!!facts && <Text style={type.soft}>{facts}</Text>}
-          </View>
-        </DogLink>
-        <View style={styles.row}>
-          <Tag label={template.label} />
-          {post.category && PLACE_CATEGORIES[post.category] && <Tag label={PLACE_CATEGORIES[post.category].label} />}
-          <Text style={type.small}>
-            {closed ? `Closed ${ago(post.closedAtMs)}`
-              : past ? `Ended ${ago(post.expiresAtMs)}`
-                : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`}
-          </Text>
-        </View>
-        {!closed && text}
+        {compact ? (
+          <Pressable style={({ pressed }) => [styles.head, pressed && styles.pressed]} onPress={openPost} accessibilityRole="button" accessibilityHint="Opens the post">
+            {!own && <DogPhoto dog={dog} />}
+            <View style={styles.grow}>
+              <View style={styles.headLine}>
+                <Text style={[type.strong, styles.headTitle]} numberOfLines={own ? 2 : 1}>{own ? ownTitle : dogName}</Text>
+                <Text style={type.small}>{template.label} · {age}</Text>
+              </View>
+              {!own && text}
+            </View>
+          </Pressable>
+        ) : (
+          <>
+            <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
+              <DogPhoto dog={dog} />
+              <View style={styles.grow}>
+                <Text style={type.strong}>{dogName}</Text>
+                {!!facts && <Text style={type.soft}>{facts}</Text>}
+              </View>
+            </DogLink>
+            <View style={styles.row}>
+              <Tag label={template.label} />
+              {post.category && PLACE_CATEGORIES[post.category] && <Tag label={PLACE_CATEGORIES[post.category].label} />}
+              <Text style={type.small}>{age}</Text>
+            </View>
+            {!closed && text}
+          </>
+        )}
         {!past && !!post.place && !when && (
           <View style={styles.place}>
             <Glyph name="map-marker" size={18} />
-            <Text style={[type.soft, styles.grow]}>{post.place}</Text>
+            <Text style={[type.soft, styles.grow]} numberOfLines={compact ? 1 : undefined}>{post.place}</Text>
           </View>
         )}
         {!closed && options.map((o) => {
@@ -335,15 +364,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
           return line ? <Text key={o.kind} style={type.strong} accessibilityLiveRegion="polite">{line}</Text> : null;
         })}
-        {reply && (
-          <Pressable
-            style={({ pressed }) => [styles.replies, pressed && styles.pressed]} onPress={openPost} accessibilityRole="button"
-            accessibilityLabel={`${seeRepliesLabel(post.replyCount, blocked.size > 0).replace(' ›', '')}. ${reply.actorName}: ${shorten(reply.text, 80)}`}
-          >
-            <Text style={[type.strong, styles.link]}>{seeRepliesLabel(post.replyCount, blocked.size > 0)}</Text>
-            <Text style={type.soft}>{reply.actorName}: {shorten(reply.text, 80)}</Text>
-          </Pressable>
-        )}
         {loadFailed && !answers && (
           <>
             <Slip tone="error">We couldn’t load the answers.</Slip>
@@ -372,39 +392,22 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
               disabled={!answers || saving} onPress={() => void answer('cheer')}
             />
           )}
-          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-            <PaperButton small label={closed || past ? 'See replies' : 'Reply'} icon="comment-outline" onPress={openPost} />
-          )}
-          {own && (closed || past) && ending('delete')}
-          {own && !closed && !past && (
-            <>
-              {main && ending(main)}
-              {picks && (pickedChatId ? ending(picks) : (
-                <PaperButton small label={pickLabel(post.template)} icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
-              ))}
-              {picked && (
-                <PaperButton
-                  small label="Open chat" icon="chat-outline"
-                  onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
-                />
-              )}
-              <PaperButton
-                small label={more ? 'Less' : 'More'} icon="dots-horizontal" expanded={more}
-                accessibilityLabel={more ? 'Fewer ways to end this post' : 'More ways to end this post'} onPress={() => setMore((open) => !open)}
-              />
-              {more && picks && pickedChatId && <PaperButton small label="Pick someone else" disabled={saving} onPress={pickAgain} />}
-              {more && moreEndings(post.template).map(ending)}
-            </>
-          )}
-          {!own && (
+          {next === 'chat' && picked && (
             <PaperButton
-              small label={`Report or block ${dogName}’s human`} icon="flag"
-              onPress={() => openReportSheet(
-                { reporterId: uid, targetUserId: post.authorUid, source: 'cityfeed', postId: post.id },
-                { name: `${dogName}’s human`, onBlocked: drop },
-              )}
+              small label="Open chat" icon="chat-outline"
+              onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
             />
           )}
+          {next === 'pick' && (
+            <PaperButton small label={pickLabel(post.template)} icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
+          )}
+          {next && next !== 'chat' && next !== 'pick' && (
+            <PaperButton small label={ENDINGS[next].label} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
+          )}
+          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+            <PaperButton small label={replyLabel} icon="comment-outline" onPress={openPost} />
+          )}
+          <PaperButton small label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
         </View>
         {spots && !closed && (spots.length > 0 ? (
           <View style={styles.row}>
@@ -424,6 +427,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho }
           </>
         ))}
       </Paper>
+      <ActionSheet visible={menu} title={template.label} items={more.map(menuItem)} onClose={() => setMenu(false)} />
 
       {showWho && names.length > 0 && (
         <Paper style={styles.card}>
@@ -470,8 +474,10 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  replies: { minHeight: 44, justifyContent: 'center' },
-  link: { textDecorationLine: 'underline' },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
+  headLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
+  headTitle: { flexShrink: 1 },
+  more: { minWidth: 44 },
   pressed: { opacity: 0.85 },
   postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
 });

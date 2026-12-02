@@ -11,13 +11,13 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
   POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
   validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
   CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
-  ResponseCounts, ResponseKind, SitterSwap, UpdateRow,
+  ResponseCounts, ResponseKind, SeenMap, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
 import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
@@ -304,7 +304,7 @@ export async function loadMine(
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
     // shortcut: newest 50 answers and 100 replies, ended posts included; page them once a member can pass that.
     newestOwn('cityResponses', 50),
-    // Replies only add to "You're in", so Mine still loads without them.
+    // Replies only add to "You're in", so My Barks still loads without them.
     newestOwn('cityReplies', 100).catch(() => []),
     // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
     getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
@@ -328,15 +328,20 @@ export async function loadMine(
   };
 }
 
-/** The rows for the Updates screen and the bell's dot, newest first. */
-export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, seenAtMs: number): Promise<UpdateRow[]> {
-  const mine = await loadMine(uid, blocked);
+/** My Barks' rows for what loadMine read, newest first; newLines picks what is new. */
+export async function updatesFor(
+  uid: string, blocked: ReadonlySet<string>, mine: Awaited<ReturnType<typeof loadMine>>, seenAtMs: number, seen: SeenMap,
+): Promise<UpdateRow[]> {
   const answered = mine.posts.filter((p) =>
     POST_RESPONSES[p.template].some((r) => r.visibility !== 'none' && (p.responseCounts[r.kind] ?? 0) > 0));
   const answers = new Map<string, CityAnswer[]>(await Promise.all(
     answered.map(async (p) => [p.id, await readNamedAnswers(p, uid)] as const),
   ));
-  return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, seen: {}, nowMs: Date.now() });
+  return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, seen, nowMs: Date.now() });
+}
+
+export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, seenAtMs: number, seen: SeenMap): Promise<UpdateRow[]> {
+  return updatesFor(uid, blocked, await loadMine(uid, blocked), seenAtMs, seen);
 }
 
 // Lets a screen that changed a post update the lists already on screen.
@@ -425,23 +430,7 @@ export function markCategorySeen(template: PostTemplate): void {
     .catch(() => {});
 }
 
-// When this device last opened Mine, for its "new" count.
-const MINE_SEEN_KEY = 'neighbarkhood.mineSeen';
-
-export async function readMineSeen(): Promise<number> {
-  try {
-    return Number(await AsyncStorage.getItem(MINE_SEEN_KEY)) || 0;
-  } catch {
-    return 0; // unreadable storage: everything counts as new
-  }
-}
-
-export function markMineSeen(): void {
-  // setItem can reject (full storage): the count just stays "new".
-  void AsyncStorage.setItem(MINE_SEEN_KEY, String(Date.now())).catch(() => {});
-}
-
-// When this device last opened Updates; newer rows are unread.
+// When this device last opened the old Updates screen: anything older is read.
 const UPDATES_SEEN_KEY = 'neighbarkhood.updatesSeen';
 
 export async function readUpdatesSeen(): Promise<number> {
@@ -452,8 +441,30 @@ export async function readUpdatesSeen(): Promise<number> {
   }
 }
 
-export function markUpdatesSeen(): void {
-  void AsyncStorage.setItem(UPDATES_SEEN_KEY, String(Date.now())).catch(() => {});
+// When this device last opened each post or chat. Not SEEN_KEY, which holds categories.
+const TARGET_SEEN_KEY = 'neighbarkhood.targetSeen';
+
+async function storedSeenMap(): Promise<SeenMap> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(TARGET_SEEN_KEY)) ?? '{}') ?? {};
+  } catch {
+    return {}; // unreadable storage: only the Updates baseline counts
+  }
+}
+
+// One write at a time, and reads wait for it: leaving a post and counting overlap.
+let targetWrite: Promise<void> = Promise.resolve();
+
+export async function readSeenMap(): Promise<SeenMap> {
+  await targetWrite;
+  return storedSeenMap();
+}
+
+export function markTargetSeen(id: string): void {
+  if (!id) return;
+  targetWrite = targetWrite
+    .then(async () => AsyncStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(await storedSeenMap(), id, Date.now()))))
+    .catch(() => {}); // a full disk leaves the line "new"
 }
 
 // ── Picks and private chats ─────────────────────────────────────────────────────
