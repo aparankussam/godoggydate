@@ -404,10 +404,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           {next && next !== 'chat' && next !== 'pick' && (
             <PaperButton small label={ENDINGS[next].label} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
           )}
-          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-            <PaperButton small label={replyLabel} icon="comment-outline" onPress={openPost} />
-          )}
-          <PaperButton small label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
+          {/* Together, so ⋯ never wraps onto a line of its own. */}
+          <View style={styles.tail}>
+            {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+              <PaperButton small label={replyLabel} icon="comment-outline" onPress={openPost} />
+            )}
+            <PaperButton small label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
+          </View>
         </View>
         {spots && !closed && (spots.length > 0 ? (
           <View style={styles.row}>
@@ -477,6 +480,7 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   headLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
   headTitle: { flexShrink: 1 },
+  tail: { flexDirection: 'row', gap: 8, marginLeft: 'auto' },
   more: { minWidth: 44 },
   pressed: { opacity: 0.85 },
   postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },

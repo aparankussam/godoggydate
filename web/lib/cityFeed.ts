@@ -469,9 +469,9 @@ export async function readSeenMap(): Promise<SeenMap> {
   return storedTargets();
 }
 
-export function markTargetSeen(id: string): void {
+export function markTargetSeen(id: string, atMs: number = Date.now()): void {
   try {
-    localStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(storedTargets(), id, Date.now())));
+    localStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(storedTargets(), id, atMs)));
   } catch {
     // Private window or full storage: the line just stays new.
   }

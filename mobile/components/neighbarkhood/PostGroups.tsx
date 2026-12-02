@@ -94,7 +94,8 @@ export function useNeighbors({ uid, city, home, template, grouping, list, all, r
 
   const now = Date.now();
   const blocked = list?.blocked ?? extra?.blocked ?? new Set<string>();
-  const skip = home ? PINNED_TEMPLATES : [];
+  // If the pinned read fails, safety posts list with the rest instead of vanishing.
+  const skip = home && !(failed && !extra) ? PINNED_TEMPLATES : [];
   const pinned = home && extra && uid ? pinnedSafety(extra.posts, uid, blocked, now) : [];
   // Blocked authors are left out here too. The home waits for its pinned posts
   // (or their failure), so it never calls a street with a warning quiet.

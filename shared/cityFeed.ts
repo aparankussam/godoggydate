@@ -866,7 +866,16 @@ export type SeenMap = Record<string, number>;
 const SEEN_KEPT_MS = 60 * 24 * 60 * 60 * 1000; // longer than any post or chat lasts
 
 export function markSeen(seen: SeenMap, id: string, nowMs: number): SeenMap {
-  return { ...Object.fromEntries(Object.entries(seen).filter(([, at]) => nowMs - at <= SEEN_KEPT_MS)), [id]: nowMs };
+  return {
+    ...Object.fromEntries(Object.entries(seen).filter(([, at]) => nowMs - at <= SEEN_KEPT_MS)),
+    [id]: Math.max(nowMs, seen[id] ?? 0),
+  };
+}
+
+/** How far a post was read: when its replies were asked for, or the newest one
+ *  shown if the server's clock is ahead. A reply that came later was never seen. */
+export function readUpTo(startedAtMs: number, shownAtMs: number[]): number {
+  return Math.max(startedAtMs, ...shownAtMs);
 }
 
 /** What "New" lists and "My Barks" counts: unread rows, one per post or chat

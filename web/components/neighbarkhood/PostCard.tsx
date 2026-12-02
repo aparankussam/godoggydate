@@ -458,15 +458,18 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           {next && next !== 'chat' && next !== 'pick' && (
             <button type="button" className={BUTTON} disabled={saving} onClick={() => setConfirming(next)}>{ENDINGS[next].label}</button>
           )}
-          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-            <Link href={`/app/pack/post/${post.id}`} className={BUTTON}>
-              <Icon name="comment-outline" />
-              {replyLabel}
-            </Link>
-          )}
-          <button type="button" className={`${BUTTON} ml-auto min-w-[44px] justify-center`} aria-haspopup="dialog" aria-label="More options" onClick={() => setMenu(true)}>
-            <Icon name="dots-horizontal" />
-          </button>
+          {/* Together, so ⋯ never wraps onto a line of its own. */}
+          <div className="ml-auto flex gap-2">
+            {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+              <Link href={`/app/pack/post/${post.id}`} className={BUTTON}>
+                <Icon name="comment-outline" />
+                {replyLabel}
+              </Link>
+            )}
+            <button type="button" className={`${BUTTON} min-w-[44px] justify-center`} aria-haspopup="dialog" aria-label={`More options for ${dogName}’s ${template.label}`} onClick={() => setMenu(true)}>
+              <Icon name="dots-horizontal" />
+            </button>
+          </div>
         </div>
       </article>
       <ActionMenu open={menu} title="More options" items={more.map(menuItem)} onClose={() => setMenu(false)} />

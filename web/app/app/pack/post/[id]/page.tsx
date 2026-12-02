@@ -12,7 +12,7 @@ import { Icon } from '../../../../../components/icons';
 import { getFirebase } from '../../../../../shared/utils/firebase';
 import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../../../../lib/auth';
 import type { User } from '../../../../../lib/auth';
-import { loadPost, trackTargetSeen } from '../../../../../lib/cityFeed';
+import { loadPost } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
 import { canSeePost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
@@ -46,9 +46,6 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
   }, []);
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
-
-  // Opening it clears its line in My Barks.
-  useEffect(() => trackTargetSeen(postId), [postId]);
 
   // A block, or its Undo, changes what may be shown. Clearing first means a
   // failed reload can't leave blocked content up.

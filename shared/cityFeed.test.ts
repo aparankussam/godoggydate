@@ -64,6 +64,7 @@ import {
   joinedActivity,
   updateRows,
   markSeen,
+  readUpTo,
   newLines,
   pinnedSafety,
   orderOwnPosts,
@@ -758,4 +759,18 @@ test('cardActions: one next step, the rest behind the menu', () => {
 
 test('the found-dog category reads Found a Dog', () => {
   assert.equal(POST_TEMPLATES.found_dog.label, 'Found a Dog');
+});
+
+test('a post is read up to when its replies loaded, so a later reply stays new', () => {
+  const rows = uRows({ posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 150) })], seen: markSeen({}, 'a', readUpTo(100, [90])) });
+  assert.equal(rows[0].unread, true);
+});
+
+test('a reply that was shown counts as read even if this clock runs behind', () => {
+  assert.equal(readUpTo(100, [50, 130]), 130);
+  assert.equal(readUpTo(100, []), 100);
+});
+
+test('markSeen never moves a read time back', () => {
+  assert.deepEqual(markSeen({ a: 200 }, 'a', 100), { a: 200 });
 });

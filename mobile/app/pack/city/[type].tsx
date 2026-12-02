@@ -60,7 +60,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts, and your own posts
   const feed = useNeighbors({
-    uid, city: spots ? undefined : city, template, grouping: template && GROUPS[template], list, all, reloadKey: reloads,
+    uid, city, template, grouping: template && GROUPS[template], list, all, reloadKey: reloads,
   });
 
   // Opening one category clears its badge; "all" clears none.
@@ -108,7 +108,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     const now = Date.now();
     // Sniff Spots' open requests; blocked authors are left out.
     const asks = spots && list
-      ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now)
+      ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now)
       : [];
     body = (
       <>
@@ -154,6 +154,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
             <>
+              <OwnPostsRow count={feed.ownLive} />
               <SniffSpots
                 uid={uid} reloadToken={reloads}
                 onAsk={() => setComposing(true)}

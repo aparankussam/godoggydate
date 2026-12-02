@@ -460,10 +460,10 @@ export async function readSeenMap(): Promise<SeenMap> {
   return storedSeenMap();
 }
 
-export function markTargetSeen(id: string): void {
+export function markTargetSeen(id: string, atMs: number = Date.now()): void {
   if (!id) return;
   targetWrite = targetWrite
-    .then(async () => AsyncStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(await storedSeenMap(), id, Date.now()))))
+    .then(async () => AsyncStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(await storedSeenMap(), id, atMs))))
     .catch(() => {}); // a full disk leaves the line "new"
 }
 

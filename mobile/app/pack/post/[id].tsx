@@ -9,7 +9,7 @@ import { BackHeader, Gingham, Glyph, Heading, PaperButton, PinkButton } from '..
 import PostCard from '../../../components/neighbarkhood/PostCard';
 import Replies from '../../../components/neighbarkhood/Replies';
 import { useSession } from '../../../lib/session';
-import { loadPost, markTargetSeen } from '../../../lib/cityFeed';
+import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { useKeyboardScroll } from '../../../lib/keyboards';
@@ -51,12 +51,6 @@ export default function CityPostScreen() {
   }, [uid, postId]);
 
   useFocusEffect(useCallback(() => { void load(); }, [load]));
-
-  // Read on arrival and again on leaving, so a reply that lands meanwhile is read too.
-  useFocusEffect(useCallback(() => {
-    markTargetSeen(postId);
-    return () => markTargetSeen(postId);
-  }, [postId]));
 
   // The reply box is the only text field here and sits last, with Send under it.
   const { ref: scrollRef, scrollProps } = useKeyboardScroll('end');

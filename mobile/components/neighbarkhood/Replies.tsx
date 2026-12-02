@@ -6,10 +6,10 @@ import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, View } from 'rea
 import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, Slip, type } from '../pack/kit';
 import { ago, DogLink, DogPhoto } from './PostCard';
-import { emitPostChanged, loadPost, loadReplies, removeCityReply, replyCityPost } from '../../lib/cityFeed';
+import { emitPostChanged, loadPost, loadReplies, markTargetSeen, removeCityReply, replyCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { openReportSheet } from '../../lib/reports';
-import { canSeePost, CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, visibleAnswers } from '../../../shared/cityFeed';
+import { canSeePost, CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, readUpTo, visibleAnswers } from '../../../shared/cityFeed';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
 
 export interface RepliesProps {
@@ -38,8 +38,14 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   useEffect(() => {
     let active = true; // a newer read, after a save, wins
     setFailed(false);
+    const startedAt = Date.now();
     loadReplies(post.id, blocked, post.past)
-      .then((rows) => { if (active) setReplies(rows); })
+      .then((rows) => {
+        if (!active) return;
+        setReplies(rows);
+        // Read only as far as what is on screen: a later reply stays new.
+        markTargetSeen(post.id, readUpTo(startedAt, rows.map((r) => r.createdAtMs)));
+      })
       .catch((e) => { console.warn('Failed to load replies:', e); if (active) setFailed(true); });
     return () => { active = false; };
   }, [post, blocked, version]);
