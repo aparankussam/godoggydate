@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Icon } from '../icons';
-import HeaderLinks from './HeaderLinks';
+import MyBarksButton from './MyBarksButton';
 import { CREAM, INK, TEMPLATE_COLORS, TemplateArt } from './TileArt';
 import { tileLabel, type PostTemplate } from '../../../shared/cityFeed';
 
@@ -105,19 +105,19 @@ export function CategorySheet({ tiles, onAll, onClose }: { tiles: Tile[]; onAll:
 }
 
 /** Stays at the top while the grid is out of view. */
-export function CollapsedBar({ newTotal, unread, siren, onOpen }: { newTotal: number; unread: boolean; siren?: ReactNode; onOpen: () => void }) {
+export function CollapsedBar({ newTotal, barks, siren, onOpen }: { newTotal: number; barks: number; siren?: ReactNode; onOpen: () => void }) {
   return (
     // No height of its own, so showing it never moves the page under the reader.
     <div className="sticky top-0 z-30 -mx-4 h-0 lg:-mx-8">
       <div className="flex items-center gap-2 border-b-2 border-brown bg-cream p-3.5">
-        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-brown pl-3.5 pr-3 text-[15px] font-black text-cream">
+        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full bg-brown pl-3.5 pr-3 text-left text-[15px] font-black leading-tight text-cream">
           <Icon name="view-grid" size={18} />
           {newTotal > 0 ? `Categories · ${newTotal} new` : 'Categories'}
           <Icon name="chevron-down" size={20} />
         </button>
         <span className="flex-1" />
         {siren}
-        <HeaderLinks unread={unread} />
+        <MyBarksButton count={barks} />
       </div>
     </div>
   );

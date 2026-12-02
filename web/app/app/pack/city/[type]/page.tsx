@@ -1,16 +1,17 @@
 'use client';
 // web/app/app/pack/city/[type]/page.tsx
-// One Neighbarkhood category (or all of them) as yours and neighbors' posts, with
-// that type's post form. Sniff Spots lists the city's places above its requests.
+// One Neighbarkhood category (or all of them) as neighbors' posts, with that
+// type's post form. Sniff Spots lists the city's places with its requests.
 // /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { redirect } from 'next/navigation';
+import { redirect, useRouter } from 'next/navigation';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Composer from '../../../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../../../components/neighbarkhood/SniffSpots';
 import MorePosts from '../../../../../components/neighbarkhood/MorePosts';
+import OwnPostsLine from '../../../../../components/neighbarkhood/OwnPostsLine';
 import PostGroups from '../../../../../components/neighbarkhood/PostGroups';
 import { usePostPages } from '../../../../../components/neighbarkhood/usePostPages';
 import LostAlertCard from '../../../../../components/LostAlertCard';
@@ -23,7 +24,6 @@ import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../.
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
 import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup } from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
-import { FEED_OPEN_AT_FIRST, feedPages } from '../../../../../../shared/cityFeedGroups';
 
 interface Member { city: string | undefined; state: string | undefined; canPost: boolean }
 
@@ -62,14 +62,15 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [member, setMember] = useState<Member | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [composing, setComposing] = useState(false);
-  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
-  // Sniff Spots keeps its single list; every other screen splits yours from neighbors'.
+  const router = useRouter();
+  const [all, setAll] = useState(false); // "See all" was tapped
+  // Sniff Spots lists its requests among the places.
   const spots = template === 'recommend';
-  const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = usePostPages({
+  const pages = usePostPages({
     template: template ?? 'all',
     uid,
-    paused: composing || (!spots && !feedPages(open)),
-    excludeOwn: !spots,
+    paused: composing || (!spots && !all),
+    excludeOwn: true,
     loadCity: async () => {
       const profile = await getUserDogProfile(uid!);
       const city = profile?.city?.trim() || undefined;
@@ -78,6 +79,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
       return city;
     },
   });
+  const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = pages;
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
 
@@ -108,8 +110,10 @@ function CategoryList({ template }: { template?: PostTemplate }) {
 
   const group = template && GROUPS[template];
   const now = Date.now();
-  // Sniff Spots' open requests; blocked authors are left out.
-  const asks = spots && list ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now) : [];
+  // Sniff Spots' open requests; yours are in My Barks, blocked authors left out.
+  const asks = spots && list
+    ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now) : [];
+  const postLabel = template === 'found_dog' ? 'I found a dog' : template ? 'Post here' : 'Bark to your neighbors';
 
   let body;
   if (member && !member.city) {
@@ -126,7 +130,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         <Composer
           uid={user.uid} city={member.city} template={template}
           onCancel={() => setComposing(false)}
-          onPosted={() => { setComposing(false); reload(); }}
+          onPosted={() => router.push('/app/pack/mine')}
         />
       </div>
     );
@@ -135,6 +139,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
       <>
         <div className="flex-1 space-y-3 px-4 pb-6">
           {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={user.uid} />)}
+          {spots && member?.city && <OwnPostsLine uid={user.uid} template={template} version={version} />}
           {spots && member?.city && (
             <SniffSpots
               uid={user.uid} city={member.city} state={member.state} reloadToken={version}
@@ -152,12 +157,10 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           {!spots && member?.city && (
             <PostGroups
               uid={user.uid} city={member.city} template={template} grouping={group}
-              list={list} failed={failed} version={version} reload={reload}
-              open={open} setOpen={setOpen}
-              postButton={!member.canPost
+              pages={pages} all={all} onAll={() => setAll(true)}
+              quiet={!member.canPost
                 ? <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>
-                : <button type="button" className="chip min-h-[44px] px-4" onClick={() => setComposing(true)}>{template ? 'Post here' : 'Bark to your neighbors'}</button>}
-              more={feedPages(open) && !!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+                : <button type="button" className="chip min-h-[44px] px-4" onClick={() => setComposing(true)}>{postLabel}</button>}
             />
           )}
           {spots && (
@@ -185,11 +188,11 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             {member.canPost ? (
               <button
                 type="button"
-                aria-label={`Post here, in ${POST_TEMPLATES[template].label}`}
+                aria-label={template === 'found_dog' ? postLabel : `Post here, in ${POST_TEMPLATES[template].label}`}
                 onClick={() => setComposing(true)}
                 className="btn-primary min-h-[52px] w-full"
               >
-                Post here
+                {postLabel}
               </button>
             ) : (
               <p className="card px-4 py-2 text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>

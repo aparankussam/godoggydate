@@ -20,8 +20,9 @@ import { loadNewActivityCount, onTabVisible } from '../../../lib/cityFeed';
 import PackDayCard from '../../../components/PackDayCard';
 import FrontScreen from '../../../components/neighbarkhood/FrontScreen';
 import Composer from '../../../components/neighbarkhood/Composer';
-import HeaderLinks, { useUnreadUpdates } from '../../../components/neighbarkhood/HeaderLinks';
+import MyBarksButton, { useNewCount } from '../../../components/neighbarkhood/MyBarksButton';
 import type { PackDay } from '../../../../shared/packDay';
+import type { PostTemplate } from '../../../../shared/cityFeed';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
 import LostDogButton from '../../../components/LostDogButton';
@@ -51,7 +52,8 @@ export default function PackDaysPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<SavedDogProfile | null | undefined>(undefined); // undefined while loading
-  const [barking, setBarking] = useState(false); // the Neighbarkhood post form is open
+  // The Neighbarkhood post form: shut, asking what kind of post, or on one kind.
+  const [barking, setBarking] = useState<PostTemplate | 'choose' | null>(null);
   const [events, setEvents] = useState<PackDay[] | null>(null);
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   const [groups, setGroups] = useState<{ mine: PackGroup[]; discover: PackGroup[] }>({ mine: [], discover: [] });
@@ -69,7 +71,7 @@ export default function PackDaysPage() {
   }, [router]);
   const pickView = (v: 'days' | 'feed') => {
     setView(v);
-    setBarking(false);
+    setBarking(null);
     window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
   };
 
@@ -135,8 +137,8 @@ export default function PackDaysPage() {
     };
   }, [events, blocked, authUser, profile]);
 
-  // The bell's dot. Read only while the Neighbarkhood tab can show it.
-  const unread = useUnreadUpdates(view === 'feed' && newCity ? authUser?.uid : undefined);
+  // The number on My Barks. Read only while the Neighbarkhood tab can show it.
+  const barks = useNewCount(view === 'feed' && newCity ? authUser?.uid : undefined);
 
   if (authLoading) {
     return (
@@ -166,7 +168,7 @@ export default function PackDaysPage() {
         <h1 className="flex min-w-0 flex-1 items-center gap-2.5 font-display text-[26px] leading-none text-brown">
           {current.label}
         </h1>
-        {view === 'feed' && myCity && <HeaderLinks unread={unread} />}
+        {view === 'feed' && myCity && <MyBarksButton count={barks} />}
         {view === 'days' && canHost && nearby.length + mine.length + elsewhere.length > 0 && (
           <Link href="/app/pack/new" className="btn-secondary inline-flex min-h-[44px] items-center px-4 py-1.5 text-[15px]">Host one</Link>
         )}
@@ -200,11 +202,16 @@ export default function PackDaysPage() {
             {!profile?.memorialSince && <LostDogButton uid={authUser.uid} dogName={dogName} />}
             {barking && myCity
               // Closing the form remounts the front screen, which reloads its counts.
-              ? <Composer uid={authUser.uid} city={myCity} onPosted={() => setBarking(false)} onCancel={() => setBarking(false)} />
+              ? (
+                <Composer
+                  uid={authUser.uid} city={myCity} template={barking === 'choose' ? undefined : barking}
+                  onPosted={() => router.push('/app/pack/mine')} onCancel={() => setBarking(null)}
+                />
+              )
               : (
                 <FrontScreen
-                  uid={authUser.uid} city={myCity} state={profile?.state} unread={unread}
-                  onPost={canHost ? () => setBarking(true) : undefined}
+                  uid={authUser.uid} city={myCity} state={profile?.state} barks={barks}
+                  onPost={canHost ? setBarking : undefined}
                   siren={profile?.memorialSince ? undefined : <LostDogButton uid={authUser.uid} dogName={dogName} compact round />}
                 />
               )}
@@ -336,7 +343,7 @@ export default function PackDaysPage() {
         // Sits above the phone tab bar; the desktop rail leaves the bottom free.
         <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full px-4 py-2 lg:bottom-0 lg:max-w-2xl lg:px-8">
           {canHost
-            ? <button type="button" onClick={() => setBarking(true)} className="btn-primary min-h-[52px] w-full">Bark to your neighbors</button>
+            ? <button type="button" onClick={() => setBarking('choose')} className="btn-primary min-h-[52px] w-full">Bark to your neighbors</button>
             : <p className="card px-4 py-2 text-[15px] font-extrabold text-brown-mid">Finish your dog&apos;s profile to post to your neighbors.</p>}
         </div>
       )}

@@ -19,7 +19,7 @@ import { onAuthStateChanged } from '../../../../../lib/auth';
 import type { User } from '../../../../../lib/auth';
 import {
   emitPostChanged, loadPost, markChatTipSeen, onTabVisible, readChatTipSeen, sendCityChat, subscribeChat,
-  subscribeChatMessages, updateCityPost,
+  subscribeChatMessages, trackTargetSeen, updateCityPost,
 } from '../../../../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
 import { packDayErrorMessage } from '../../../../../lib/packDay';
@@ -63,6 +63,9 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
   const listRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
+
+  // Opening it clears its line in My Barks.
+  useEffect(() => trackTargetSeen(chatId), [chatId]);
 
   // Another chat or member: nothing on screen carries over.
   useEffect(() => {
@@ -248,7 +251,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
         <header className="flex min-h-[56px] items-center gap-2 px-4 py-1.5">
           <Link
             href="/app/pack/mine"
-            aria-label="Back to Mine"
+            aria-label="Back to My Barks"
             className="flex h-11 w-11 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream text-brown shadow-[0_3px_0_rgba(42,31,74,0.28)]"
           >
             <Icon name="chevron-left" size={24} />
