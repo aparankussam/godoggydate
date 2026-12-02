@@ -791,6 +791,8 @@ export interface JoinedPost extends JoinedActivity { post: CityPost }
 export type UpdateKind = 'reply_yours' | 'answers' | 'picked' | 'message' | 'reply_joined';
 export interface UpdateRow {
   key: string; kind: UpdateKind; template: PostTemplate; text: string; atMs: number; unread: boolean;
+  /** Someone is waiting for your pick: stays unread until you pick. */
+  waiting: boolean;
   /** Which one is set says what the row opens. */
   postId?: string; chatId?: string;
 }
@@ -826,6 +828,26 @@ function answersText(post: CityPost, n: number): string {
   return `${neighbors} offered to sit ${post.authorDogName}`;
 }
 
+/** When this device last opened each post or chat, by its id. */
+export type SeenMap = Record<string, number>;
+const SEEN_KEPT_MS = 60 * 24 * 60 * 60 * 1000; // longer than any post or chat lasts
+
+export function markSeen(seen: SeenMap, id: string, nowMs: number): SeenMap {
+  return { ...Object.fromEntries(Object.entries(seen).filter(([, at]) => nowMs - at <= SEEN_KEPT_MS)), [id]: nowMs };
+}
+
+/** What "New" lists and "My Barks" counts: unread rows, one per post or chat
+ *  (the one waiting for a pick, else the newest), waiting ones first. */
+export function newLines(rows: UpdateRow[]): UpdateRow[] {
+  const lines = new Map<string, UpdateRow>();
+  for (const row of rows.filter((r) => r.unread)) {
+    const id = row.postId ?? row.chatId ?? row.key;
+    const kept = lines.get(id);
+    if (!kept || (row.waiting && !kept.waiting) || (row.waiting === kept.waiting && row.atMs > kept.atMs)) lines.set(id, row);
+  }
+  return [...lines.values()].sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.atMs - a.atMs);
+}
+
 /** The Updates list, newest first. Only the latest reply or message is looked
  *  at: if a blocked member wrote it, there is no row. */
 export function updateRows(input: {
@@ -836,15 +858,17 @@ export function updateRows(input: {
   joined: JoinedPost[];
   chats: CityChat[];
   blocked: ReadonlySet<string>;
+  /** Anything up to here counts as read: when Updates was last opened, before per-post times. */
   seenAtMs: number;
+  seen: SeenMap;
   nowMs: number;
 }): UpdateRow[] {
-  const { uid, blocked, seenAtMs, nowMs } = input;
+  const { uid, blocked, seenAtMs, seen, nowMs } = input;
   const rows: UpdateRow[] = [];
   const add = (kind: UpdateKind, template: PostTemplate, target: { postId: string } | { chatId: string },
     text: string, atMs: number, waiting = false) => {
     const id = 'postId' in target ? target.postId : target.chatId;
-    rows.push({ key: `${kind}:${id}`, kind, template, text, atMs, unread: waiting || atMs > seenAtMs, ...target });
+    rows.push({ key: `${kind}:${id}`, kind, template, text, atMs, waiting, unread: waiting || atMs > Math.max(seenAtMs, seen[id] ?? 0), ...target });
   };
   const shown = (p: CityPost) => p.closedAtMs === 0 && isPostLive(p, nowMs) && !blocked.has(p.authorUid);
   const theirs = (m: { uid: string } | undefined) => !!m && m.uid !== uid && !blocked.has(m.uid);

@@ -63,6 +63,8 @@ import {
   walkDayTime,
   joinedActivity,
   updateRows,
+  markSeen,
+  newLines,
 } from './cityFeed.ts';
 import type { CategoryCounts, CityAnswer, CityChat, CityPost, JoinedPost, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -533,7 +535,7 @@ const uChat = (id: string, over: Partial<CityChat> = {}): CityChat => ({
 const uJoined = (p: CityPost, over: Partial<JoinedPost> = {}): JoinedPost =>
   ({ post: p, kind: null, answeredAtMs: 0, repliedAtMs: 0, ...over });
 const uRows = (over: Partial<Parameters<typeof updateRows>[0]> = {}) => updateRows(
-  { uid: 'me', posts: [], answers: new Map(), joined: [], chats: [], blocked: new Set<string>(), seenAtMs: 0, nowMs: U_NOW, ...over });
+  { uid: 'me', posts: [], answers: new Map(), joined: [], chats: [], blocked: new Set<string>(), seenAtMs: 0, seen: {}, nowMs: U_NOW, ...over });
 const uHelpers = (...uids: string[]): CityAnswer[] => uids.map((uid, i) => ({ uid, kind: 'help', createdAtMs: 100 + i }));
 
 test('joinedActivity merges answers and replies per post', () => {
@@ -681,4 +683,42 @@ test('the see-replies tap target', () => {
   assert.equal(seeRepliesLabel(1, false), 'See reply ›');
   assert.equal(seeRepliesLabel(3, false), 'See all 3 replies ›');
   assert.equal(seeRepliesLabel(3, true), 'See replies ›');
+});
+
+test('updateRows: a row clears once its own post is opened, others stay', () => {
+  const out = uRows({
+    posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 100) }), uPost('b', { lastReply: uSaid('maya', 'Maya', 100) })],
+    seen: { a: 150 },
+  });
+  assert.deepEqual(Object.fromEntries(out.map((r) => [r.postId, r.unread])), { a: false, b: true });
+});
+
+test('updateRows: activity before the old Updates visit stays read', () => {
+  const out = uRows({ posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 100) })], seenAtMs: 200 });
+  assert.equal(out[0].unread, false);
+});
+
+const uWaiting = () => uPost('w', { template: 'free_lend', responseCounts: { want: 1 }, lastReply: uSaid('maya', 'Maya', 50) });
+const uWant = new Map<string, CityAnswer[]>([['w', [{ uid: 'a', kind: 'want', createdAtMs: 40 }]]]);
+
+test('updateRows: a waiting pick stays new after opening', () => {
+  const rows = uRows({ posts: [uWaiting()], answers: uWant, seen: { w: U_NOW } });
+  assert.deepEqual(rows.filter((r) => r.unread).map((r) => [r.kind, r.waiting]), [['answers', true]]);
+});
+
+test('newLines: one per post, waiting first', () => {
+  const lines = newLines(uRows({
+    posts: [uWaiting()], answers: uWant,
+    chats: [uChat('c', { lastMessage: uSaid('sam', 'Sam', 900) })],
+  }));
+  assert.deepEqual(lines.map((r) => [r.postId ?? r.chatId, r.waiting]), [['w', true], ['c', false]]);
+});
+
+test('newLines: a blocked member makes no line', () => {
+  assert.deepEqual(newLines(uRows({ posts: [uPost('a', { lastReply: uSaid('x', 'Xo', 100) })], blocked: new Set(['x']) })), []);
+});
+
+test('markSeen sets the id and drops entries older than 60 days', () => {
+  const now = 61 * DAY;
+  assert.deepEqual(markSeen({ old: 0, recent: now - DAY }, 'p', now), { recent: now - DAY, p: now });
 });

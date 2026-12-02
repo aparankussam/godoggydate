@@ -336,7 +336,7 @@ export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, see
   const answers = new Map<string, CityAnswer[]>(await Promise.all(
     answered.map(async (p) => [p.id, await readNamedAnswers(p, uid)] as const),
   ));
-  return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, nowMs: Date.now() });
+  return updateRows({ uid, posts: mine.posts, answers, joined: mine.joined, chats: mine.chats, blocked, seenAtMs, seen: {}, nowMs: Date.now() });
 }
 
 // Lets a screen that changed a post update the lists already on screen.
