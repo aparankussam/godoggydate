@@ -4,16 +4,16 @@
 // stands in for the grid once it has scrolled away.
 // Mirrors mobile/components/neighbarkhood/CategoryGrid.tsx.
 
-import { useEffect, useId, useRef } from 'react';
+import { useEffect, useId, useRef, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Icon, type IconName } from '../icons';
-import HeaderLinks from './HeaderLinks';
-import { tileLabel } from '../../../shared/cityFeed';
+import { Icon } from '../icons';
+import MyBarksButton from './MyBarksButton';
+import { CREAM, INK, TEMPLATE_COLORS, TemplateArt } from './TileArt';
+import { tileLabel, type PostTemplate } from '../../../shared/cityFeed';
 
 export interface Tile {
-  type: string;
+  type: PostTemplate | 'all';
   label: string;
-  icon: IconName;
   /** Undefined until the counts arrive. */
   count?: number;
   newCount: number;
@@ -21,21 +21,24 @@ export interface Tile {
   detail: string;
 }
 
-const TILE = 'flex h-[74px] w-full min-w-0 flex-col items-center justify-center gap-1 px-0.5 text-brown';
+const TILE = 'relative flex aspect-square w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-brown p-1 text-brown';
+
+function tileColors(type: Tile['type']) {
+  return type === 'all' ? { backgroundColor: INK, color: CREAM } : { backgroundColor: TEMPLATE_COLORS[type], color: INK };
+}
 
 function TileBody({ tile }: { tile: Tile }) {
-  const all = tile.type === 'all';
   return (
     <>
-      <span className={`relative flex h-[46px] w-[46px] items-center justify-center rounded-full border-2 border-brown ${all ? 'bg-brown text-cream' : tile.empty ? 'border-dashed bg-cream-dark' : 'bg-note'}`}>
-        <Icon name={tile.icon} size={24} />
-        {tile.newCount > 0 && (
-          <span aria-hidden="true" className="absolute -right-2.5 -top-1 h-5 min-w-[20px] rounded-[10px] border-2 border-cream bg-rose px-[5px] text-center text-[11px] font-black leading-4 text-cream">
-            {tile.newCount}
-          </span>
-        )}
+      <span className={tile.empty && tile.type !== 'all' ? 'opacity-[0.45]' : ''}>
+        <TemplateArt type={tile.type} color={tileColors(tile.type).color} />
       </span>
-      <span className="max-w-full truncate text-[12px] font-black">{tile.label}</span>
+      <span className="max-w-full break-words text-center text-[12px] font-black leading-tight">{tile.label}</span>
+      {tile.newCount > 0 && (
+        <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-5 min-w-[20px] rounded-[10px] border-2 border-cream bg-rose px-[5px] text-center text-[11px] font-black leading-4 text-cream">
+          {tile.newCount}
+        </span>
+      )}
     </>
   );
 }
@@ -43,17 +46,17 @@ function TileBody({ tile }: { tile: Tile }) {
 /** The eight tiles. All is drawn selected: the posts below already show everything. */
 export default function CategoryGrid({ tiles, onAll }: { tiles: Tile[]; onAll: () => void }) {
   return (
-    <ul className="grid grid-cols-4 gap-y-1.5 rounded-[22px] border-2 border-brown bg-cream px-0.5 py-2.5">
+    <ul className="mx-auto grid w-full max-w-md grid-cols-4 gap-2">
       {tiles.map((tile) => {
         const label = tileLabel(tile.label, tile.count, tile.detail, tile.newCount);
         return (
           <li key={tile.type} className="min-w-0">
             {tile.type === 'all' ? (
-              <button type="button" aria-current="true" aria-label={label} onClick={onAll} className={TILE}>
+              <button type="button" aria-current="true" aria-label={label} onClick={onAll} className={TILE} style={tileColors(tile.type)}>
                 <TileBody tile={tile} />
               </button>
             ) : (
-              <Link href={`/app/pack/city/${tile.type}`} aria-label={label} className={TILE}>
+              <Link href={`/app/pack/city/${tile.type}`} aria-label={label} className={TILE} style={tileColors(tile.type)}>
                 <TileBody tile={tile} />
               </Link>
             )}
@@ -102,18 +105,19 @@ export function CategorySheet({ tiles, onAll, onClose }: { tiles: Tile[]; onAll:
 }
 
 /** Stays at the top while the grid is out of view. */
-export function CollapsedBar({ newTotal, unread, onOpen }: { newTotal: number; unread: boolean; onOpen: () => void }) {
+export function CollapsedBar({ newTotal, barks, siren, onOpen }: { newTotal: number; barks: number; siren?: ReactNode; onOpen: () => void }) {
   return (
     // No height of its own, so showing it never moves the page under the reader.
     <div className="sticky top-0 z-30 -mx-4 h-0 lg:-mx-8">
       <div className="flex items-center gap-2 border-b-2 border-brown bg-cream p-3.5">
-        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] items-center gap-1.5 rounded-full bg-brown pl-3.5 pr-3 text-[15px] font-black text-cream">
+        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full bg-brown pl-3.5 pr-3 text-left text-[15px] font-black leading-tight text-cream">
           <Icon name="view-grid" size={18} />
           {newTotal > 0 ? `Categories · ${newTotal} new` : 'Categories'}
           <Icon name="chevron-down" size={20} />
         </button>
         <span className="flex-1" />
-        <HeaderLinks unread={unread} />
+        {siren}
+        <MyBarksButton count={barks} />
       </div>
     </div>
   );

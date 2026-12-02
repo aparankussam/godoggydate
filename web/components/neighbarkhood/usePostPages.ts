@@ -92,7 +92,8 @@ export function usePostPages({ template, uid, loadCity, paused, reloadOnReturn, 
           const { reload: again } = listOnReturn(shown.current, blocked);
           setList((l) => listOnReturn(l, blocked).list);
           blocksApplied = true;
-          if (!again) return;
+          // Pages loaded only to fill a short list (nothing opened: paused) don't freeze it.
+          if (!again && !paused) return;
         }
         const page = await loadPostsPage({ city: where, template: wanted, blocked: leftOut(blocked) });
         const dogs = await loadDogCards(Array.from(new Set(page.posts.map((p) => p.authorUid))));

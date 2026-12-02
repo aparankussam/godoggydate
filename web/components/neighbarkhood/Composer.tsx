@@ -2,14 +2,13 @@
 // web/components/neighbarkhood/Composer.tsx
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is, with the way into the lost-dog flow. Walkies and Sniff Spots have their own
+// is. Walkies and Sniff Spots have their own
 // forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
 // Mirrors mobile/components/neighbarkhood/Composer.tsx.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon, SirenIcon } from '../icons';
-import LostDogButton from '../LostDogButton';
 import WalkForm from './WalkForm';
 import SpotAskForm from './SpotAskForm';
 import { FormError, FormTitle, INPUT, RadioChips } from './formParts';
@@ -26,14 +25,13 @@ const SWAPS = (['need', 'offer'] as const).map((value) => ({ value, label: SITTE
 interface Props {
   uid: string;
   city: string;
-  dogName: string;
   /** The kind of post; without it the member chooses first. */
   template?: PostTemplate;
   onPosted: () => void;
   onCancel: () => void;
 }
 
-export default function Composer({ uid, city, dogName, template: fixed, onPosted, onCancel }: Props) {
+export default function Composer({ uid, city, template: fixed, onPosted, onCancel }: Props) {
   const [chosen, setChosen] = useState<PostTemplate | null>(null);
   const template = fixed ?? chosen;
   const [text, setText] = useState('');
@@ -102,9 +100,6 @@ export default function Composer({ uid, city, dogName, template: fixed, onPosted
             {POST_TEMPLATES[k].label}
           </button>
         ))}
-        <div className="flex flex-col border-t-2 border-brown pt-3">
-          <LostDogButton uid={uid} dogName={dogName} row />
-        </div>
         {cancel}
       </div>
     );
