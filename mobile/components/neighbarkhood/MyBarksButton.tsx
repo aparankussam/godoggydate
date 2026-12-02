@@ -7,7 +7,7 @@ import { PaperButton } from '../pack/kit';
 export default function MyBarksButton({ count }: { count: number }) {
   return (
     <PaperButton
-      small label={count > 0 ? `My Barks ${count}` : 'My Barks'}
+      small maxTextScale={1.4} label={count > 0 ? `My Barks ${count}` : 'My Barks'}
       accessibilityLabel={count > 0 ? `My Barks, ${count} new` : 'My Barks'}
       onPress={() => router.push('/pack/mine')}
     />

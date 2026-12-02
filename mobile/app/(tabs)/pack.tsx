@@ -401,6 +401,7 @@ export default function PackDaysTab() {
             expanded={sheetOpen}
             onPress={() => setSheetOpen(true)}
             style={styles.barCategories}
+            maxTextScale={1.4}
           />
           {!profile?.memorialSince && (
             <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} compact where="neighbarkhood" />
