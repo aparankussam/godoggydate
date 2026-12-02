@@ -1,6 +1,8 @@
-// firebase/functions/src/cityFeedRules.ts
-// Byte-identical copy of shared/cityFeed.ts from its first export line down
-// (this package cannot import shared/). serverMirrors.test.ts fails on drift.
+// shared/cityFeed.ts
+// Neighbarkhood — each city's structured board posts. Posts use TEMPLATES (no
+// open forum) and expire on their own.
+// No imports: firebase/functions/src/cityFeedRules.ts keeps a byte-identical
+// copy (checked by serverMirrors.test.ts), so the server and the apps agree.
 
 export type PostTemplate = 'ask' | 'recommend' | 'free_lend' | 'walk_buddy' | 'found_dog' | 'heads_up' | 'sitter_swap';
 
@@ -19,7 +21,7 @@ export const POST_TEMPLATES: Record<
   recommend: { label: 'Sniff Spots', emoji: '⭐', prompt: 'Which kind of place are you looking for?', placeRequired: false, expiryHours: 7 * 24 },
   free_lend: { label: 'Up for Grabs', emoji: '🎁', prompt: 'What are you giving away or lending?', placeRequired: false, expiryHours: 7 * 24 },
   walk_buddy: { label: 'Walkies', emoji: '🦮', prompt: 'When and where are you walking?', placeRequired: true, expiryHours: 24 },
-  found_dog: { label: 'Found a Pup', emoji: '🔎', prompt: 'Where did you find a dog? Describe them.', placeRequired: true, expiryHours: 72 },
+  found_dog: { label: 'Found a Dog', emoji: '🔎', prompt: 'Where did you find a dog? Describe them.', placeRequired: true, expiryHours: 72 },
   heads_up: { label: 'Heads Up', emoji: '⚠️', prompt: 'What should dog owners nearby watch out for? A coyote, a loose dog, algae, glass or poison bait.', placeRequired: true, expiryHours: 48 },
   sitter_swap: { label: 'Sitter Swap', emoji: '🤝', prompt: 'Need a sitter, or can you help? Neighbors trade dog-sitting, no money. Say when.', placeRequired: false, expiryHours: 7 * 24 },
 };
@@ -345,7 +347,7 @@ export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: Response
 };
 
 /** A claimed post takes no new one-taps, nor does one with a standing pick,
- *  except Found a Pup: the real owner must still be able to speak up. */
+ *  except Found a Dog: the real owner must still be able to speak up. */
 export function takesNoAnswers(post: { template: PostTemplate; claimed: boolean; pickedAtMs: number }): boolean {
   return post.claimed || (post.pickedAtMs > 0 && post.template !== 'found_dog');
 }
@@ -653,6 +655,39 @@ export function pickWaiting(post: CityPost, nowMs: number): boolean {
     && post.pickedAtMs === 0 && (post.responseCounts[kind] ?? 0) > 0;
 }
 
+export const PINNED_TEMPLATES: readonly PostTemplate[] = ['heads_up', 'found_dog'];
+export const PINNED_SHOWN = 3;
+
+/** The neighbors' safety posts that top the home list: the newest live ones. */
+export function pinnedSafety(posts: CityPost[], uid: string, blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
+  return posts
+    .filter((p) => PINNED_TEMPLATES.includes(p.template) && p.closedAtMs === 0 && isPostLive(p, nowMs)
+      && p.authorUid !== uid && !blocked.has(p.authorUid))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, PINNED_SHOWN);
+}
+
+/** Your posts in My Barks: waiting for a pick, then with something new, then newest. */
+export function orderOwnPosts(posts: CityPost[], newIds: ReadonlySet<string>, nowMs: number): CityPost[] {
+  const rank = (p: CityPost) => (pickWaiting(p, nowMs) ? 0 : newIds.has(p.id) ? 1 : 2);
+  return [...posts].sort((a, b) => rank(a) - rank(b) || b.createdAtMs - a.createdAtMs);
+}
+
+export type MenuAction = EndingAction | 'repick' | 'report';
+
+/** A card's one visible next step for its author, and what goes behind ⋯. */
+export function cardActions(input: { post: CityPost; own: boolean; past: boolean; picked: boolean }):
+{ next: 'chat' | 'pick' | EndingAction | null; more: MenuAction[] } {
+  const { post, own, past, picked } = input;
+  if (!own) return { next: null, more: ['report'] };
+  if (past || post.closedAtMs > 0) return { next: null, more: ['delete'] };
+  const main = mainEnding(post.template);
+  const ending = pickEnding(post.template);
+  const next = picked ? 'chat' : ending && !post.chatId ? 'pick' : main;
+  const all: Array<MenuAction | null> = [main, post.chatId ? ending : null, post.chatId && ending ? 'repick' : null, ...moreEndings(post.template)];
+  return { next, more: [...new Set(all.filter((a): a is MenuAction => !!a && a !== next))] };
+}
+
 /** The pick dialog's copy; its other button is "Not now". */
 export function pickConfirm(name: string, previousName: string | null): { title: string; body: string; confirm: string } {
   return {
@@ -789,6 +824,8 @@ export interface JoinedPost extends JoinedActivity { post: CityPost }
 export type UpdateKind = 'reply_yours' | 'answers' | 'picked' | 'message' | 'reply_joined';
 export interface UpdateRow {
   key: string; kind: UpdateKind; template: PostTemplate; text: string; atMs: number; unread: boolean;
+  /** Someone is waiting for your pick: stays unread until you pick. */
+  waiting: boolean;
   /** Which one is set says what the row opens. */
   postId?: string; chatId?: string;
 }
@@ -824,6 +861,35 @@ function answersText(post: CityPost, n: number): string {
   return `${neighbors} offered to sit ${post.authorDogName}`;
 }
 
+/** When this device last opened each post or chat, by its id. */
+export type SeenMap = Record<string, number>;
+const SEEN_KEPT_MS = 60 * 24 * 60 * 60 * 1000; // longer than any post or chat lasts
+
+export function markSeen(seen: SeenMap, id: string, nowMs: number): SeenMap {
+  return {
+    ...Object.fromEntries(Object.entries(seen).filter(([, at]) => nowMs - at <= SEEN_KEPT_MS)),
+    [id]: Math.max(nowMs, seen[id] ?? 0),
+  };
+}
+
+/** How far a post was read: when its replies were asked for, or the newest one
+ *  shown if the server's clock is ahead. A reply that came later was never seen. */
+export function readUpTo(startedAtMs: number, shownAtMs: number[]): number {
+  return Math.max(startedAtMs, ...shownAtMs);
+}
+
+/** What "New" lists and "My Barks" counts: unread rows, one per post or chat
+ *  (the one waiting for a pick, else the newest), waiting ones first. */
+export function newLines(rows: UpdateRow[]): UpdateRow[] {
+  const lines = new Map<string, UpdateRow>();
+  for (const row of rows.filter((r) => r.unread)) {
+    const id = row.postId ?? row.chatId ?? row.key;
+    const kept = lines.get(id);
+    if (!kept || (row.waiting && !kept.waiting) || (row.waiting === kept.waiting && row.atMs > kept.atMs)) lines.set(id, row);
+  }
+  return [...lines.values()].sort((a, b) => Number(b.waiting) - Number(a.waiting) || b.atMs - a.atMs);
+}
+
 /** The Updates list, newest first. Only the latest reply or message is looked
  *  at: if a blocked member wrote it, there is no row. */
 export function updateRows(input: {
@@ -834,15 +900,17 @@ export function updateRows(input: {
   joined: JoinedPost[];
   chats: CityChat[];
   blocked: ReadonlySet<string>;
+  /** Anything up to here counts as read: when Updates was last opened, before per-post times. */
   seenAtMs: number;
+  seen: SeenMap;
   nowMs: number;
 }): UpdateRow[] {
-  const { uid, blocked, seenAtMs, nowMs } = input;
+  const { uid, blocked, seenAtMs, seen, nowMs } = input;
   const rows: UpdateRow[] = [];
   const add = (kind: UpdateKind, template: PostTemplate, target: { postId: string } | { chatId: string },
     text: string, atMs: number, waiting = false) => {
     const id = 'postId' in target ? target.postId : target.chatId;
-    rows.push({ key: `${kind}:${id}`, kind, template, text, atMs, unread: waiting || atMs > seenAtMs, ...target });
+    rows.push({ key: `${kind}:${id}`, kind, template, text, atMs, waiting, unread: waiting || atMs > Math.max(seenAtMs, seen[id] ?? 0), ...target });
   };
   const shown = (p: CityPost) => p.closedAtMs === 0 && isPostLive(p, nowMs) && !blocked.has(p.authorUid);
   const theirs = (m: { uid: string } | undefined) => !!m && m.uid !== uid && !blocked.has(m.uid);

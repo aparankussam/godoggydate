@@ -11,13 +11,13 @@ import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS,
+  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS,
   POST_TEMPLATES, POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows,
   validateChatMessage, validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
 import type {
   CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
-  ResponseCounts, ResponseKind, SitterSwap, UpdateRow,
+  ResponseCounts, ResponseKind, SeenMap, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
 import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
@@ -68,7 +68,7 @@ export async function createCityPost(input: {
   /** Walkies: the start, with the poster's wall-clock day ('YYYY-MM-DD') and time ('HH:MM'). */
   startsAtMs?: number; localDate?: string; localTime?: string;
   swap?: SitterSwap;
-  /** From uploadPostPhoto; Up for Grabs and Found a Pup only. */
+  /** From uploadPostPhoto; Up for Grabs and Found a Dog only. */
   photoUrl?: string;
 }): Promise<string | null> {
   const fields = validatePostFields(input);
@@ -272,23 +272,26 @@ export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
   return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
 }
 
-/** Neighbors' live posts in the city (one category, or all), for that heading. */
+/** Neighbors' live posts in the city (one category, or all but `skip`), for "See all N". */
 export async function loadNeighborCount(
-  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate,
+  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate, skip: readonly PostTemplate[] = [],
 ): Promise<number> {
   const now = Date.now();
   const only = template ? [where('template', '==', template)] : [];
   // Count queries can't exclude authors, so fetch these members' posts (30 per `in`) and subtract.
-  const left = [uid, ...Array.from(blocked)];
+  const excluded = [uid, ...Array.from(blocked)];
   const chunks: string[][] = [];
-  for (let i = 0; i < left.length; i += 30) chunks.push(left.slice(i, i + 30));
-  const [all, ...hidden] = await Promise.all([
-    getCountFromServer(postsQuery(city, ...only, where('expiresAtMs', '>', now))),
-    ...chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))),
+  for (let i = 0; i < excluded.length; i += 30) chunks.push(excluded.slice(i, i + 30));
+  const live = where('expiresAtMs', '>', now);
+  const [all, skipped, hidden] = await Promise.all([
+    getCountFromServer(postsQuery(city, ...only, live)),
+    Promise.all(skip.map((t) => getCountFromServer(postsQuery(city, where('template', '==', t), live)))),
+    Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk))))),
   ]);
   const mineOrBlocked = hidden.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())))
-    .filter((p) => isPostLive(p, now) && (!template || p.template === template));
-  return Math.max(0, all.data().count - mineOrBlocked.length);
+    .filter((p) => isPostLive(p, now) && (!template || p.template === template) && !skip.includes(p.template));
+  const elsewhere = skipped.reduce((n, c) => n + c.data().count, 0);
+  return Math.max(0, all.data().count - elsewhere - mineOrBlocked.length);
 }
 
 /** This member's live posts, and other members' open posts they answered (cheers
@@ -306,7 +309,7 @@ export async function loadMine(
     getDocs(query(collection(db, 'cityPosts'), where('authorUid', '==', uid))),
     // shortcut: the newest 50 answers and 100 replies, ended posts included; page them once a member can pass that.
     mineIn('cityResponses', 50),
-    // Until the replies rule and index are live this fails; the rest of Mine still shows.
+    // Until the replies rule and index are live this fails; the rest of My Barks still shows.
     mineIn('cityReplies', 100).then((snap) => snap.docs).catch(() => []),
     // shortcut: 50 chats is far past a week of picks (10 a day, removed after 7 days).
     getDocs(query(collection(db, 'cityChats'), where('memberUids', 'array-contains', uid), limit(50))),
@@ -333,17 +336,25 @@ export async function loadMine(
   };
 }
 
-/** What is new for this member since `seenAtMs`: the Updates screen's rows, newest
- *  first, with `unread` driving the bell. */
-export async function loadUpdates(uid: string, blocked: ReadonlySet<string>, seenAtMs: number): Promise<UpdateRow[]> {
-  const { posts, joined, chats } = await loadMine(uid, blocked);
+/** Activity for this member, newest first; newLines picks what My Barks counts. */
+export async function loadUpdates(
+  uid: string, blocked: ReadonlySet<string>, seenAtMs: number, seen: SeenMap,
+): Promise<UpdateRow[]> {
+  return updatesFor(uid, blocked, await loadMine(uid, blocked), seenAtMs, seen);
+}
+
+/** loadUpdates for a screen that has already read loadMine. */
+export async function updatesFor(
+  uid: string, blocked: ReadonlySet<string>, { posts, joined, chats }: Awaited<ReturnType<typeof loadMine>>,
+  seenAtMs: number, seen: SeenMap,
+): Promise<UpdateRow[]> {
   // Only own posts with an answer someone may see by name are worth reading.
   const asked = posts.filter((p) => POST_RESPONSES[p.template]
     .some((r) => r.visibility !== 'none' && (p.responseCounts[r.kind] ?? 0) > 0));
   const answers = new Map(await Promise.all(
     asked.map(async (p) => [p.id, (await loadResponses(p, uid, blocked)).names] as const),
   ));
-  return updateRows({ uid, posts, answers, joined, chats, blocked, seenAtMs, nowMs: Date.now() });
+  return updateRows({ uid, posts, answers, joined, chats, blocked, seenAtMs, seen, nowMs: Date.now() });
 }
 
 // Lets a screen that changed a post update the lists already on screen.
@@ -432,26 +443,7 @@ export function markCategorySeen(template: PostTemplate): void {
   }
 }
 
-// When this device last opened Mine, for its "new" count.
-const MINE_SEEN_KEY = 'neighbarkhood.mineSeen';
-
-export async function readMineSeen(): Promise<number> {
-  try {
-    return Number(localStorage.getItem(MINE_SEEN_KEY)) || 0;
-  } catch {
-    return 0; // blocked storage: everything counts as new
-  }
-}
-
-export function markMineSeen(): void {
-  try {
-    localStorage.setItem(MINE_SEEN_KEY, String(Date.now()));
-  } catch {
-    // Private window or full storage: the count just stays "new".
-  }
-}
-
-// When this device last opened Updates; newer rows are unread.
+// When this device last opened the old Updates screen: anything older stays read.
 const UPDATES_SEEN_KEY = 'neighbarkhood.updatesSeen';
 
 export async function readUpdatesSeen(): Promise<number> {
@@ -462,12 +454,40 @@ export async function readUpdatesSeen(): Promise<number> {
   }
 }
 
-export function markUpdatesSeen(): void {
+// When this device last opened each post or chat, by id. (SEEN_KEY is the categories'.)
+const TARGET_SEEN_KEY = 'neighbarkhood.targetSeen';
+
+function storedTargets(): SeenMap {
   try {
-    localStorage.setItem(UPDATES_SEEN_KEY, String(Date.now()));
+    return JSON.parse(localStorage.getItem(TARGET_SEEN_KEY) ?? '{}') ?? {};
   } catch {
-    // Private window or full storage: the rows just stay unread.
+    return {}; // blocked or corrupt storage: everything counts as unread
   }
+}
+
+export async function readSeenMap(): Promise<SeenMap> {
+  return storedTargets();
+}
+
+export function markTargetSeen(id: string, atMs: number = Date.now()): void {
+  try {
+    localStorage.setItem(TARGET_SEEN_KEY, JSON.stringify(markSeen(storedTargets(), id, atMs)));
+  } catch {
+    // Private window or full storage: the line just stays new.
+  }
+}
+
+/** For a post or chat screen: read when opened, shown again, hidden and left, so
+ *  what arrives while it is on screen isn't new afterwards. Returns the cleanup. */
+export function trackTargetSeen(id: string): () => void {
+  const mark = () => markTargetSeen(id);
+  mark();
+  document.addEventListener('visibilitychange', mark);
+  return () => {
+    document.removeEventListener('visibilitychange', mark);
+    // A tab left while hidden was marked as it hid; what came since stays new.
+    if (document.visibilityState === 'visible') mark();
+  };
 }
 
 // ── Picks and private chats ─────────────────────────────────────────────────────

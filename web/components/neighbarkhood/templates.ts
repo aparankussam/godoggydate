@@ -9,9 +9,9 @@ export const TEMPLATE_ORDER: PostTemplate[] = ['walk_buddy', 'free_lend', 'recom
 export const TEMPLATE_ICONS: Record<PostTemplate, IconName> = {
   walk_buddy: 'dog-side',
   free_lend: 'gift',
-  recommend: 'star',
-  sitter_swap: 'handshake',
+  recommend: 'fire-hydrant',
+  sitter_swap: 'home-heart',
   ask: 'chat-question',
-  heads_up: 'alert',
-  found_dog: 'magnify',
+  heads_up: 'bullhorn',
+  found_dog: 'dog',
 };

@@ -1,30 +1,34 @@
 'use client';
 // web/components/neighbarkhood/FrontScreen.tsx
 // The Neighbarkhood front screen: lost dogs, a tile per kind of post with its new
-// count, then your posts and your neighbors'. Mine and Updates sit in the header, and the pinned
-// "Bark" button belongs to the page (app/app/pack/page.tsx).
+// count, then the Neigh-barks. My Barks sits in the header; the lost-dog bar and the
+// pinned "Bark" button belong to the page (app/app/pack/page.tsx).
 // Mirrors mobile/components/neighbarkhood/FrontScreen.tsx.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import LostAlertCard from '../LostAlertCard';
 import PostGroups from './PostGroups';
-import MorePosts from './MorePosts';
 import { usePostPages } from './usePostPages';
 import CategoryGrid, { CategorySheet, CollapsedBar, type Tile } from './CategoryGrid';
-import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
+import { TEMPLATE_ORDER } from './templates';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import { isTileEmpty, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
-import { FEED_OPEN_AT_FIRST, feedPages } from '../../../shared/cityFeedGroups';
-import type { CategoryCounts } from '../../../shared/cityFeed';
+import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
 import { placeCityKey } from '../../../shared/places';
 
 interface Props {
-  uid: string; city: string | undefined; state?: string; unread: boolean;
-  /** Opens the post form; without it (an unfinished profile) none is offered. */
-  onPost?: () => void;
+  uid: string; city: string | undefined; state?: string;
+  /** The number on My Barks. */
+  barks: number;
+  /** Opens the post form on a type; without it (an unfinished profile) none is offered. */
+  onPost?: (template: PostTemplate) => void;
+  /** The round lost-dog button for the collapsed bar; none for a memorial profile. */
+  siren?: ReactNode;
 }
+
+const QUIET: PostTemplate[] = ['walk_buddy', 'ask', 'free_lend'];
 
 export default function FrontScreen({ city, ...rest }: Props) {
   if (!city) {
@@ -38,8 +42,8 @@ export default function FrontScreen({ city, ...rest }: Props) {
   return <Home key={city} city={city} {...rest} />;
 }
 
-function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
-  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
+function Home({ uid, city, state, barks, onPost, siren }: Props & { city: string }) {
+  const [all, setAll] = useState(false); // "See all" was tapped
   // For the Sniff Spots tile's number of places.
   const cityKey = state?.trim() ? placeCityKey(city, state.trim()) : undefined;
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
@@ -49,15 +53,16 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLElement>(null);
-  const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = usePostPages({
+  const pages = usePostPages({
     template: 'all',
     uid,
     loadCity: async () => city,
     // Answers and replies arrive while the tab is in the background.
     reloadOnReturn: true,
     excludeOwn: true,
-    paused: !feedPages(open),
+    paused: !all,
   });
+  const { failed, version, reload } = pages;
 
   // A block, or its Undo, changes what may be shown: clear first, so a failed
   // reload can't leave a blocked member on screen. The post list clears itself.
@@ -111,13 +116,13 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
   const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
   const tiles: Tile[] = [
     {
-      type: 'all', label: 'All', icon: 'view-grid', count: counts?.all, newCount: newTotal, empty: counts?.all === 0,
+      type: 'all', label: 'All', count: counts?.all, newCount: newTotal, empty: counts?.all === 0,
       detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : newTotal > 0 ? `${newTotal} new` : 'Nothing new',
     },
     ...TEMPLATE_ORDER.map((k) => {
       const c = counts?.byTemplate[k];
       return {
-        type: k, label: POST_TEMPLATES[k].label, icon: TEMPLATE_ICONS[k], count: c?.count, newCount: c?.newCount ?? 0,
+        type: k, label: POST_TEMPLATES[k].label, count: c?.count, newCount: c?.newCount ?? 0,
         empty: !!c && isTileEmpty(k, c.count, c.places),
         detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
       };
@@ -126,7 +131,7 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
 
   return (
     <div>
-      {collapsed && <CollapsedBar newTotal={newTotal} unread={unread} onOpen={() => setSheetOpen(true)} />}
+      {collapsed && <CollapsedBar newTotal={newTotal} barks={barks} siren={siren} onOpen={() => setSheetOpen(true)} />}
       {sheetOpen && (
         <CategorySheet
           tiles={tiles}
@@ -141,7 +146,7 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
           <CategoryGrid tiles={tiles} onAll={showList} />
         </div>
         {/* scroll-mt clears the collapsed bar. */}
-        <section ref={feed} tabIndex={-1} aria-label="All posts" className="scroll-mt-20 space-y-3">
+        <section ref={feed} tabIndex={-1} aria-label="Neigh-barks" className="scroll-mt-20 space-y-3">
           {countsFailed && !failed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load your neighbors’ posts.</p>
@@ -149,12 +154,14 @@ function Home({ uid, city, state, unread, onPost }: Props & { city: string }) {
             </div>
           )}
           <PostGroups
-            uid={uid} city={city} list={list} failed={failed} version={version} reload={reload}
-            open={open} setOpen={setOpen}
-            postButton={onPost
-              ? <button type="button" className="chip min-h-[44px] px-4" onClick={onPost}>Bark to your neighbors</button>
-              : <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>}
-            more={feedPages(open) && !!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
+            home uid={uid} city={city} pages={pages} all={all} onAll={() => setAll(true)}
+            quiet={onPost ? (
+              <div className="flex flex-wrap gap-2">
+                {QUIET.map((t) => (
+                  <button key={t} type="button" className="chip min-h-[44px] px-4" onClick={() => onPost(t)}>{POST_TEMPLATES[t].label}</button>
+                ))}
+              </div>
+            ) : <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>}
           />
         </section>
       </div>

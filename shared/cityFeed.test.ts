@@ -63,6 +63,12 @@ import {
   walkDayTime,
   joinedActivity,
   updateRows,
+  markSeen,
+  readUpTo,
+  newLines,
+  pinnedSafety,
+  orderOwnPosts,
+  cardActions,
 } from './cityFeed.ts';
 import type { CategoryCounts, CityAnswer, CityChat, CityPost, JoinedPost, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -424,7 +430,7 @@ test('contact details, however they are spaced', () => {
     'Crate 24 x 18 in, 2 years old', 'Between 9:30 and 11:45 (ish)']) assert.equal(hasContactDetails(t), false, t);
 });
 
-test('a standing pick stops new answers, except on Found a Pup', () => {
+test('a standing pick stops new answers, except on Found a Dog', () => {
   const g = { authorUid: 'a', uid: 'z', expiresAtMs: 10, closedAtMs: 0, claimed: false, pickedAtMs: 3, nowMs: 5, profileComplete: true, blocked: false };
   const taken = { ok: false, message: 'This one is already taken care of.' };
   assert.deepEqual(responseGate({ ...g, template: 'free_lend', kind: 'want' }), taken);
@@ -533,7 +539,7 @@ const uChat = (id: string, over: Partial<CityChat> = {}): CityChat => ({
 const uJoined = (p: CityPost, over: Partial<JoinedPost> = {}): JoinedPost =>
   ({ post: p, kind: null, answeredAtMs: 0, repliedAtMs: 0, ...over });
 const uRows = (over: Partial<Parameters<typeof updateRows>[0]> = {}) => updateRows(
-  { uid: 'me', posts: [], answers: new Map(), joined: [], chats: [], blocked: new Set<string>(), seenAtMs: 0, nowMs: U_NOW, ...over });
+  { uid: 'me', posts: [], answers: new Map(), joined: [], chats: [], blocked: new Set<string>(), seenAtMs: 0, seen: {}, nowMs: U_NOW, ...over });
 const uHelpers = (...uids: string[]): CityAnswer[] => uids.map((uid, i) => ({ uid, kind: 'help', createdAtMs: 100 + i }));
 
 test('joinedActivity merges answers and replies per post', () => {
@@ -681,4 +687,90 @@ test('the see-replies tap target', () => {
   assert.equal(seeRepliesLabel(1, false), 'See reply ›');
   assert.equal(seeRepliesLabel(3, false), 'See all 3 replies ›');
   assert.equal(seeRepliesLabel(3, true), 'See replies ›');
+});
+
+test('updateRows: a row clears once its own post is opened, others stay', () => {
+  const out = uRows({
+    posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 100) }), uPost('b', { lastReply: uSaid('maya', 'Maya', 100) })],
+    seen: { a: 150 },
+  });
+  assert.deepEqual(Object.fromEntries(out.map((r) => [r.postId, r.unread])), { a: false, b: true });
+});
+
+test('updateRows: activity before the old Updates visit stays read', () => {
+  const out = uRows({ posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 100) })], seenAtMs: 200 });
+  assert.equal(out[0].unread, false);
+});
+
+const uWaiting = () => uPost('w', { template: 'free_lend', responseCounts: { want: 1 }, lastReply: uSaid('maya', 'Maya', 50) });
+const uWant = new Map<string, CityAnswer[]>([['w', [{ uid: 'a', kind: 'want', createdAtMs: 40 }]]]);
+
+test('updateRows: a waiting pick stays new after opening', () => {
+  const rows = uRows({ posts: [uWaiting()], answers: uWant, seen: { w: U_NOW } });
+  assert.deepEqual(rows.filter((r) => r.unread).map((r) => [r.kind, r.waiting]), [['answers', true]]);
+});
+
+test('newLines: one per post, waiting first', () => {
+  const lines = newLines(uRows({
+    posts: [uWaiting()], answers: uWant,
+    chats: [uChat('c', { lastMessage: uSaid('sam', 'Sam', 900) })],
+  }));
+  assert.deepEqual(lines.map((r) => [r.postId ?? r.chatId, r.waiting]), [['w', true], ['c', false]]);
+});
+
+test('newLines: a blocked member makes no line', () => {
+  assert.deepEqual(newLines(uRows({ posts: [uPost('a', { lastReply: uSaid('x', 'Xo', 100) })], blocked: new Set(['x']) })), []);
+});
+
+test('markSeen sets the id and drops entries older than 60 days', () => {
+  const now = 61 * DAY;
+  assert.deepEqual(markSeen({ old: 0, recent: now - DAY }, 'p', now), { recent: now - DAY, p: now });
+});
+
+const live = (id: string, over: Partial<CityPost> = {}) => uPost(id, { authorUid: 'dev', ...over });
+
+test('pinnedSafety: the 3 newest live safety posts that are not yours, blocked or closed', () => {
+  const posts = [
+    ...[1, 2, 3, 4].map((n) => live(`h${n}`, { template: n % 2 ? 'heads_up' : 'found_dog', createdAtMs: n })),
+    live('mine', { template: 'heads_up', authorUid: 'me', createdAtMs: 9 }),
+    live('bad', { template: 'heads_up', authorUid: 'x', createdAtMs: 9 }),
+    live('shut', { template: 'heads_up', closedAtMs: 5, createdAtMs: 9 }),
+    live('chat', { template: 'ask', createdAtMs: 9 }),
+  ];
+  assert.deepEqual(pinnedSafety(posts, 'me', new Set(['x']), U_NOW).map((p) => p.id), ['h4', 'h3', 'h2']);
+});
+
+test('orderOwnPosts: waiting for a pick, then unseen, then newest', () => {
+  const posts = [uPost('plain', { createdAtMs: 9 }), uPost('unseen', { createdAtMs: 2 }),
+    uPost('waiting', { template: 'free_lend', responseCounts: { want: 1 }, createdAtMs: 1 })];
+  assert.deepEqual(orderOwnPosts(posts, new Set(['unseen']), U_NOW).map((p) => p.id), ['waiting', 'unseen', 'plain']);
+});
+
+test('cardActions: one next step, the rest behind the menu', () => {
+  const own = { own: true, past: false, picked: false };
+  assert.deepEqual(cardActions({ ...own, post: uPost('a') }), { next: 'answered', more: ['close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, post: uPost('f', { template: 'free_lend' }) }), { next: 'pick', more: ['close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, picked: true, post: uPost('f', { template: 'free_lend', chatId: 'c' }) }),
+    { next: 'chat', more: ['gifted', 'repick', 'close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, past: true, post: uPost('a') }), { next: null, more: ['delete'] });
+  assert.deepEqual(cardActions({ ...own, post: uPost('a', { closedAtMs: 5 }) }), { next: null, more: ['delete'] });
+  assert.deepEqual(cardActions({ ...own, own: false, post: uPost('a') }), { next: null, more: ['report'] });
+});
+
+test('the found-dog category reads Found a Dog', () => {
+  assert.equal(POST_TEMPLATES.found_dog.label, 'Found a Dog');
+});
+
+test('a post is read up to when its replies loaded, so a later reply stays new', () => {
+  const rows = uRows({ posts: [uPost('a', { lastReply: uSaid('maya', 'Maya', 150) })], seen: markSeen({}, 'a', readUpTo(100, [90])) });
+  assert.equal(rows[0].unread, true);
+});
+
+test('a reply that was shown counts as read even if this clock runs behind', () => {
+  assert.equal(readUpTo(100, [50, 130]), 130);
+  assert.equal(readUpTo(100, []), 100);
+});
+
+test('markSeen never moves a read time back', () => {
+  assert.deepEqual(markSeen({ a: 200 }, 'a', 100), { a: 200 });
 });

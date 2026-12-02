@@ -16,6 +16,7 @@ import { useSession } from '../../../lib/session';
 import {
   emitPostChanged, loadPost, markChatTipSeen, readChatTipSeen, sendCityChat, subscribeChat, subscribeChatMessages,
   updateCityPost,
+  markTargetSeen,
 } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { openReportSheet } from '../../../lib/reports';
@@ -65,6 +66,12 @@ export default function CityChatScreen() {
   }, [uid]);
 
   useFocusEffect(useCallback(() => { refreshBlocked(); }, [refreshBlocked]));
+
+  // Read on arrival and again on leaving, so a message that lands meanwhile is read too.
+  useFocusEffect(useCallback(() => {
+    markTargetSeen(chatId);
+    return () => markTargetSeen(chatId);
+  }, [chatId]));
 
   useEffect(() => {
     if (!uid) return undefined;

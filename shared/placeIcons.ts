@@ -4,12 +4,12 @@
 import type { PlaceCategory } from './places';
 
 export const PLACE_ICONS = {
-  vet: 'hospital-box',
+  vet: 'medical-bag',
   groomer: 'content-cut',
-  daycare: 'home',
-  trainer: 'school',
+  daycare: 'bed',
+  trainer: 'whistle',
   park: 'tree',
   petstore: 'store',
-  sitter: 'dog-side',
-  other: 'dots-horizontal',
+  sitter: 'account-heart',
+  other: 'map-marker',
 } as const satisfies Record<PlaceCategory, string>;

@@ -1,5 +1,5 @@
-// One Neighbarkhood category (or all of them) as yours and neighbors' posts, with
-// that type's post form. Sniff Spots lists the city's places above its requests.
+// One Neighbarkhood category (or all of them) as Neigh-barks, with a way to your
+// own posts there and that type's post form. Sniff Spots lists the city's places above its requests.
 // /pack/city/{PostTemplate | 'all'}.
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
@@ -12,7 +12,7 @@ import Composer from '../../../components/neighbarkhood/Composer';
 import SniffSpots from '../../../components/neighbarkhood/SniffSpots';
 import LostAlertCard from '../../../components/LostAlertCard';
 import { MorePosts, usePostPages } from '../../../components/neighbarkhood/usePostPages';
-import { FeedRowView, useFeed } from '../../../components/neighbarkhood/PostGroups';
+import { NeighborRowView, OwnPostsRow, useNeighbors } from '../../../components/neighbarkhood/PostGroups';
 import { useSession } from '../../../lib/session';
 import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../lib/cityFeed';
 import { getBlockedUserIds } from '../../../lib/blocks';
@@ -21,7 +21,6 @@ import {
   POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup,
 } from '../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../shared/cityFeed';
-import { FEED_OPEN_AT_FIRST, feedPages } from '../../../../shared/cityFeedGroups';
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -51,23 +50,26 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const { user, profile, profileComplete, loading: sessionLoading } = useSession();
   const uid = user?.uid;
   const city = profile?.city?.trim();
-  // Sniff Spots keeps its single list; every other screen splits yours from neighbors'.
+  // Sniff Spots keeps its single list; every other screen shows neighbors' posts only.
   const spots = template === 'recommend';
   const pages = usePostPages(template ?? 'all', !spots);
-  const [open, setOpen] = useState(FEED_OPEN_AT_FIRST);
+  const [all, setAll] = useState(false);
   const { list, failed, moreFailed, refreshing, setRefreshing, load, loadMore } = pages;
   const [composing, setComposing] = useState(false);
   const formScroll = useKeyboardScroll('focused');
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [reloads, setReloads] = useState(0); // for the places above Sniff Spots' posts, and your own posts
-  const feed = useFeed({
-    uid, city: spots ? undefined : city, template, grouping: template && GROUPS[template], list, open, reloadKey: reloads,
+  const feed = useNeighbors({
+    uid, city, template, grouping: template && GROUPS[template], list, all, reloadKey: reloads,
   });
 
   // Opening one category clears its badge; "all" clears none.
   useEffect(() => { if (template) markCategorySeen(template); }, [template]);
 
   useEffect(() => { void load(); }, [load]);
+
+  // Too few to show: the next page. loadMore ignores a call while one is running.
+  useEffect(() => { if (!spots && feed.short && !moreFailed) void loadMore(); });
 
   // On focus, so an alert marked found is gone when you come back from it.
   const loadLost = useCallback(async () => {
@@ -106,7 +108,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
     const now = Date.now();
     // Sniff Spots' open requests; blocked authors are left out.
     const asks = spots && list
-      ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid)), now)
+      ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now)
       : [];
     body = (
       <>
@@ -118,23 +120,26 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             keyboardShouldPersistTaps="handled"
             automaticallyAdjustKeyboardInsets
             refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => { setRefreshing(true); reload(); }} tintColor={colors.ink} />}
-            onEndReached={() => { if (!moreFailed && feedPages(open)) void loadMore(); }}
+            onEndReached={() => { if (!moreFailed && all) void loadMore(); }}
             onEndReachedThreshold={0.5}
             ListHeaderComponent={
               <>
                 {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} />)}
                 {(failed || feed.failed) && retryError}
+                <OwnPostsRow count={feed.ownLive} />
+                <Heading size={24} style={styles.block}>Neigh-barks</Heading>
+                {feed.loading && !failed && <ActivityIndicator color={colors.ink} style={styles.block} />}
               </>
             }
             renderItem={({ item }) => (
-              <FeedRowView
-                row={item} feed={feed} uid={uid} open={open} setOpen={setOpen} reload={reload}
-                postButton={profileComplete
-                  ? <PaperButton small label={template ? 'Post here' : 'Bark to your neighbors'} icon="plus" onPress={() => setComposing(true)} />
+              <NeighborRowView
+                row={item} feed={feed} uid={uid} onSeeAll={() => setAll(true)} reload={reload}
+                quiet={profileComplete
+                  ? !template && <PaperButton small label="Bark to your neighbors" icon="plus" onPress={() => setComposing(true)} />
                   : <Text style={type.soft}>Finish your dog’s profile to post to your neighbors.</Text>}
               />
             )}
-            ListFooterComponent={feedPages(open) ? <MorePosts pages={pages} /> : null}
+            ListFooterComponent={all || feed.short ? <MorePosts pages={pages} /> : null}
           />
         ) : (
         <FlatList
@@ -149,17 +154,18 @@ function CategoryList({ template }: { template?: PostTemplate }) {
           onEndReachedThreshold={0.5}
           ListHeaderComponent={
             <>
+              <OwnPostsRow count={feed.ownLive} />
               <SniffSpots
                 uid={uid} reloadToken={reloads}
-                onAsk={() => setComposing(true)} askingCount={asks.length}
-                asking={list && asks.map((post) => (
+                onAsk={() => setComposing(true)}
+                asks={list ? asks.map((post) => (
                   <PostCard
                     key={post.id} post={post} uid={uid} blocked={list.blocked}
                     dog={list.dogs.find((d) => d.uid === post.authorUid)}
                     // A changed post arrives through onPostChanged.
                     onChanged={(updated) => { if (!updated) reload(); }}
                   />
-                ))}
+                )) : []}
               />
               {failed && retryError}
               {!list && !failed && <ActivityIndicator color={colors.ink} size="large" style={styles.block} />}
@@ -171,7 +177,11 @@ function CategoryList({ template }: { template?: PostTemplate }) {
         {template && !spots && (
           <View style={styles.footer}>
             {profileComplete
-              ? <PinkButton label="Post here" icon="plus" accessibilityLabel={`Post to ${POST_TEMPLATES[template].label}`} onPress={() => setComposing(true)} />
+              ? <PinkButton
+                  label={template === 'found_dog' ? 'I found a dog' : 'Post here'} icon="plus"
+                  accessibilityLabel={template === 'found_dog' ? undefined : `Post to ${POST_TEMPLATES[template].label}`}
+                  onPress={() => setComposing(true)}
+                />
               : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
           </View>
         )}

@@ -1,9 +1,10 @@
 // mobile/components/LostDogButton.tsx
-// The emergency entry, everywhere it's needed: a red "My dog is lost" that goes
-// straight to the one-question alert screen (/lost/now). While the owner's
-// alert is open it becomes "Kaju is missing" and opens the alert instead.
-// `compact` is the round siren in the Pupfile header; LostSirenHint is the
-// one-time tip under it. Mirrors web/components/LostDogButton.tsx.
+// The emergency entry, everywhere it's needed: a slim red "Report my dog lost" bar
+// that goes straight to the one-question alert screen (/lost/now). While the owner's
+// alert is open it reads "Kaju is missing" and opens the alert instead.
+// `compact` is the round siren in the Pupfile header and the Neighbarkhood's
+// collapsed bar; LostSirenHint is the one-time tip under the Pupfile one.
+// Mirrors web/components/LostDogButton.tsx.
 
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -14,7 +15,6 @@ import { colors, fonts } from '../constants/theme';
 import { onMyActiveAlert, type LostAlert } from '../lib/lostDog';
 import { trackEvent } from '../lib/analytics';
 import SirenIcon from './SirenIcon';
-import { PaperButton } from './pack/kit';
 
 // The tip shows until it is dismissed or the siren is tapped once.
 const HINT_KEY = 'lost_siren_hint_seen';
@@ -42,23 +42,19 @@ export function LostSirenHint({ dogName }: { dogName: string }) {
   );
 }
 
-export default function LostDogButton({ uid, dogName, compact, row }: {
+export default function LostDogButton({ uid, dogName, compact, where = 'pupfile' }: {
   uid: string; dogName: string; compact?: boolean;
-  /** A plain row, for the post type chooser. */
-  row?: boolean;
+  /** Where the compact siren sits; the bar is always the Neighbarkhood's. */
+  where?: 'pupfile' | 'neighbarkhood';
 }) {
   const [active, setActive] = useState<LostAlert | null>(null);
   useEffect(() => onMyActiveAlert(uid, setActive), [uid]);
 
   const open = () => {
-    trackEvent('lost_button_click', { where: compact ? 'pupfile' : 'neighbarkhood', active: !!active });
-    if (compact) markHintSeen();
+    trackEvent('lost_button_click', { where: compact ? where : 'neighbarkhood', active: !!active });
+    if (compact && where === 'pupfile') markHintSeen();
     router.push(active ? '/lost' : '/lost/now');
   };
-
-  if (row) {
-    return <PaperButton small label={active ? `${dogName} is missing` : 'My dog is lost'} icon="alarm-light" onPress={open} />;
-  }
 
   if (compact) {
     return (
@@ -77,24 +73,20 @@ export default function LostDogButton({ uid, dogName, compact, row }: {
   }
 
   return (
-    <Pressable onPress={open} accessibilityRole="button" style={({ pressed }) => [styles.big, pressed && { opacity: 0.85 }]}>
-      <SirenIcon size={28} />
-      <View style={{ flex: 1 }}>
-        <Text style={styles.bigTitle}>{active ? `${dogName} is missing` : 'My dog is lost'}</Text>
-        <Text style={styles.bigSub}>{active ? 'Open your alert: poster and sightings.' : 'One tap alerts your Pack and neighbors.'}</Text>
-      </View>
+    <Pressable onPress={open} accessibilityRole="button" style={({ pressed }) => [styles.bar, pressed && { opacity: 0.85 }]}>
+      <SirenIcon size={20} />
+      <Text style={styles.barText}>{active ? `${dogName} is missing` : 'Report my dog lost'}</Text>
       <MaterialCommunityIcons name="chevron-right" size={20} color="#fff" />
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  big: {
-    flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 64, paddingHorizontal: 16, paddingVertical: 12,
-    borderRadius: 18, backgroundColor: colors.danger, borderWidth: 2, borderColor: colors.ink, marginBottom: 16,
+  bar: {
+    flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44, paddingHorizontal: 14, paddingVertical: 6,
+    borderRadius: 12, backgroundColor: colors.danger, borderWidth: 2, borderColor: colors.ink, marginBottom: 12,
   },
-  bigTitle: { fontFamily: fonts.display, fontSize: 22, color: '#fff' },
-  bigSub: { fontFamily: fonts.bold, fontSize: 13, color: '#fff', opacity: 0.95 },
+  barText: { flex: 1, fontFamily: fonts.display, fontSize: 17, color: '#fff' },
   round: {
     width: 44, height: 44, borderRadius: 22, backgroundColor: colors.danger,
     borderWidth: 2.5, borderBottomWidth: 4, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center',
