@@ -65,6 +65,9 @@ import {
   updateRows,
   markSeen,
   newLines,
+  pinnedSafety,
+  orderOwnPosts,
+  cardActions,
 } from './cityFeed.ts';
 import type { CategoryCounts, CityAnswer, CityChat, CityPost, JoinedPost, PostOutcome, PostTemplate } from './cityFeed.ts';
 
@@ -721,4 +724,34 @@ test('newLines: a blocked member makes no line', () => {
 test('markSeen sets the id and drops entries older than 60 days', () => {
   const now = 61 * DAY;
   assert.deepEqual(markSeen({ old: 0, recent: now - DAY }, 'p', now), { recent: now - DAY, p: now });
+});
+
+const live = (id: string, over: Partial<CityPost> = {}) => uPost(id, { authorUid: 'dev', ...over });
+
+test('pinnedSafety: the 3 newest live safety posts that are not yours, blocked or closed', () => {
+  const posts = [
+    ...[1, 2, 3, 4].map((n) => live(`h${n}`, { template: n % 2 ? 'heads_up' : 'found_dog', createdAtMs: n })),
+    live('mine', { template: 'heads_up', authorUid: 'me', createdAtMs: 9 }),
+    live('bad', { template: 'heads_up', authorUid: 'x', createdAtMs: 9 }),
+    live('shut', { template: 'heads_up', closedAtMs: 5, createdAtMs: 9 }),
+    live('chat', { template: 'ask', createdAtMs: 9 }),
+  ];
+  assert.deepEqual(pinnedSafety(posts, 'me', new Set(['x']), U_NOW).map((p) => p.id), ['h4', 'h3', 'h2']);
+});
+
+test('orderOwnPosts: waiting for a pick, then unseen, then newest', () => {
+  const posts = [uPost('plain', { createdAtMs: 9 }), uPost('unseen', { createdAtMs: 2 }),
+    uPost('waiting', { template: 'free_lend', responseCounts: { want: 1 }, createdAtMs: 1 })];
+  assert.deepEqual(orderOwnPosts(posts, new Set(['unseen']), U_NOW).map((p) => p.id), ['waiting', 'unseen', 'plain']);
+});
+
+test('cardActions: one next step, the rest behind the menu', () => {
+  const own = { own: true, past: false, picked: false };
+  assert.deepEqual(cardActions({ ...own, post: uPost('a') }), { next: 'answered', more: ['close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, post: uPost('f', { template: 'free_lend' }) }), { next: 'pick', more: ['close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, picked: true, post: uPost('f', { template: 'free_lend', chatId: 'c' }) }),
+    { next: 'chat', more: ['gifted', 'repick', 'close', 'delete'] });
+  assert.deepEqual(cardActions({ ...own, past: true, post: uPost('a') }), { next: null, more: ['delete'] });
+  assert.deepEqual(cardActions({ ...own, post: uPost('a', { closedAtMs: 5 }) }), { next: null, more: ['delete'] });
+  assert.deepEqual(cardActions({ ...own, own: false, post: uPost('a') }), { next: null, more: ['report'] });
 });

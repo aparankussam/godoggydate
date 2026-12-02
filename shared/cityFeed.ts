@@ -655,6 +655,39 @@ export function pickWaiting(post: CityPost, nowMs: number): boolean {
     && post.pickedAtMs === 0 && (post.responseCounts[kind] ?? 0) > 0;
 }
 
+export const PINNED_TEMPLATES: readonly PostTemplate[] = ['heads_up', 'found_dog'];
+export const PINNED_SHOWN = 3;
+
+/** The neighbors' safety posts that top the home list: the newest live ones. */
+export function pinnedSafety(posts: CityPost[], uid: string, blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
+  return posts
+    .filter((p) => PINNED_TEMPLATES.includes(p.template) && p.closedAtMs === 0 && isPostLive(p, nowMs)
+      && p.authorUid !== uid && !blocked.has(p.authorUid))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs)
+    .slice(0, PINNED_SHOWN);
+}
+
+/** Your posts in My Barks: waiting for a pick, then with something new, then newest. */
+export function orderOwnPosts(posts: CityPost[], newIds: ReadonlySet<string>, nowMs: number): CityPost[] {
+  const rank = (p: CityPost) => (pickWaiting(p, nowMs) ? 0 : newIds.has(p.id) ? 1 : 2);
+  return [...posts].sort((a, b) => rank(a) - rank(b) || b.createdAtMs - a.createdAtMs);
+}
+
+export type MenuAction = EndingAction | 'repick' | 'report';
+
+/** A card's one visible next step for its author, and what goes behind ⋯. */
+export function cardActions(input: { post: CityPost; own: boolean; past: boolean; picked: boolean }):
+{ next: 'chat' | 'pick' | EndingAction | null; more: MenuAction[] } {
+  const { post, own, past, picked } = input;
+  if (!own) return { next: null, more: ['report'] };
+  if (past || post.closedAtMs > 0) return { next: null, more: ['delete'] };
+  const main = mainEnding(post.template);
+  const ending = pickEnding(post.template);
+  const next = picked ? 'chat' : ending && !post.chatId ? 'pick' : main;
+  const all: Array<MenuAction | null> = [main, post.chatId ? ending : null, post.chatId && ending ? 'repick' : null, ...moreEndings(post.template)];
+  return { next, more: [...new Set(all.filter((a): a is MenuAction => !!a && a !== next))] };
+}
+
 /** The pick dialog's copy; its other button is "Not now". */
 export function pickConfirm(name: string, previousName: string | null): { title: string; body: string; confirm: string } {
   return {
