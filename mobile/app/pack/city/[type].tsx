@@ -151,15 +151,15 @@ function CategoryList({ template }: { template?: PostTemplate }) {
             <>
               <SniffSpots
                 uid={uid} reloadToken={reloads}
-                onAsk={() => setComposing(true)} askingCount={asks.length}
-                asking={list && asks.map((post) => (
+                onAsk={() => setComposing(true)}
+                asks={list ? asks.map((post) => (
                   <PostCard
                     key={post.id} post={post} uid={uid} blocked={list.blocked}
                     dog={list.dogs.find((d) => d.uid === post.authorUid)}
                     // A changed post arrives through onPostChanged.
                     onChanged={(updated) => { if (!updated) reload(); }}
                   />
-                ))}
+                )) : []}
               />
               {failed && retryError}
               {!list && !failed && <ActivityIndicator color={colors.ink} size="large" style={styles.block} />}

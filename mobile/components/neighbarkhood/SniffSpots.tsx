@@ -1,12 +1,12 @@
-// The top of the Sniff Spots category: category tiles, then your spots and
-// neighbors' spots, each with a one-tap "We go here", and the form to add one.
-// The "Neighbors asking" requests are ordinary posts the category screen passes in.
+// The top of the Sniff Spots category: category tiles, neighbors' requests, then
+// your spots and neighbors' spots, each with a one-tap "We go here", and the form
+// to add one. The requests are ordinary posts the category screen passes in.
 
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
-import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
+import { Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
 import WhereWeGoSection, { confirmRemoveSpot, spotsSharingCopy } from '../WhereWeGoSection';
 import {
   listCityPackDays, listCityPlaces, listMyPlaceTags, listNewSpots, placeErrorMessage, removePlaceTag, tagPlace,
@@ -16,28 +16,31 @@ import {
   goHereLine, groupSpots, packDayParks, placeCityKey, placeIdFor, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, PLACE_TOP_NEIGHBORS,
   spotLine, type PlaceCategory, type SpotRow,
 } from '../../../shared/places';
-import { PLACE_ICONS } from '../../../shared/placeIcons';
+import { PLACE_TINTS, PlaceArt, TemplateArt } from './TileArt';
 
 interface Loaded { rows: SpotRow[]; tags: Awaited<ReturnType<typeof listMyPlaceTags>> }
 type Group = 'asking' | 'yours' | 'neighbors';
 
+/** How many of your spots, and of neighbors' requests, show before "See all". */
+const PLACE_TOP_YOURS = 2;
+const ASKS_SHOWN = 2;
+
 const FILTERS = [
-  { key: null, label: 'All', icon: 'view-grid' as const },
-  ...PLACE_CATEGORY_KEYS.map((key) => ({ key, label: PLACE_CATEGORIES[key].label, icon: PLACE_ICONS[key] })),
+  { key: null, label: 'All' },
+  ...PLACE_CATEGORY_KEYS.map((key) => ({ key, label: PLACE_CATEGORIES[key].label })),
 ];
 
 interface Props {
   uid: string;
   /** A new one reads the places again. */
   reloadToken: number;
-  /** The open requests, listed above your spots when `askingCount` is over 0. */
-  asking?: ReactNode;
-  askingCount?: number;
+  /** The open requests' cards, listed above your spots. */
+  asks?: ReactNode[];
   /** Shows "Ask neighbors" at the top. */
   onAsk?: () => void;
 }
 
-export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, onAsk }: Props) {
+export default function SniffSpots({ uid, reloadToken, asks = [], onAsk }: Props) {
   const { profile } = useSession();
   const city = profile?.city?.trim() ?? '';
   const state = profile?.state?.trim() ?? '';
@@ -46,8 +49,7 @@ export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, 
   const [failed, setFailed] = useState(false);
   const [filter, setFilter] = useState<PlaceCategory | null>(null); // null: All
   const [adding, setAdding] = useState(false);
-  const [closed, setClosed] = useState<Partial<Record<Group, boolean>>>({}); // all open at first
-  const [seeAll, setSeeAll] = useState(false);
+  const [expanded, setExpanded] = useState<Partial<Record<Group, boolean>>>({}); // "See all" tapped
   const [saving, setSaving] = useState<string | null>(null);
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const latest = useRef(0);
@@ -103,6 +105,9 @@ export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, 
     const line = own ? goHereLine(row.ownerCount) : spotLine(row.ownerCount, 'this place');
     return (
       <Paper key={row.placeId} style={styles.row}>
+        <View style={[styles.rowArt, { backgroundColor: PLACE_TINTS[row.category] }]}>
+          <PlaceArt category={row.category} color={colors.ink} />
+        </View>
         {/* The place's page has its map link, Pack Days and "Report this place". */}
         <Pressable
           style={styles.place} accessibilityRole="link"
@@ -122,18 +127,19 @@ export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, 
     );
   }
 
-  function section(key: Group, title: string, count: number, children: ReactNode) {
-    const open = !closed[key];
+  function section(key: Group, title: string, items: ReactNode[], limit: number, empty?: string, footer?: ReactNode) {
     return (
       <View style={styles.section}>
-        <Pressable
-          style={styles.sectionHead} accessibilityRole="button" accessibilityState={{ expanded: open }}
-          onPress={() => setClosed((c) => ({ ...c, [key]: open }))}
-        >
-          <Heading size={22} style={styles.sectionTitle}>{`${title} (${count})`}</Heading>
-          <Glyph name={open ? 'chevron-up' : 'chevron-down'} size={24} />
-        </Pressable>
-        {open && children}
+        <Heading size={22}>{title}</Heading>
+        {items.length === 0 && !!empty && <Paper><Text style={type.soft}>{empty}</Text></Paper>}
+        {expanded[key] ? items : items.slice(0, limit)}
+        {!expanded[key] && items.length > limit && (
+          <PaperButton
+            small label={`See all ${items.length}`} accessibilityLabel={`See all ${items.length}, ${title}`}
+            onPress={() => setExpanded((e) => ({ ...e, [key]: true }))}
+          />
+        )}
+        {footer}
       </View>
     );
   }
@@ -153,28 +159,31 @@ export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, 
             <WhereWeGoSection
               city={city}
               // Shows the new spot, whatever was picked or closed.
-              onAdded={() => { setFilter(null); setClosed((c) => ({ ...c, yours: false })); void load(); }}
+              onAdded={() => { setFilter(null); setExpanded({ yours: true }); void load(); }}
             />
           )}
-          <Paper padded={false} style={styles.grid}>
+          <View style={styles.grid}>
             {FILTERS.map((f) => {
               const selected = filter === f.key;
               const empty = !!data && (f.key ? !used.has(f.key) : used.size === 0);
+              const color = selected ? colors.cream : colors.ink;
               return (
                 <Pressable
                   key={f.label} accessibilityRole="button" accessibilityState={{ selected }}
                   accessibilityLabel={empty ? `${f.label}, no spots yet` : f.label}
-                  onPress={() => { setFilter(f.key); setSeeAll(false); }}
-                  style={({ pressed }) => [styles.tile, pressed && styles.pressed]}
+                  onPress={() => { setFilter(f.key); setExpanded({}); }}
+                  style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
                 >
-                  <View style={[styles.circle, empty && styles.circleEmpty, selected && styles.circleOn]}>
-                    <Glyph name={f.icon} size={18} color={selected ? colors.cream : colors.ink} />
+                  <View style={[styles.tile, { backgroundColor: selected ? colors.ink : f.key ? PLACE_TINTS[f.key] : colors.cream }]}>
+                    <View style={empty && styles.empty}>
+                      {f.key ? <PlaceArt category={f.key} color={color} /> : <TemplateArt type="all" color={color} />}
+                    </View>
+                    <Text style={[styles.tileLabel, { color }]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>{f.label}</Text>
                   </View>
-                  <Text style={styles.tileLabel} numberOfLines={2}>{f.label}</Text>
                 </Pressable>
               );
             })}
-          </Paper>
+          </View>
           {failed && (
             <>
               <Slip tone="error">We couldn’t load places. Check your connection and try again.</Slip>
@@ -183,23 +192,16 @@ export default function SniffSpots({ uid, reloadToken, asking, askingCount = 0, 
           )}
         </>
       )}
-      {askingCount > 0 && section('asking', 'Neighbors asking', askingCount, <View>{asking}</View>)}
+      {asks.length > 0 && section('asking', 'Neighbors asking', asks, ASKS_SHOWN)}
       {cityKey && !data && !failed && <ActivityIndicator color={colors.ink} />}
       {cityKey && data && (
         <>
-          {section('yours', 'Your spots', yours.length, yours.length > 0
-            ? yours.map((row) => spot(row, true))
-            : <Paper><Text style={type.soft}>You haven’t added a spot here yet.</Text></Paper>)}
-          {section('neighbors', 'Neighbors’ spots', neighbors.length, (
-            <>
-              {neighbors.length > 0
-                ? (seeAll ? neighbors : neighbors.slice(0, PLACE_TOP_NEIGHBORS)).map((row) => spot(row, false))
-                : <Paper><Text style={type.soft}>No neighbors’ spots here yet.</Text></Paper>}
-              {!seeAll && neighbors.length > PLACE_TOP_NEIGHBORS && <PaperButton small label="See all" onPress={() => setSeeAll(true)} />}
-              {/* Stays by the "We go here" buttons; the open form says this itself. */}
-              {!adding && <Text style={type.soft}>{spotsSharingCopy(city)}</Text>}
-            </>
-          ))}
+          {section('yours', 'Your sniffs', yours.map((row) => spot(row, true)), PLACE_TOP_YOURS, 'You haven’t added a spot here yet.')}
+          {section(
+            'neighbors', 'Neigh-sniffs', neighbors.map((row) => spot(row, false)), PLACE_TOP_NEIGHBORS, 'No neighbors’ spots here yet.',
+            // Stays by the "We go here" buttons; the open form says this itself.
+            !adding && <Text style={type.soft}>{spotsSharingCopy(city)}</Text>,
+          )}
         </>
       )}
     </View>
@@ -210,16 +212,14 @@ const styles = StyleSheet.create({
   wrap: { gap: 10, marginBottom: 12 },
   actions: { flexDirection: 'row', gap: 8 },
   action: { flex: 1 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', paddingVertical: 8, paddingHorizontal: 4, rowGap: 8 },
-  tile: { width: '33.33%', minHeight: 62, alignItems: 'center', gap: 4, paddingHorizontal: 2 },
-  circle: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.creamDark },
-  circleEmpty: { borderStyle: 'dashed', backgroundColor: colors.cream },
-  circleOn: { backgroundColor: colors.ink },
-  tileLabel: { alignSelf: 'stretch', textAlign: 'center', fontFamily: fonts.black, fontSize: 12, color: colors.ink },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3, rowGap: 6 },
+  cell: { width: '33.33%', paddingHorizontal: 3 },
+  tile: { aspectRatio: 1, borderWidth: 2, borderColor: colors.ink, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
+  empty: { opacity: 0.45 },
+  tileLabel: { alignSelf: 'stretch', textAlign: 'center', fontFamily: fonts.black, fontSize: 12 },
   pressed: { opacity: 0.7 },
   section: { gap: 10 },
-  sectionHead: { minHeight: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 },
-  sectionTitle: { flex: 1 },
+  rowArt: { width: 44, height: 44, borderRadius: 12, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   row: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   place: { flex: 1, minWidth: 0, minHeight: 44, justifyContent: 'center' },
 });

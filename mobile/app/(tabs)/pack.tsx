@@ -259,8 +259,8 @@ export default function PackDaysTab() {
           ))}
         </View>
 
-        {/* The Bark chooser holds this button; without Bark it has to show here. */}
-        {view === 'feed' && (!canHost || !profile?.city?.trim()) && (
+        {/* Never behind a finished profile or a city. */}
+        {view === 'feed' && !profile?.memorialSince && (
           <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} />
         )}
 
@@ -400,6 +400,9 @@ export default function PackDaysTab() {
             onPress={() => setSheetOpen(true)}
             style={styles.barCategories}
           />
+          {!profile?.memorialSince && (
+            <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} compact where="neighbarkhood" />
+          )}
           <HomeButtons unread={unread} />
         </View>
       )}

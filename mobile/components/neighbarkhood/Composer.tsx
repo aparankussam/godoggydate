@@ -1,6 +1,6 @@
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is, with the way into the lost-dog flow. Walkies and Sniff Spots have their own
+// is. Walkies and Sniff Spots have their own
 // forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
 
 import { useEffect, useRef, useState } from 'react';
@@ -9,7 +9,6 @@ import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
-import LostDogButton from '../LostDogButton';
 import SirenIcon from '../SirenIcon';
 import WalkForm from './WalkForm';
 import SpotAskForm from './SpotAskForm';
@@ -113,11 +112,6 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
         {TEMPLATE_ORDER.map((k) => (
           <PaperButton key={k} small label={POST_TEMPLATES[k].label} icon={TEMPLATE_GLYPHS[k]} onPress={() => setChosen(k)} />
         ))}
-        {user && (
-          <View style={styles.lostChoice}>
-            <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} row />
-          </View>
-        )}
         <PaperButton small label="Cancel" onPress={onCancel} />
       </Paper>
     );
@@ -174,7 +168,6 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
 }
 
 const styles = StyleSheet.create({
-  lostChoice: { borderTopWidth: 2, borderTopColor: colors.ink, paddingTop: 10 },
   photoRow: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   thumb: { width: 72, height: 72, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
   lostRow: { flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 44 },
