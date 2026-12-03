@@ -112,12 +112,11 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
 
         {!configured ? null : !canOfferInAppPurchase() ? (
           // iOS: no in-app digital-goods sale (Guideline 3.1.1). Informational,
-          // no purchase button and no steering link.
+          // no purchase button and no mention of buying elsewhere.
           <View style={styles.comingSoon}>
-            <Text style={styles.comingSoonTitle}>Pro is managed on the web</Text>
+            <Text style={styles.comingSoonTitle}>Everything is free in the app today</Text>
             <Text style={styles.comingSoonBody}>
-              Your dog’s Dogtype, life stage, milestones, and the Playroom are all free right here. Pro
-              membership is handled on the goDoggyDate website.
+              Your dog’s Dogtype, life stage, milestones and the Playroom are all included.
             </Text>
           </View>
         ) : (

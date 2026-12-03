@@ -17,6 +17,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { PrimaryButton } from './sticker';
 import { colors, fonts, radius } from '../constants/theme';
 import { uploadDogPhoto } from '../lib/storage';
+import { useFoundingState } from '../lib/founding';
 import { clampCoverFocus, DEFAULT_COVER_FOCUS } from '../lib/coverPhoto';
 import CoverPhotoEditor from './CoverPhotoEditor';
 import { isProfileComplete, type SavedDogProfile } from '../lib/profile';
@@ -298,6 +299,7 @@ export default function ProfileEditor({
   const zipRef = useRef<TextInput | null>(null);
   const cityRef = useRef<TextInput | null>(null);
   const stateRef = useRef<TextInput | null>(null);
+  const freeSpotsOpen = useFoundingState().phase === 'free';
   const promptRefs = useRef<Array<TextInput | null>>([]);
   const bioRef = useRef<TextInput | null>(null);
 
@@ -1163,6 +1165,11 @@ export default function ProfileEditor({
           returnKeyType="done"
         />
       </Field>
+      {zipStr && !(cityStr && stateStr) ? (
+        <Text style={styles.zipWarning} accessibilityLiveRegion="polite">
+          With only a ZIP, other dogs can’t see this profile yet{freeSpotsOpen ? ', and it can’t claim a free Founding spot' : ''}. Add a city and state to be discoverable.
+        </Text>
+      ) : null}
       </View>
 
       {/* The 3 prompts web asks (DogProfileForm.tsx "About your dog"). */}
@@ -1629,6 +1636,18 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 12,
     color: colors.danger,
+  },
+  zipWarning: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: colors.ink,
+    backgroundColor: colors.goldLight,
+    borderLeftWidth: 4,
+    borderLeftColor: colors.amberSpine,
+    borderRadius: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
   },
   orText: {
     fontFamily: fonts.black,
