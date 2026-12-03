@@ -25,7 +25,10 @@ export function useFoundingState(): FoundingState {
       doc(db, 'counters', 'foundingPack'),
       (snap) => {
         const raw = snap.data()?.count;
-        setCount(typeof raw === 'number' && Number.isFinite(raw) ? raw : 0);
+        if (snap.metadata.fromCache && !snap.exists()) return setCount(null);
+        // No doc yet means nobody has a number; a doc with a bad count is unknown.
+        if (!snap.exists()) return setCount(0);
+        setCount(typeof raw === 'number' && Number.isFinite(raw) ? raw : null);
       },
       () => setCount(null),
     );

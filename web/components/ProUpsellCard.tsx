@@ -31,10 +31,9 @@ interface Props {
 
 // What Pro / Founding actually gets you TODAY. There is no Pro-exclusive feature
 // live yet (everything built so far is free for everyone), so we don't pretend
-// there is — the honest value right now is permanent founding status and being
+// there is — the honest value right now is being
 // first in line.
 const LIVE_BENEFITS = [
-  { emoji: '⭐', text: 'A permanent Founding Member status on your account' },
   { emoji: '🚀', text: 'First access to every Pro feature as it ships' },
   { emoji: '💛', text: 'Directly back a solo-built app in its earliest days' },
 ];

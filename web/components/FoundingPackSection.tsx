@@ -61,12 +61,16 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
         </h2>
 
         <ul className="mt-6 grid gap-3 text-left sm:grid-cols-2">
-          {priceLadder(count).map((step) => (
-            <li key={step.id} className={`card px-5 py-4 ${step.open ? 'ring-4 ring-brown' : ''}`}>
-              {(step.id !== 'STANDARD' || step.open) && (
+          {priceLadder(count).map((step) => {
+            // Only the first two steps can be taken today: checkout doesn't sell the later prices yet.
+            const onSale = step.id === 'GDD50' || step.id === 'GDD100';
+            const open = onSale && step.open;
+            return (
+            <li key={step.id} className={`card px-5 py-4 ${open ? 'ring-4 ring-brown' : ''}`}>
+              {step.id !== 'STANDARD' && (
                 <div className="mb-1 flex items-center justify-between gap-2 text-xs font-black text-brown-mid">
-                  <span>{step.id !== 'STANDARD' && step.id}</span>
-                  {step.open && <span className="rounded-md bg-brown px-2 py-0.5 text-paper">open now</span>}
+                  <span>{step.id}</span>
+                  {open && <span className="rounded-md bg-brown px-2 py-0.5 text-paper">open now</span>}
                 </div>
               )}
               <p className="font-display text-xl text-brown">{step.price}</p>
@@ -76,8 +80,10 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
                   {step.spotsLeft > 0 ? `${step.spotsLeft} spots left` : 'All taken'}
                 </p>
               )}
+              {!onSale && <p className="mt-1 text-xs font-bold text-brown-mid">Not on sale yet</p>}
             </li>
-          ))}
+            );
+          })}
         </ul>
         {!showFoundingOffer && (
           <p className="mt-4 text-sm font-bold text-brown">
