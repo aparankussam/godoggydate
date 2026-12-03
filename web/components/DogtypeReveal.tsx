@@ -21,6 +21,7 @@
 // iPhone reveal leads with this). The card is rendered off-screen for capture.
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import type { Dogtype } from '../../shared/dogtype';
 import DogtypeCard from './DogtypeCard';
 import { ShareIcon, StickerDog, PoleIcon } from './StickerBits';
@@ -38,6 +39,9 @@ interface Props {
   photoUrl?: string;
   /** CSS object-position for that photo's cover crop. */
   photoFocus?: string;
+  /** For visitors who haven't joined (the public quiz): makes creating a Pupfile
+   *  the main action, with a close button; sharing drops to a link. */
+  join?: { href: string; label: string; onClick: () => void };
 }
 
 // Animation anchors (ms). Kept in JS so the "reveal button" timer below stays in
@@ -49,7 +53,7 @@ const TAGLINE_AT = 980;
 const CHIP_START = 1220;
 const CHIP_STEP = 140;
 
-export default function DogtypeReveal({ dogtype, onDone, dogName, photoUrl, photoFocus }: Props) {
+export default function DogtypeReveal({ dogtype, onDone, dogName, photoUrl, photoFocus, join }: Props) {
   const [reduced, setReduced] = useState(false);
   const [showButton, setShowButton] = useState(false);
   const [sharing, setSharing] = useState(false);
@@ -235,6 +239,17 @@ export default function DogtypeReveal({ dogtype, onDone, dogName, photoUrl, phot
         ))}
       </div>
 
+      {join && (
+        <button
+          type="button"
+          onClick={onDone}
+          aria-label="Close and see the full result"
+          className="absolute right-3 top-3 z-10 flex h-11 w-11 items-center justify-center rounded-full border-2 border-brown bg-paper text-lg font-black"
+        >
+          ✕
+        </button>
+      )}
+
       {/* Share + exit — appear once the burst has landed (immediately in
           reduced mode). Share leads, as on the iPhone reveal. */}
       <div
@@ -246,24 +261,44 @@ export default function DogtypeReveal({ dogtype, onDone, dogName, photoUrl, phot
         }}
         aria-hidden={!showButton}
       >
+        {join && (
+          <>
+            <Link
+              href={join.href}
+              onClick={join.onClick}
+              className="btn-primary flex min-h-[56px] items-center justify-center px-8 text-xl"
+              tabIndex={showButton ? 0 : -1}
+            >
+              {join.label}
+            </Link>
+            <p className="-mt-1 text-sm font-black">Free. 3 photos and your city.</p>
+            <button type="button" onClick={onDone} ref={doneRef} className="btn-secondary min-h-[48px] px-8 py-2.5" tabIndex={showButton ? 0 : -1}>
+              See the full result
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={handleShare}
           disabled={sharing}
-          className="btn-primary flex min-h-[56px] items-center justify-center gap-2.5 px-8 text-xl disabled:opacity-70"
+          className={join
+            ? 'flex min-h-[44px] items-center justify-center gap-2 text-sm font-black underline decoration-2 underline-offset-[3px] disabled:opacity-70'
+            : 'btn-primary flex min-h-[56px] items-center justify-center gap-2.5 px-8 text-xl disabled:opacity-70'}
           tabIndex={showButton ? 0 : -1}
         >
           {sharing ? 'Preparing…' : (<><ShareIcon size={22} />{trimmedName ? `Share ${trimmedName}'s Dogtype` : 'Share this Dogtype'}</>)}
         </button>
-        <button
-          type="button"
-          onClick={onDone}
-          ref={doneRef}
-          className="btn-secondary min-h-[48px] px-8 py-2.5"
-          tabIndex={showButton ? 0 : -1}
-        >
-          See my Dogtype
-        </button>
+        {!join && (
+          <button
+            type="button"
+            onClick={onDone}
+            ref={doneRef}
+            className="btn-secondary min-h-[48px] px-8 py-2.5"
+            tabIndex={showButton ? 0 : -1}
+          >
+            See my Dogtype
+          </button>
+        )}
       </div>
 
       {/* Off-screen card, rendered only for html2canvas capture. text-left

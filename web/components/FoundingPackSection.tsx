@@ -21,7 +21,7 @@ import { trackEvent } from '../lib/analytics';
 
 interface Props {
   signedInUserId: string | null;
-  /** Free spots: send them to make a dog profile. */
+  /** Free spots, or no offer to show: send them to make a Pupfile. */
   onClaimFreeSpot: () => void;
   /** $39 offer while signed out: sign in first, then resume checkout. */
   onRequireAuth: () => void;
@@ -66,7 +66,7 @@ function PawRow({ number, end, left }: { number: number; end: number; left: numb
     >
       {numbers.map((n) => (
         <div key={n} className={`flex flex-col items-center gap-1 ${n === number ? 'mx-1 sm:mx-2' : ''}`}>
-          <div className="flex h-[76px] items-center">
+          <div className={`flex h-[76px] items-center ${n === number ? 'motion-safe:animate-bob' : ''}`}>
             <Paw n={n} number={number} />
           </div>
           {n === number ? (
@@ -85,7 +85,7 @@ function PawRow({ number, end, left }: { number: number; end: number; left: numb
 
 function DogTag({ number }: { number: number }) {
   return (
-    <svg viewBox="0 0 118 132" aria-hidden="true" className="mx-auto h-[76px] w-[68px] sm:h-[90px] sm:w-20">
+    <svg viewBox="0 0 118 132" aria-hidden="true" className="mx-auto h-[76px] w-[68px] origin-top motion-safe:animate-swing sm:h-[90px] sm:w-20">
       <circle cx="59" cy="16" r="12" fill="none" stroke="#2A1F4A" strokeWidth="5" />
       <circle cx="59" cy="75" r="52" fill="#FF5C8D" stroke="#2A1F4A" strokeWidth="4" />
       <circle cx="59" cy="75" r="43" fill="none" stroke="#2A1F4A" strokeWidth="2" strokeDasharray="3 5" />
@@ -140,7 +140,7 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
   ];
 
   return (
-    <section id="founding" className="py-16">
+    <section id="founding" className="py-12">
       <div className="mx-auto max-w-lg px-4 text-center sm:px-6">
         <div className="inline-flex -rotate-2 items-center rounded-md border-2 border-brown bg-[#FF5C8D] px-4 py-1.5 shadow-[0_2px_0_rgba(42,31,74,0.28)]">
           <span className="text-sm font-black text-brown">Founding Members</span>
@@ -177,7 +177,7 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
                 </button>
               )}
               <p className="mt-3 text-sm font-bold text-brown-mid">
-                {free ? 'No payment. Finish your dog’s profile, with 3 photos and your city.' : FOUNDING_REFUND_LINE}
+                {free ? 'No payment. Finish your dog’s Pupfile, with 3 photos and your city.' : FOUNDING_REFUND_LINE}
               </p>
             </>
           ) : (
@@ -191,6 +191,12 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
                   : `The first ${FOUNDING_FREE_SPOTS} join free, the next ${FOUNDING_PAID_SPOTS} pay $39 once, and then it closes for good.`}
               </p>
             </>
+          )}
+          {/* No claim or buy button: still give a way to start a Pupfile. */}
+          {!hasPro && !free && !canBuy && (
+            <button type="button" onClick={onClaimFreeSpot} className="btn-secondary mt-4 w-full max-w-xs">
+              Create your dog&apos;s Pupfile
+            </button>
           )}
           {phase !== 'closed' && (
             <p className="mt-3 flex justify-center gap-5 border-t-2 border-dashed border-border pt-3 text-sm font-black text-brown">
