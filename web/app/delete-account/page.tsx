@@ -29,7 +29,7 @@ export default function DeleteAccountPage() {
           <p><strong className="text-brown">By email:</strong> if you can&apos;t sign in, email <a href="mailto:godoggydate@gobotsai.com" className="font-semibold text-rose underline underline-offset-2">godoggydate@gobotsai.com</a> from the address on your account. We respond within 30 days.</p>
           <p><strong className="text-brown">What gets deleted:</strong> your account, your dog&apos;s profile and photos, swipes, matches, and chats.</p>
           <p><strong className="text-brown">What we keep:</strong> payment records, and safety reports with the conversation copy attached to them, where needed for legal, fraud, and safety reasons.</p>
-          <p>If you bought Founding Member in the last 14 days and want a refund, email us before deleting your account.</p>
+          <p>If you bought Founding Member in the last 30 days and want a refund, email us before deleting your account. A paid Founding Member also gets a full refund if GoDoggyDate shuts down in its first year.</p>
         </div>
       </div>
       </div>

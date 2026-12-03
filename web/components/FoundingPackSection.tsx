@@ -1,18 +1,17 @@
 'use client';
 // web/components/FoundingPackSection.tsx
-// Live, honest founding-ladder counter for the homepage. Real scarcity (a
-// genuine count from counters/foundingPack), not a fake countdown timer.
-//   • #1–50:   free. The section asks people to make a profile.
-//   • #51–150: $39 once. The section shows the paid offer.
-//   • #151+:   founding is closed. The section says thank you.
+// The price ladder on the homepage (/#founding), with live counts from
+// counters/foundingPack: real scarcity, not a fake countdown timer. Only two
+// steps have an action here: claim a free spot (#1–50) and pay $39 (#51–150).
+// If the counter can't be read, prices show without counts or buttons.
 
 import { getFoundingMemberLink } from '../lib/entitlements';
 import { useProEntitlement } from '../lib/useProEntitlement';
 import {
-  FOUNDING_FREE_SPOTS,
-  FOUNDING_PAID_SPOTS,
-  FOUNDING_TOTAL,
-  foundingSpotsLeft,
+  FOUNDING_OFFER_BODY,
+  FOUNDING_OFFER_HEADING,
+  FOUNDING_REFUND_LINE,
+  priceLadder,
   useFoundingState,
 } from '../lib/founding';
 import { getFoundingPackPitch } from '../shared/utils/stripe';
@@ -25,8 +24,6 @@ interface Props {
   /** $39 offer while signed out: sign in first, then resume checkout. */
   onRequireAuth: () => void;
 }
-
-const FREE_SHARE_PCT = (FOUNDING_FREE_SPOTS / FOUNDING_TOTAL) * 100;
 
 export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, onRequireAuth }: Props) {
   const { count, phase } = useFoundingState();
@@ -43,10 +40,6 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
 
   if (!pitch) return null;
 
-  const filled = count !== null ? Math.min(count, FOUNDING_TOTAL) : 0;
-  const pct = count !== null ? Math.round((filled / FOUNDING_TOTAL) * 100) : 0;
-  const left = count !== null ? foundingSpotsLeft(count) : 0;
-
   function handleFoundingMemberClick() {
     trackEvent('founding_member_cta_click', { source: 'homepage' });
     if (!signedInUserId) {
@@ -58,7 +51,7 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
   }
 
   return (
-    <section className="py-16">
+    <section id="founding" className="py-16">
       <div className="max-w-2xl mx-auto px-6 text-center">
         <div className="inline-flex items-center gap-2 bg-paper border-2 border-brown rounded-md px-4 py-1.5 mb-5 -rotate-2 shadow-[0_2px_0_rgba(42,31,74,0.28)]">
           <span className="text-sm font-black text-brown">Founding Members</span>
@@ -67,72 +60,48 @@ export default function FoundingPackSection({ signedInUserId, onClaimFreeSpot, o
           {pitch}
         </h2>
 
-        <div className="mt-6 max-w-sm mx-auto">
-          <div className="flex items-center justify-between text-xs font-black text-brown-mid mb-1.5">
-            <span>{count !== null ? `${filled}/${FOUNDING_TOTAL} spots taken` : 'Loading…'}</span>
-            <span>{count !== null ? `${pct}%` : ''}</span>
-          </div>
-          <div className="relative h-3 rounded-full bg-paper border-2 border-brown overflow-hidden">
-            <div
-              className="h-full rounded-full bg-brown transition-all duration-500"
-              style={{ width: `${pct}%` }}
-            />
-            {/* Where the free spots end and the $39 spots begin. */}
-            <div
-              aria-hidden="true"
-              className="absolute inset-y-0 w-0.5 bg-brown/30"
-              style={{ left: `${FREE_SHARE_PCT}%` }}
-            />
-          </div>
-          <div className="mt-1 flex text-xs font-bold text-brown-mid">
-            <span style={{ width: `${FREE_SHARE_PCT}%` }} className="text-left">
-              #1–{FOUNDING_FREE_SPOTS} free
-            </span>
-            <span className="flex-1 text-right">
-              #{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL} at $39
-            </span>
-          </div>
-        </div>
+        <ul className="mt-6 grid gap-3 text-left sm:grid-cols-2">
+          {priceLadder(count).map((step) => (
+            <li key={step.id} className={`card px-5 py-4 ${step.open ? 'ring-4 ring-brown' : ''}`}>
+              {(step.id !== 'STANDARD' || step.open) && (
+                <div className="mb-1 flex items-center justify-between gap-2 text-xs font-black text-brown-mid">
+                  <span>{step.id !== 'STANDARD' && step.id}</span>
+                  {step.open && <span className="rounded-md bg-brown px-2 py-0.5 text-paper">open now</span>}
+                </div>
+              )}
+              <p className="font-display text-xl text-brown">{step.price}</p>
+              <p className="text-sm text-brown-mid">{step.who}</p>
+              {step.spotsLeft !== null && (
+                <p className="mt-1 text-sm font-bold text-brown">
+                  {step.spotsLeft > 0 ? `${step.spotsLeft} spots left` : 'All taken'}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        {!showFoundingOffer && (
+          <p className="mt-4 text-sm font-bold text-brown">
+            Pro limits aren&apos;t switched on yet, so everything in the app is free today.
+          </p>
+        )}
 
         {phase === 'free' && (
-          <>
-            <p className="mt-4 text-sm font-bold text-brown">
-              {left} of {FOUNDING_FREE_SPOTS} free spots left. Make your dog&apos;s profile to claim one. No
-              payment, nothing to cancel.
-            </p>
-            <button onClick={onClaimFreeSpot} className="btn-secondary mt-5 text-base px-7 py-3.5">
-              Claim a free spot
-            </button>
-          </>
-        )}
-
-        {phase === 'paid' && (
-          <p className="mt-4 text-sm font-bold text-brown">
-            All {FOUNDING_FREE_SPOTS} free spots are taken. {left} of {FOUNDING_PAID_SPOTS} paid spots left.
-          </p>
-        )}
-
-        {phase === 'closed' && (
-          <p className="mt-4 text-sm font-bold text-brown">
-            All {FOUNDING_TOTAL} spots are taken, so founding is closed for good. Thank you, pack.
-          </p>
+          <button onClick={onClaimFreeSpot} className="btn-secondary mt-5 text-base px-7 py-3.5">
+            Claim a free spot
+          </button>
         )}
 
         {showFoundingOffer && (
           <div className="mt-10 card px-6 py-6">
-            <h3 className="font-display text-2xl text-brown">Back GoDoggyDate early — $39, once</h3>
-            <p className="mt-2 text-sm leading-relaxed text-brown-mid">
-              Everything in the app is free today. Founding Members get a permanent Founding Member number
-              and every future Pro feature at no extra cost for as long as GoDoggyDate runs. Only{' '}
-              {FOUNDING_PAID_SPOTS} paid spots, #{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}. Pro features
-              aren&apos;t live yet, so this is mainly a way to support a small, independent app. Refundable
-              within 14 days.
-            </p>
+            <h3 className="font-display text-2xl text-brown">{FOUNDING_OFFER_HEADING}</h3>
+            <p className="mt-1 text-xs font-black text-brown">GDD100 applied: no code to type</p>
+            <p className="mt-2 text-sm leading-relaxed text-brown-mid">{FOUNDING_OFFER_BODY}</p>
+            <p className="mt-2 text-sm leading-relaxed text-brown-mid">{FOUNDING_REFUND_LINE}</p>
             <button
               onClick={handleFoundingMemberClick}
               className="btn-secondary mt-5 text-base px-7 py-3.5"
             >
-              Become a Founding Member — $39 once
+              {FOUNDING_OFFER_HEADING}
             </button>
           </div>
         )}
