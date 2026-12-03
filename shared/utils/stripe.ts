@@ -7,11 +7,11 @@
  */
 
 import { CHAT_FREE_LAUNCH_MODE } from '../matchAccess';
-import { FOUNDING_FREE_SPOTS, FOUNDING_PAID_SPOTS, FOUNDING_TOTAL } from '../founding';
+import { FOUNDING_TOTAL } from '../founding';
 
 // SOFT-LAUNCH "FOUNDING PACK" PRICING: 50 (Stripe's $0.50 USD minimum
 // charge) instead of the normal 499 ($4.99), framed as real, numbered
-// scarcity (see FOUNDING_PACK_SIZE / getFoundingPackPitch below) rather
+// scarcity (see FOUNDING_PACK_SIZE below) rather
 // than a fake countdown. Revert to 499 once the Founding Pack fills or
 // launch broadens beyond the soft-launch neighborhood.
 //
@@ -37,25 +37,6 @@ export function getChatUnlockPitch(): string {
   return CHAT_UNLOCK_PRICE_CENTS <= 100
     ? `${price} unlocks this chat forever. Less than a poop bag. One of you pays, both of you talk.`
     : `${price} unlocks this chat forever. No subscription, no auto-renew. One of you pays, both of you talk.`;
-}
-
-/**
- * Founding Pack scarcity framing.
- *
- * This used to return null whenever CHAT_FREE_LAUNCH_MODE was on, because the
- * pitch was written around chat pricing. That silently removed the ONLY
- * remaining purchase path in the product the moment chat went free — the
- * homepage section and the in-chat CTA both early-return on a null pitch.
- *
- * The Founding Pack is a numbered, capped membership; its scarcity has nothing
- * to do with what chat costs. So the pitch now stands on its own, and only the
- * price-anchored variant depends on chat pricing.
- */
-export function getFoundingPackPitch(): string | null {
-  if (CHAT_FREE_LAUNCH_MODE || CHAT_UNLOCK_PRICE_CENTS > 100) {
-    return `Only ${FOUNDING_TOTAL} dogs will ever be Founding Members. The first ${FOUNDING_FREE_SPOTS} join free, the next ${FOUNDING_PAID_SPOTS} pay $39 once, and then it closes for good.`;
-  }
-  return `${formatPrice(CHAT_UNLOCK_PRICE_CENTS)} chats until the Founding Pack hits ${FOUNDING_PACK_SIZE} dogs. After that, ${formatPrice(499)}. Your number never expires — the price does.`;
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────

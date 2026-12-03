@@ -154,7 +154,7 @@ export interface DogProfile {
 // user-initiated "redo" action, which bumps promptVersion.
 
 export interface DogArchetype {
-  name: string; // e.g. "Chaos Gremlin" — never a rarity/percentage claim, see getFoundingPackPitch
+  name: string; // e.g. "Chaos Gremlin" — never a rarity/percentage claim
   code: string; // 4-letter axis code across energy/sociability/boldness/focus, e.g. "ESBF"
   description: string; // 1 sentence, grounded in specific profile fields — no generic filler
 }
