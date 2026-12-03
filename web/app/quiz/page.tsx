@@ -1,9 +1,8 @@
 // web/app/quiz/page.tsx
 // Public, no-signup Dogtype quiz — the 16personalities-style top-of-funnel.
 // This server shell handles SEO/OG metadata and the static page chrome; all
-// the interactivity lives in the DogtypeQuiz client component. Reads nothing
-// from Firestore and needs no auth, so it's statically generated and works at
-// N=0 users.
+// the interactivity lives in the DogtypeQuiz client component. Needs no auth,
+// so it's statically generated and works at N=0 users.
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
@@ -30,8 +29,9 @@ export default function QuizPage() {
   return (
     <main className="min-h-screen">
       <header className="max-w-4xl mx-auto px-4 h-[54px] flex items-center justify-between">
-        <Link href="/" aria-label="GoDoggyDate home" className="inline-flex min-h-[44px] items-center">
-          <BrandLogo height={40} />
+        <Link href="/" aria-label="Home" className="inline-flex min-h-[44px] items-center gap-2">
+          <span aria-hidden="true" className="rounded-full border-2 border-brown bg-paper px-3 py-1 text-sm font-black text-brown">‹ Home</span>
+          <BrandLogo height={32} />
         </Link>
         <Link href="/app" className="inline-flex min-h-[44px] items-center px-2 text-sm font-black text-brown underline decoration-2 underline-offset-[3px] whitespace-nowrap">Sign up free</Link>
       </header>

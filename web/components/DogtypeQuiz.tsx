@@ -11,7 +11,8 @@
 //    randomness, no rerolls.
 //  - The result is framed as a playful read from the owner's own answers,
 //    never a score, a diagnosis, or a psychometric instrument.
-//  - Works at N=0 users: no AI, no Firestore, no network calls. The optional
+//  - Works at N=0 users: no AI, and the only read is the public founding
+//    counter on the result (hidden if it can't be read). The optional
 //    dog name personalizes copy in-page only and is never sent anywhere.
 //
 // SSR-safe: all navigator/window touches live inside handlers or useEffect.
@@ -21,6 +22,7 @@ import Link from 'next/link';
 import { dogtypeByCode, type Dogtype } from '../../shared/dogtype';
 import { computeQuizCode, quizQuestionsFor } from '../../shared/dogtypeQuiz';
 import DogtypeReveal from './DogtypeReveal';
+import { foundingSpotsLeft, useFoundingState } from '../lib/founding';
 import DogtypeResultCard from './DogtypeResultCard';
 import { Chevron, ShareIcon, StickerDog } from './StickerBits';
 import { trackEvent } from '../lib/analytics';
@@ -60,6 +62,7 @@ export default function DogtypeQuiz() {
   const [copied, setCopied] = useState<ShareKind | null>(null);
   const [reduced, setReduced] = useState(false);
   const [ref, setRef] = useState('direct');
+  const founding = useFoundingState();
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
@@ -290,6 +293,9 @@ export default function DogtypeQuiz() {
   // ── Stages: reveal + result ─────────────────────────────────────────────────
   if (!result) return null; // unreachable once past the quiz, but keeps TS honest
 
+  const pupfileLabel = `Create ${trimmedName ? `${trimmedName}'s` : "your dog's"} Pupfile`;
+  const freeLeft = founding.phase === 'free' && founding.count !== null ? foundingSpotsLeft(founding.count) : 0;
+
   return (
     <div className="max-w-md mx-auto">
       {stage === 'reveal' && (
@@ -297,6 +303,11 @@ export default function DogtypeQuiz() {
           dogtype={result}
           dogName={trimmedName || undefined}
           onDone={() => setStage('result')}
+          join={{
+            href: '/app?from=quiz',
+            label: pupfileLabel,
+            onClick: () => trackEvent('quiz_signup_cta', { code: result.code, ref }),
+          }}
         />
       )}
 
@@ -308,22 +319,29 @@ export default function DogtypeQuiz() {
         <DogtypeResultCard dogtype={result} dogName={trimmedName || undefined} />
       </div>
 
-      <div className="mt-5 flex flex-col">
-        <button
-          type="button"
-          onClick={() => share('type')}
-          className="btn-primary flex h-14 items-center justify-center gap-2.5 pb-[5px] pt-0 text-[26px] leading-none tracking-[0.3px]"
-        >
-          {copied === 'type' ? 'Link copied!' : (<><ShareIcon />{`Share ${dogLabel === 'your dog' ? 'this' : `${trimmedName}'s`} Dogtype`}</>)}
-        </button>
+      {freeLeft > 0 && (
+        <Link href="/#founding" className="card mt-5 block px-4 py-2.5 text-center text-sm font-black text-brown">
+          Claim a Founding spot
+          <span className="block text-rose">{freeLeft} free {freeLeft === 1 ? 'spot' : 'spots'} left: Pro for life</span>
+        </Link>
+      )}
+      {/* Pinned to the bottom of the screen while the tall card is above it. */}
+      <div className="sticky bottom-3 z-10 mt-3">
         <Link
           href="/app?from=quiz"
           onClick={() => trackEvent('quiz_signup_cta', { code: result.code, ref })}
-          className="mt-0.5 flex min-h-[44px] items-center justify-center text-sm font-black text-brown underline decoration-2 underline-offset-[3px]"
+          className="btn-primary flex min-h-[56px] items-center justify-center px-4 text-center text-2xl leading-tight"
         >
-          Make it official: create {dogLabel === 'your dog' ? "your dog's" : `${trimmedName}'s`} Pupfile
+          {pupfileLabel}
         </Link>
       </div>
+      <button
+        type="button"
+        onClick={() => share('type')}
+        className="btn-secondary mt-3 flex min-h-[48px] w-full items-center justify-center gap-2.5"
+      >
+        {copied === 'type' ? 'Link copied!' : (<><ShareIcon />{`Share ${dogLabel === 'your dog' ? 'this' : `${trimmedName}'s`} Dogtype`}</>)}
+      </button>
 
       <div className="mt-2 flex items-center justify-center gap-4 whitespace-nowrap text-sm">
         <Link href={`/dogtype/${result.code}`} className="inline-flex min-h-[44px] items-center font-black text-brown-mid underline underline-offset-2">

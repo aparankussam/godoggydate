@@ -68,19 +68,24 @@ export default function HomePage() {
   // density, so it can't be the whole pitch). Every line is scoped to what the
   // app actually does today.
   const features = [
-    { icon: 'type', title: 'Your dog\'s Dogtype', desc: 'A shareable 16-type identity, read from who your dog actually is — not a quiz you fill in for them.' },
-    { icon: 'cards', title: 'The Playroom', desc: 'Playful, shareable cards built from your dog\'s real profile — a roast, a letter in their voice, a Wanted poster, and more. Openly AI-written, never faked.' },
-    { icon: 'hourglass', title: 'Life in Dog Years', desc: 'See the life stage they\'re actually in — honest cohort averages, never a countdown.' },
-    { icon: 'cake', title: 'Every milestone', desc: 'Birthdays, Gotcha Day, and your anniversary together — remembered and celebrated on the day.' },
-    { icon: 'pack', title: 'Playmates who fit', desc: 'When you want company, match with compatible dogs nearby — with the flags owners declare surfaced up front. Or join a Pack Day: an open group playdate at a public place, hosted by a member.' },
-    { icon: 'star', title: 'Founding Members', desc: 'Get in early. Only 150 dogs ever get a permanent, numbered Founding Member spot.' },
+    { icon: 'type', title: 'Your dog\'s Dogtype', desc: 'One of 16 playful personality types, made to share.', tint: 'bg-[#FFD9E4]', tilt: '-rotate-2' },
+    { icon: 'cards', title: 'The Playroom', desc: 'A roast, a letter in their voice, a Wanted poster and more. Written by AI, and labeled that way.', tint: 'bg-[#F3E3F7]', tilt: 'rotate-1' },
+    { icon: 'hourglass', title: 'Life in Dog Years', desc: 'Their life stage from typical ages, plus birthdays and Gotcha Day. No countdown.', tint: 'bg-[#FFE2AE]', tilt: '-rotate-1' },
+    { icon: 'pack', title: 'Playmates who fit', desc: 'Match with compatible dogs nearby and see each owner\'s warnings first.', tint: 'bg-[#CDEFD9]', tilt: 'rotate-2' },
+  ];
+
+  // Examples of what owners can post, and labeled as samples on the page.
+  const notes = [
+    { title: 'Walkies', text: 'Anyone up for a 7am loop? My beagle insists.', tint: 'bg-[#CDEFD9]', tilt: '-rotate-2' },
+    { title: 'Found a Dog', text: 'Brown pup with a red collar, waiting near the park gate.', tint: 'bg-[#FFD9E4]', tilt: 'rotate-1' },
+    { title: 'Sitter Swap', text: 'I’ll take yours Friday if you take mine next month.', tint: 'bg-[#F3E3F7]', tilt: '-rotate-1' },
+    { title: 'Pack Day', text: 'Saturday morning at the dog park. Small dogs welcome.', tint: 'bg-[#FFE2AE]', tilt: 'rotate-2' },
   ];
 
   const steps = [
-    { n: '01', title: "Create your dog's Pupfile", desc: 'A few photos and their personality — that\'s all it takes to unlock everything else.' },
-    { n: '02', title: 'Meet their Dogtype', desc: 'Get your dog\'s 16-type identity card, their life stage, and a Playroom full of cards to share — instantly, solo.' },
-    { n: '03', title: 'Share it', desc: 'The Dogtype card is made to post. Every share is how another owner (and their dog) finds the app.' },
-    { n: '04', title: 'Find playmates who fit', desc: 'When you\'re ready for company, match with compatible dogs nearby and plan a real meetup — or join a Pack Day, an open group playdate at a public place.' },
+    { n: 1, title: "Create your dog's Pupfile", desc: '3 photos, the basics, their personality and your city.' },
+    { n: 2, title: 'Meet their Dogtype', desc: 'Get their card, life stage and Playroom, and share them with your dog friends.' },
+    { n: 3, title: 'Join the Neighbarkhood', desc: 'Plan a walk or a Pack Day, an open group playdate at a public place.' },
   ];
 
   const trust = ['Adults 18+', 'Approximate location only', "Each owner's limits shown up front", 'Meet in public places'];
@@ -101,10 +106,7 @@ export default function HomePage() {
       {/* Hero: sky page, taped polaroid, one pink action */}
       <div className="mx-auto max-w-5xl lg:grid lg:grid-cols-2 lg:items-center lg:gap-10 lg:px-6 lg:pt-4">
         <div className="lg:col-span-2">
-          <header className="flex h-[50px] items-center justify-between pl-4 pr-2 pt-1.5">
-            <Link href="/" aria-label="GoDoggyDate home" className="flex min-h-[44px] items-center gap-2">
-              <BrandLogo height={40} />
-            </Link>
+          <header className="flex h-[50px] items-center justify-end pr-2 pt-1.5">
             <button
               type="button"
               onClick={() => handleCTA('nav_sign_in')}
@@ -115,8 +117,55 @@ export default function HomePage() {
           </header>
         </div>
 
+        <div className="text-center lg:col-start-2 lg:row-start-2 lg:pb-6 lg:text-left">
+          <div className="mx-auto max-w-[220px] lg:mx-[18px] lg:max-w-[340px]">
+            <AnimatedLogo />
+          </div>
+          <h1 className="mx-[18px] mt-1.5 text-balance font-display text-[34px] font-normal leading-none tracking-[0.2px] text-brown lg:text-6xl lg:leading-[1.02]">
+            Find a dog who plays like yours.
+          </h1>
+          <p className="mx-[18px] mt-2 text-[15px] font-extrabold leading-5 text-brown-mid lg:text-lg lg:leading-7">
+            <span className="font-black text-brown">Playdates for your dog</span>, and neighbors who walk, watch and help find them. Friendship between dogs, not dating.
+          </p>
+          <div className="relative mx-[18px] mt-5 lg:max-w-md">
+            {signedIn ? (
+              <button
+                type="button"
+                onClick={() => handleCTA('hero_primary')}
+                className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-0 pb-[5px] pt-0 text-[26px] leading-none tracking-[0.3px]"
+              >
+                Open the app
+                <Chevron />
+              </button>
+            ) : (
+              <Link
+                href="/quiz?ref=hero"
+                onClick={() => trackEvent('cta_click', { source: 'hero_quiz', signed_in: false })}
+                className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-0 pb-[5px] pt-0 text-[26px] leading-none tracking-[0.3px]"
+              >
+                Find your dog&apos;s Dogtype
+                <Chevron />
+              </Link>
+            )}
+            {!signedIn && (
+              <p className="absolute -right-1 -top-[15px] m-0 rotate-3 whitespace-nowrap rounded-md border-2 border-brown bg-paper px-[9px] pb-[3px] pt-0.5 text-[12px] font-black leading-[1.3] shadow-[0_2px_0_rgba(42,31,74,0.28)]">
+                Free · 90 seconds, no signup
+              </p>
+            )}
+          </div>
+
+          <p className="mx-[18px] mb-4 mt-2 text-center text-[13px] font-extrabold leading-[18px] text-brown-mid lg:mb-0 lg:max-w-md">
+            Dogtype is a playful read, not a score.
+          </p>
+          {signedIn && (
+            <p className="mx-[18px] lg:max-w-md lg:text-center">
+              <Link href="/quiz?ref=hero" className="inline-block py-2 text-sm font-black text-brown underline underline-offset-2">Take the 90-second quiz</Link>
+            </p>
+          )}
+        </div>
+
         {/* Sample card: Kaju in a taped polaroid */}
-        <div className="relative mx-auto mt-0 h-[364px] w-full max-w-[420px] lg:h-[420px]">
+        <div className="relative mx-auto mt-2 h-[364px] w-full max-w-[420px] motion-safe:animate-sway lg:col-start-1 lg:row-start-2 lg:mt-0 lg:h-[420px]">
           <figure
             aria-label="Sample card: Kaju"
             className="absolute left-[12%] top-7 m-0 w-[80%] rotate-2 rounded-md bg-paper px-[9px] pt-[9px] shadow-[0_0_0_1.5px_#2A1F4A,0_12px_20px_rgba(42,31,74,0.26)]"
@@ -167,86 +216,7 @@ export default function HomePage() {
             </p>
           </div>
         </div>
-
-        <div className="lg:pb-6">
-          <div className="mx-[18px] mb-3 max-w-[360px]">
-            <AnimatedLogo />
-          </div>
-          <h1 className="mx-[18px] mt-1.5 font-display text-[34px] font-normal leading-none tracking-[0.2px] text-brown lg:text-6xl lg:leading-[1.02]">
-            Find a dog who
-            <br />
-            plays like yours.
-          </h1>
-          <p className="mx-[18px] mt-1.5 text-[15px] font-extrabold leading-5 text-brown-mid lg:text-lg lg:leading-7">
-            <span className="font-black text-brown">Playdates for your dog</span> with compatible dogs nearby. Friendship between dogs, not dating.
-          </p>
-
-          <div className="relative mx-[18px] mt-[22px] lg:max-w-md">
-            {signedIn ? (
-              <button
-                type="button"
-                onClick={() => handleCTA('hero_primary')}
-                className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-0 pb-[5px] pt-0 text-[26px] leading-none tracking-[0.3px]"
-              >
-                Open the app
-                <Chevron />
-              </button>
-            ) : (
-              <Link
-                href="/quiz?ref=hero"
-                onClick={() => trackEvent('cta_click', { source: 'hero_quiz', signed_in: false })}
-                className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-0 pb-[5px] pt-0 text-[26px] leading-none tracking-[0.3px]"
-              >
-                Find your dog&apos;s Dogtype
-                <Chevron />
-              </Link>
-            )}
-            {!signedIn && (
-              <p className="absolute -right-1 -top-[15px] m-0 rotate-3 whitespace-nowrap rounded-md border-2 border-brown bg-paper px-[9px] pb-[3px] pt-0.5 text-[12px] font-black leading-[1.3] shadow-[0_2px_0_rgba(42,31,74,0.28)]">
-                Free · 90 seconds, no signup
-              </p>
-            )}
-          </div>
-
-          <p className="mx-[18px] mb-6 mt-2 text-center text-[13px] font-extrabold leading-[18px] text-brown-mid lg:max-w-md">
-            Dogtype is a playful read, not a score.
-          </p>
-        </div>
       </div>
-
-      {/* Plain trust band */}
-      <section aria-label="What to know" className="rounded-t-[22px] border-t-[2.5px] border-brown bg-paper px-5 pb-6 pt-[18px]">
-        <ul className="mx-auto w-fit max-w-full list-none p-0">
-          {trust.map((t) => (
-            <li key={t} className="flex items-center gap-2.5 text-[15px] font-extrabold leading-[30px] text-brown">
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brown" />
-              {t}
-            </li>
-          ))}
-        </ul>
-
-        <div className="mx-auto mt-5 flex max-w-sm flex-col items-center gap-1">
-          {signedIn ? (
-            <Link href="/quiz?ref=hero" className="btn-secondary flex min-h-[48px] w-full items-center justify-center text-base">
-              Take the 90-second quiz
-            </Link>
-          ) : (
-            <button
-              type="button"
-              onClick={() => handleCTA('hero_create_profile')}
-              className="btn-secondary flex min-h-[48px] w-full items-center justify-center text-base"
-            >
-              Create your dog&apos;s Pupfile
-            </button>
-          )}
-          <p className="mt-2 text-center text-sm font-bold text-brown-mid">
-            Also free without an account:{' '}
-            <Link href="/excuse" className="inline-block py-2 font-black text-brown underline underline-offset-2">Dog Excuse Note</Link>
-            {' · '}
-            <Link href="/barkle" className="inline-block py-2 font-black text-brown underline underline-offset-2">Barkle (daily breed puzzle)</Link>
-          </p>
-        </div>
-      </section>
 
       <FoundingPackSection
         signedInUserId={userId}
@@ -257,45 +227,87 @@ export default function HomePage() {
         }}
       />
 
+      {/* Plain trust line */}
+      <section aria-label="What to know" className="border-y-[2.5px] border-brown bg-paper px-5 py-3">
+        <ul className="mx-auto flex max-w-4xl list-none flex-wrap justify-center gap-x-5 gap-y-1 p-0">
+          {trust.map((t) => (
+            <li key={t} className="flex items-center gap-2 text-[13px] font-extrabold text-brown">
+              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-brown" />
+              {t}
+            </li>
+          ))}
+        </ul>
+      </section>
+
+      {/* The Neighbarkhood: a pinboard of sample posts */}
+      <section className="border-b-[2.5px] border-brown bg-kraft px-6 py-14 text-center">
+        <h2 className="font-display text-4xl text-brown">The Neighbarkhood</h2>
+        <p className="mt-2 font-bold text-brown">What dog owners nearby can post. These are sample posts.</p>
+        <ul className="mx-auto mt-8 grid max-w-4xl list-none grid-cols-1 gap-5 p-0 min-[420px]:grid-cols-2 lg:grid-cols-4">
+          {notes.map((n) => (
+            <li
+              key={n.title}
+              className={`relative rounded-md border-2 border-brown px-3 pb-4 pt-5 shadow-[0_6px_0_rgba(42,31,74,0.18)] transition-transform motion-safe:hover:rotate-0 motion-safe:hover:scale-105 ${n.tint} ${n.tilt}`}
+            >
+              <span aria-hidden="true" className="absolute -top-2 left-1/2 h-4 w-4 -translate-x-1/2 rounded-full border-2 border-brown bg-[#FF5C8D]" />
+              <h3 className="font-display text-xl text-brown">{n.title}</h3>
+              <p className="mt-1 text-sm font-bold leading-snug text-brown">“{n.text}”</p>
+            </li>
+          ))}
+        </ul>
+      </section>
+
       {/* Features */}
-      <section className="border-y-[2.5px] border-brown bg-cream-dark py-16">
-        <div className="max-w-5xl mx-auto px-6">
-          <h2 className="font-display text-4xl text-brown text-center mb-3">
-            Everything your dog is — in one app
-          </h2>
-          <p className="text-center font-bold text-brown-mid max-w-xl mx-auto mb-10">
-            Most of it works the moment you sign up, with no other dogs required.
-          </p>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
-            {features.map((f, i) => (
-              <div key={f.title} className={`card p-6 ${i % 2 === 0 ? '-rotate-[0.6deg]' : 'rotate-[0.6deg]'}`}>
-                <span aria-hidden="true" className="mb-3 flex h-12 w-12 items-center justify-center rounded-full border-2 border-brown bg-note">
-                  <FeatureIcon name={f.icon} />
-                </span>
-                <h3 className="font-display text-xl text-brown mb-2">{f.title}</h3>
-                <p className="text-sm font-semibold text-brown-mid leading-relaxed">{f.desc}</p>
-              </div>
-            ))}
-          </div>
+      <section className="border-b-[2.5px] border-brown bg-cream-dark px-6 py-14">
+        <h2 className="text-center font-display text-4xl text-brown">Open your dog&apos;s toy box</h2>
+        <p className="mx-auto mt-2 max-w-xl text-center font-bold text-brown-mid">
+          Most of it works the moment you sign up, with no other dogs required.
+        </p>
+        <div className="mx-auto mt-9 grid max-w-5xl grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {features.map((f) => (
+            <div key={f.title} className={`card p-5 text-center transition-transform motion-safe:hover:-translate-y-1.5 motion-safe:hover:rotate-0 ${f.tilt}`}>
+              <span aria-hidden="true" className={`mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-full border-2 border-brown ${f.tint}`}>
+                <FeatureIcon name={f.icon} />
+              </span>
+              <h3 className="mb-2 font-display text-xl text-brown">{f.title}</h3>
+              <p className="text-sm font-semibold leading-relaxed text-brown-mid">{f.desc}</p>
+            </div>
+          ))}
         </div>
       </section>
 
       {/* How it works */}
-      <section id="how" className="max-w-5xl mx-auto px-6 py-16">
-        <h2 className="font-display text-4xl text-brown text-center mb-10">How it works</h2>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <section id="how" className="mx-auto max-w-xl px-6 py-14">
+        <div aria-hidden="true" className="mb-4 flex justify-center gap-4">
+          {[0, 1, 2, 3, 4].map((i) => (
+            <svg
+              key={i}
+              viewBox="0 0 40 40"
+              className={`h-5 w-5 fill-brown motion-safe:animate-pawstep ${i % 2 ? 'translate-y-1 rotate-[105deg]' : '-translate-y-1 rotate-[75deg]'}`}
+              style={{ animationDelay: `${i * 0.3}s` }}
+            >
+              <ellipse cx="20" cy="26" rx="10" ry="8" />
+              <ellipse cx="7" cy="18" rx="4" ry="5" />
+              <ellipse cx="15" cy="9" rx="4" ry="5.5" />
+              <ellipse cx="26" cy="9" rx="4" ry="5.5" />
+              <ellipse cx="34" cy="18" rx="4" ry="5" />
+            </svg>
+          ))}
+        </div>
+        <h2 className="mb-7 text-center font-display text-4xl text-brown">Three steps to a new friend</h2>
+        <ol className="list-none space-y-4 p-0">
           {steps.map((s) => (
-            <div key={s.n} className="flex gap-4 rounded-3xl border-2 border-brown bg-paper p-5 shadow-[0_8px_0_rgba(42,31,74,0.12)]">
-              <span className="w-12 shrink-0 font-display text-4xl leading-none tabular-nums text-brown">
+            <li key={s.n} className="flex items-center gap-4 rounded-3xl border-2 border-brown bg-paper p-4 shadow-[0_8px_0_rgba(42,31,74,0.12)]">
+              <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border-2 border-brown bg-[#FF5C8D] font-display text-2xl text-brown">
                 {s.n}
               </span>
               <div className="min-w-0">
-                <h3 className="font-display text-xl text-brown mb-1.5">{s.title}</h3>
-                <p className="text-sm font-semibold text-brown-mid leading-relaxed">{s.desc}</p>
+                <h3 className="font-display text-xl text-brown">{s.title}</h3>
+                <p className="text-sm font-semibold leading-relaxed text-brown-mid">{s.desc}</p>
               </div>
-            </div>
+            </li>
           ))}
-        </div>
+        </ol>
       </section>
 
       {/* CTA */}
@@ -304,18 +316,14 @@ export default function HomePage() {
           <div className="mx-auto mb-6 max-w-[300px]">
             <AnimatedLogo />
           </div>
-          <h2 className="font-display text-4xl text-paper mb-4">
+          <h2 className="font-display text-4xl text-paper mb-8">
             Start with who your dog is
           </h2>
-          <p className="text-paper/85 font-semibold mb-8 text-lg">
-            Get their Dogtype, their life stage, and a Playroom of shareable cards in minutes — then find
-            the playmates who fit. Get in while Founding Member spots last.
-          </p>
           <button
             onClick={() => handleCTA('footer_primary')}
             className="btn-primary text-lg px-10 py-4 min-h-[48px]"
           >
-            {signedIn ? 'Open App →' : "Create Your Dog's Pupfile"}
+            {signedIn ? 'Open App →' : "Create your dog's Pupfile"}
           </button>
         </div>
       </section>
@@ -333,6 +341,8 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm font-bold text-brown-mid">
+            <Link href="/excuse" className="py-2.5 hover:text-brown transition-colors">Dog Excuse Note</Link>
+            <Link href="/barkle" className="py-2.5 hover:text-brown transition-colors">Barkle (daily breed puzzle)</Link>
             <Link href="/dogtype" className="py-2.5 hover:text-brown transition-colors">The 16 Dogtypes</Link>
             <Link href="/playdate-safety" className="py-2.5 hover:text-brown transition-colors">Play or Fight?</Link>
             <Link href="/dog-playdates" className="py-2.5 hover:text-brown transition-colors">Dog Playdates</Link>
@@ -356,11 +366,9 @@ function FeatureIcon({ name }: { name: string }) {
       return (<svg {...p}><rect x="4" y="5" width="11" height="14" rx="2" /><path d="M18 8l2 9" /></svg>);
     case 'hourglass':
       return (<svg {...p}><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9" /></svg>);
-    case 'cake':
-      return (<svg {...p}><rect x="4" y="11" width="16" height="9" rx="2" /><path d="M12 11V7M12 4v1" /></svg>);
     case 'pack':
       return (<svg {...p}><circle cx="8" cy="9" r="3" /><circle cx="16.5" cy="10" r="2.5" /><path d="M3 20c0-3 2.5-5 5-5s5 2 5 5M14 20c0-2 1.5-3.5 3.5-3.5S21 18 21 20" /></svg>);
     default:
-      return (<svg {...p}><path d="M12 3l2.7 5.6 6.1.8-4.5 4.2 1.2 6.1L12 16.8 6.5 19.7l1.2-6.1L3.2 9.4l6.1-.8z" /></svg>);
+      return null;
   }
 }

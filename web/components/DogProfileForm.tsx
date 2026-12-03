@@ -33,6 +33,7 @@ import { BREEDS } from '../../shared/types/breeds';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import { PROFILE_TEXT_LIMITS } from '../../shared/profileInput';
 import CoverPhotoEditor from './CoverPhotoEditor';
+import { useFoundingState } from '../lib/founding';
 import { temperamentLabel, sentenceCase } from '../../shared/temperament';
 
 const SIZES: { value: 'S' | 'M' | 'L' | 'XL'; label: string }[] = [
@@ -284,6 +285,8 @@ const EMPTY_ERRORS: ValidationErrors = {
 };
 
 export default function DogProfileForm({ onSaved, saving, initialProfile, focusSection }: Props) {
+  // While free Founding spots remain, the ZIP warning says a ZIP alone can't claim one.
+  const freeSpotsOpen = useFoundingState().phase === 'free';
   const [name, setName] = useState('');
   const [breed, setBreed] = useState('');
   const [age, setAge] = useState<'puppy' | 'adult' | 'senior' | ''>('');
@@ -1390,7 +1393,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
           </p>
           {zip.trim() && !(city.trim() && usState.trim()) && (
             <p role="status" className="mt-2 rounded-lg border-l-4 border-amber-spine bg-amber px-2.5 py-1.5 text-[12px] leading-snug text-amber-900">
-              With only a ZIP, other dogs can&apos;t see this profile yet. Add a city and state to be discoverable.
+              With only a ZIP, other dogs can&apos;t see this profile yet{freeSpotsOpen ? ', and it can’t claim a free Founding spot' : ''}. Add a city and state to be discoverable.
             </p>
           )}
         </div>

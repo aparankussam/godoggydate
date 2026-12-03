@@ -45,6 +45,12 @@ const config: Config = {
         '4xl': '2rem',
       },
       keyframes: {
+        // Homepage play: the sample card sways, the founding tag swings, the
+        // visitor's paw bobs and paw prints walk. All used with motion-safe.
+        sway: { '0%, 100%': { transform: 'rotate(-1deg)' }, '50%': { transform: 'rotate(1deg)' } },
+        swing: { '0%, 100%': { transform: 'rotate(-7deg)' }, '50%': { transform: 'rotate(7deg)' } },
+        bob: { '0%, 100%': { transform: 'translateY(0)' }, '50%': { transform: 'translateY(-5px)' } },
+        pawstep: { '0%, 100%': { opacity: '0.2' }, '40%': { opacity: '1' } },
         pawFall: {
           '0%':   { transform: 'translateY(0) rotate(0deg)', opacity: '0' },
           '10%':  { opacity: '0.85' },
@@ -52,6 +58,10 @@ const config: Config = {
         },
       },
       animation: {
+        sway: 'sway 5s ease-in-out infinite',
+        swing: 'swing 2s ease-in-out infinite',
+        bob: 'bob 1.6s ease-in-out infinite',
+        pawstep: 'pawstep 2.4s ease-in-out infinite',
         'paw-fall': 'pawFall linear forwards',
       },
     },
