@@ -23,6 +23,7 @@ import {
   classifyFoundingCheckout,
   foundingProfileGaps,
   formatUsdCents,
+  nextMemberNumber,
 } from './founding';
 import { isOwnStoragePhotoUrl } from './photoUrl';
 import type { PhotoUrlPolicy } from './photoUrl';
@@ -46,7 +47,8 @@ const FOUNDING_MEMBER_MIN_CENTS = FOUNDING_PRICE_CENTS;
 // #51–150 are numbered by the Stripe webhook as each $39 payment lands, and
 // then founding closes. Both draw from the one counters/foundingPack counter,
 // which only counts up, so a number is never handed out twice (a refunded
-// number stays retired). Change the numbers in shared/founding.ts (and copy it
+// number stays retired). After #150 the same counter numbers paying
+// subscribers up to #1000 (assignMemberNumber): not Founding, no badge. Change the numbers in shared/founding.ts (and copy it
 // to ./founding.ts) together with the payment limit on the Stripe Payment Link
 // (FOUNDING_TOTAL_CAP - FOUNDING_FREE_CAP).
 const FOUNDING_FREE_CAP = FOUNDING_FREE_SPOTS;
@@ -411,6 +413,27 @@ async function writeProEntitlementFromSubscription(uid: string, sub: Stripe.Subs
       updatedAtMs: Date.now(),
     },
   }, { merge: true });
+
+  // Only 'active' has paid: a trial or a past_due retry takes no number.
+  if (sub.status === 'active') await assignMemberNumber(uid);
+}
+
+// An early subscriber's number, #151–1000, drawn once per account and kept
+// through cancellation or refund. It is deliberately not foundingNumber or
+// dogs/{uid}.foundingPackNumber: either of those shows a Founding badge.
+async function assignMemberNumber(uid: string): Promise<void> {
+  const entitlementRef = db.doc(`users/${uid}/private/entitlements`);
+  const counterRef = db.doc('counters/foundingPack');
+  await db.runTransaction(async (tx) => {
+    const [entSnap, counterSnap] = await Promise.all([tx.get(entitlementRef), tx.get(counterRef)]);
+    const ent = entSnap.data();
+    // No doc: the account was deleted since the write above; don't recreate it.
+    if (!ent || asNumber(ent.memberNumber) !== null || ent.lifetimeChatUnlocks === true) return;
+    const memberNumber = nextMemberNumber(asNumber(counterSnap.data()?.count) ?? 0);
+    if (memberNumber === null) return;
+    tx.set(counterRef, { count: memberNumber }, { merge: true });
+    tx.set(entitlementRef, { memberNumber }, { merge: true });
+  }, { maxAttempts: 15 });
 }
 
 // ── Founding Member purchases ──────────────────────────────────────────────────

@@ -32,6 +32,7 @@ const admin = require('firebase-admin');
 
 // Mirror shared/founding.ts and FOUNDING_FREE_CAP in firebase/functions/src/index.ts.
 const FOUNDING_FREE_SPOTS = 50;
+const FOUNDING_TOTAL = 150;
 
 function asNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -53,6 +54,11 @@ async function main() {
 
   const counterRef = db.doc('counters/foundingPack');
   const counterBefore = asNumber((await counterRef.get()).data()?.count) ?? 0;
+  // Above #150 the counter holds subscriber numbers, which no dog doc shows:
+  // moving it back down would hand them out again.
+  if (counterBefore > FOUNDING_TOTAL) {
+    throw new Error(`counters/foundingPack is ${counterBefore}, above ${FOUNDING_TOTAL}: subscriber numbers have been issued, so this one-time script must not run.`);
+  }
 
   const dogsSnap = await db.collection('dogs').where('foundingPackNumber', '>', 0).get();
   const holders = dogsSnap.docs
