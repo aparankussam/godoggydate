@@ -7,6 +7,7 @@ import * as AppleAuthentication from 'expo-apple-authentication';
 import { colors, fonts, radius } from '../constants/theme';
 import { PrimaryButton, SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../components/sticker';
 import AnimatedLogo from '../components/AnimatedLogo';
+import FoundingCard from '../components/FoundingCard';
 import { homeRouteFor, routeAfterSignIn, useSession } from '../lib/session';
 import { wasTermsAcceptedOnDevice } from '../lib/account';
 import { webUrl } from '../lib/webLinks';
@@ -222,8 +223,8 @@ export default function WelcomeScreen() {
 
         <Text style={styles.title}>Find a dog who{'\n'}plays like yours.</Text>
         <Text style={styles.subtitle}>
-          <Text style={styles.subtitleLead}>Playdates for your dog</Text> with compatible dogs nearby. Friendship
-          between dogs, not dating.
+          <Text style={styles.subtitleLead}>Playdates for your dog</Text>, and neighbors who walk, watch and help find
+          them. Friendship between dogs, not dating.
         </Text>
 
         <View style={styles.agreeRow}>
@@ -318,6 +319,8 @@ export default function WelcomeScreen() {
             ? 'A guest session was restored on this device. You can resume setup or switch to Google or Apple sign-in.'
             : 'Sign in with Apple or Google to keep your matches across devices, or continue as a guest to start exploring.'}
         </Text>
+
+        <FoundingCard />
 
         <View style={styles.trust} accessibilityLabel="What to know">
           {/* Paper continues past the end so an overscroll bounce never shows a gap. */}
