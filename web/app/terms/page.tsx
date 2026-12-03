@@ -26,7 +26,7 @@ export default function TermsPage() {
       <div className="mx-auto max-w-3xl card px-6 py-8 sm:px-10">
         <p className="text-sm font-semibold uppercase tracking-[0.18em] text-rose">Terms</p>
         <h1 className="mt-3 font-display text-4xl text-brown">Terms of Service</h1>
-        <p className="mt-2 text-xs text-brown-light">Last updated: November 2026</p>
+        <p className="mt-2 text-xs text-brown-light">Last updated: December 2026</p>
 
         {/* A short summary for people who won't read the legal text. It restates
             the Terms below and changes nothing in them; if the two ever differ,
@@ -43,7 +43,7 @@ export default function TermsPage() {
             <li>Meeting another dog in person carries real risk. You decide whether a meetup is safe for you and your dog, and you take that risk on yourself. We don&apos;t organize, supervise or guarantee any meetup.</li>
             <li>Keep your dog under control, and we suggest a public, populated place for a first meeting.</li>
             <li>Be respectful. Harassment, spam, unsafe behavior or misrepresenting your dog can get you removed.</li>
-            <li>GoDoggyDate is free during early access. Founding Member is a limited, numbered status, and a paid one is refundable within 14 days.</li>
+            <li>GoDoggyDate is free during early access. Founding Member is a limited, numbered status, and a paid one is fully refundable within 30 days, or if GoDoggyDate shuts down in its first year.</li>
             <li>Our liability is limited, and Michigan law applies. The details are below.</li>
           </ul>
           <p className="mt-2 text-xs text-brown-light">
@@ -72,9 +72,9 @@ export default function TermsPage() {
 
           <p><strong className="text-brown">Reporting safety concerns:</strong> if a meetup goes wrong or you have safety concerns about another user, use the in-app Report/Block feature and, for any injury or emergency, contact local emergency services and animal control directly — GoDoggyDate is not a substitute for either.</p>
 
-          <p><strong className="text-brown">What&apos;s for sale:</strong> GoDoggyDate is free to use during early access, including chat. Founding Member is a numbered status limited to {FOUNDING_TOTAL} members in total. The first {FOUNDING_FREE_SPOTS} dogs with a profile receive it free. After that it is a one-time $39 purchase, limited to the next {FOUNDING_PAID_SPOTS} members (#{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}), and then Founding Member closes for good. Whether free or paid, it includes every future Pro feature at no extra cost for as long as GoDoggyDate operates. Pro features are not live yet, and Founding Member is not a guarantee that the service will continue. Features and pricing may change during early access. Any future subscription will show its price and renewal terms before you pay.</p>
+          <p><strong className="text-brown">What&apos;s for sale:</strong> GoDoggyDate is free to use during early access, including chat. Founding Member is a numbered status limited to {FOUNDING_TOTAL} members in total. The first {FOUNDING_FREE_SPOTS} dogs with a profile receive it free. After that it is a one-time $39 purchase, limited to the next {FOUNDING_PAID_SPOTS} members (#{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}), and then Founding Member closes for good. Whether free or paid, it includes every future Pro feature at no extra cost for as long as GoDoggyDate operates. Pro features are not live yet. AI features keep fair daily limits, for Founding Members too, and future paid services are not included. Founding Member is not a guarantee that the service will continue. Features and pricing may change during early access. Any future subscription will show its price and renewal terms before you pay.</p>
 
-          <p><strong className="text-brown">Refunds:</strong> a Founding Member purchase is refundable for any reason within 14 days. A refund or chargeback ends the Founding Member status that payment bought, and its number is retired rather than given to someone else. Free Founding Member status involves no payment, so refunds don&apos;t apply to it. To request a refund, contact us at <a href="mailto:godoggydate@gobotsai.com" className="font-semibold text-rose underline underline-offset-2">godoggydate@gobotsai.com</a>.</p>
+          <p><strong className="text-brown">Refunds:</strong> a Founding Member purchase is fully refundable for any reason within 30 days, or if GoDoggyDate shuts down in its first year. A refund or chargeback ends the Founding Member status that payment bought, and its number is retired rather than given to someone else. Free Founding Member status involves no payment, so refunds don&apos;t apply to it. To request a refund, contact us at <a href="mailto:godoggydate@gobotsai.com" className="font-semibold text-rose underline underline-offset-2">godoggydate@gobotsai.com</a>.</p>
 
           <p><strong className="text-brown">Governing law:</strong> these terms are governed by the laws of the State of Michigan, without regard to conflict-of-law principles.</p>
 

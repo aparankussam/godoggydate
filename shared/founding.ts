@@ -44,6 +44,44 @@ export function foundingSpotsLeft(count: number): number {
   return 0;
 }
 
+/** Paying members are numbered on the same counter up to here. */
+export const EARLY_MEMBER_CAP = 1000;
+
+/** The number a subscriber takes, #151-1000. Not a Founding number: no badge. */
+export function nextMemberNumber(count: number): number | null {
+  const c = clampCount(count);
+  return c >= FOUNDING_TOTAL && c < EARLY_MEMBER_CAP ? c + 1 : null;
+}
+
+export type OfferId = 'GDD50' | 'GDD100' | 'GDD1000' | 'STANDARD';
+
+export interface LadderStep {
+  id: OfferId;
+  price: string;
+  who: string;
+  /** null when unknown (counter unreadable) or uncapped. */
+  spotsLeft: number | null;
+  open: boolean;
+}
+
+/** The whole price ladder for a counter value; null when it can't be read. */
+export function priceLadder(count: number | null): LadderStep[] {
+  const c = count === null ? null : clampCount(count);
+  const step = (id: OfferId, price: string, who: string, from: number, to: number | null): LadderStep => ({
+    id,
+    price,
+    who,
+    spotsLeft: c === null || to === null ? null : Math.max(0, to - Math.max(c, from)),
+    open: c !== null && c >= from && (to === null || c < to),
+  });
+  return [
+    step('GDD50', 'Free for life', 'First 50 finished profiles', 0, FOUNDING_FREE_SPOTS),
+    step('GDD100', '$39 once', 'Next 100 members', FOUNDING_FREE_SPOTS, FOUNDING_TOTAL),
+    step('GDD1000', '$39 a year or $4.99 a month', 'Members up to #1000', FOUNDING_TOTAL, EARLY_MEMBER_CAP),
+    step('STANDARD', '$69 a year or $6.99 a month', 'After #1000', EARLY_MEMBER_CAP, null),
+  ];
+}
+
 /** The one Founding badge. A member without a number (bought before the
  *  ladder existed) still gets the badge, just without "#N". */
 export function foundingBadgeLabel(foundingNumber?: number | null): string {

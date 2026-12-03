@@ -1226,7 +1226,7 @@ export default function ChatPage() {
                     rel="noopener noreferrer"
                     className="mt-3 flex min-h-[44px] items-center justify-center text-sm font-black text-rose underline underline-offset-2"
                   >
-                    Or become a Founding Member — $39 once. Every chat, forever, and a numbered badge.
+                    Or become a Founding Member — $39 once. Pro for life and a numbered badge.
                   </a>
                 )}
               </>

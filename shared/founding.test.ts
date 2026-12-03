@@ -13,6 +13,8 @@ import {
   classifyFoundingCheckout,
   foundingProfileGaps,
   formatUsdCents,
+  nextMemberNumber,
+  priceLadder,
   isFoundingProfileComplete,
   isNonPlaceholderPhoto,
 } from './founding.ts';
@@ -212,4 +214,27 @@ test('alert amounts read as dollars', () => {
   assert.equal(formatUsdCents(3900), '$39.00');
   assert.equal(formatUsdCents(5), '$0.05');
   assert.equal(formatUsdCents(null), 'an unknown amount');
+});
+
+test('member numbers continue from #151 to #1000 and nowhere else', () => {
+  assert.equal(nextMemberNumber(0), null);
+  assert.equal(nextMemberNumber(149), null);
+  assert.equal(nextMemberNumber(150), 151);
+  assert.equal(nextMemberNumber(999), 1000);
+  assert.equal(nextMemberNumber(1000), null);
+});
+
+test('the ladder opens one offer at a time with true counts', () => {
+  const at = (n: number) => priceLadder(n).map((s) => [s.id, s.open, s.spotsLeft]);
+  assert.deepEqual(at(12), [['GDD50', true, 38], ['GDD100', false, 100], ['GDD1000', false, 850], ['STANDARD', false, null]]);
+  assert.deepEqual(at(50), [['GDD50', false, 0], ['GDD100', true, 100], ['GDD1000', false, 850], ['STANDARD', false, null]]);
+  assert.deepEqual(at(150), [['GDD50', false, 0], ['GDD100', false, 0], ['GDD1000', true, 850], ['STANDARD', false, null]]);
+  assert.deepEqual(at(1000), [['GDD50', false, 0], ['GDD100', false, 0], ['GDD1000', false, 0], ['STANDARD', true, null]]);
+});
+
+test('an unreadable counter shows prices but no counts and no open offer', () => {
+  assert.ok(priceLadder(null).every((s) => !s.open && s.spotsLeft === null));
+  assert.deepEqual(priceLadder(null).map((s) => s.price), [
+    'Free for life', '$39 once', '$39 a year or $4.99 a month', '$69 a year or $6.99 a month',
+  ]);
 });

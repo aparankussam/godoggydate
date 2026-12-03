@@ -16,8 +16,16 @@ export {
   foundingPhase,
   foundingSpotsLeft,
   foundingBadgeLabel,
+  priceLadder,
   type FoundingPhase,
 } from '../../shared/founding';
+
+// The $39 offer wording, shared by the homepage card and the profile card.
+export const FOUNDING_OFFER_HEADING = 'Become a Founding Member — $39 once';
+export const FOUNDING_OFFER_BODY =
+  'Help keep this going. You get a numbered badge and Pro for life. Pro limits aren’t switched on yet, so everything in the app is free today. AI features keep fair daily limits. Future paid services aren’t included.';
+export const FOUNDING_REFUND_LINE =
+  'Full refund within 30 days, or if GoDoggyDate shuts down in its first year.';
 
 export interface FoundingState {
   /** null while loading, or if the counter can't be read. */
@@ -34,8 +42,12 @@ export function useFoundingState(): FoundingState {
     return onSnapshot(
       doc(db, 'counters', 'foundingPack'),
       (snap) => {
+        // Offline, a never-read doc looks missing: that is unknown, not zero.
+        if (snap.metadata.fromCache && !snap.exists()) return setCount(null);
         const raw = snap.data()?.count;
-        setCount(typeof raw === 'number' && Number.isFinite(raw) ? raw : 0);
+        // No doc yet means nobody has a number; a doc with a bad count is unknown.
+        if (!snap.exists()) return setCount(0);
+        setCount(typeof raw === 'number' && Number.isFinite(raw) ? raw : null);
       },
       () => setCount(null),
     );
