@@ -44,8 +44,11 @@ import MilestonesCard from '../../../components/MilestonesCard';
 import ProUpsellCard from '../../../components/ProUpsellCard';
 import { useProEntitlement } from '../../../lib/useProEntitlement';
 import {
-  FOUNDING_FREE_SPOTS,
+  FOUNDING_OFFER_BODY,
+  FOUNDING_OFFER_HEADING,
   FOUNDING_PAID_SPOTS,
+  FOUNDING_REFUND_LINE,
+  FOUNDING_FREE_SPOTS,
   FOUNDING_TOTAL,
   foundingBadgeLabel,
   foundingSpotsLeft,
@@ -588,12 +591,12 @@ export default function ProfilePage() {
             onClick={() => trackEvent('founding_member_cta_click', { source: 'profile' })}
             className="card block rounded-[1.8rem] px-4 py-4 transition-colors hover:bg-cream-dark"
           >
-            <p className="text-sm font-bold text-brown">⭐ Become a Founding Member — $39 once</p>
-            <p className="mt-1 text-xs leading-relaxed text-brown-mid">
-              A permanent Founding Member number and every future Pro feature at no extra cost, for as long
-              as GoDoggyDate runs. {foundingSpotsLeft(founding.count)} of {FOUNDING_PAID_SPOTS} paid spots
-              left (#{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}). Pro features aren&apos;t live yet, so this
-              mainly supports a small, independent app. Refundable within 14 days.
+            <p className="text-sm font-bold text-brown">⭐ {FOUNDING_OFFER_HEADING}</p>
+            <p className="mt-1 text-xs leading-relaxed text-brown-mid">{FOUNDING_OFFER_BODY}</p>
+            <p className="mt-1 text-xs leading-relaxed text-brown-mid">{FOUNDING_REFUND_LINE}</p>
+            <p className="mt-1 text-xs font-bold text-brown">
+              {foundingSpotsLeft(founding.count)} of {FOUNDING_PAID_SPOTS} paid spots left (#
+              {FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}).
             </p>
           </a>
         )}
@@ -645,7 +648,7 @@ export default function ProfilePage() {
                 <p className="text-sm font-semibold text-brown">Delete your account permanently?</p>
                 <p className="mt-1 text-xs leading-relaxed text-brown-mid">
                   This removes your dog&apos;s profile, all matches, messages, and swipe history.
-                  Past purchases aren&apos;t refunded automatically: email godoggydate@gobotsai.com first if you&apos;re within the 14-day refund window. This cannot be undone.
+                  Past purchases aren&apos;t refunded automatically: email godoggydate@gobotsai.com first if you&apos;re within the 30-day refund window. This cannot be undone.
                 </p>
                 {deleteError && <p className="mt-2 text-xs text-brown">{deleteError}</p>}
                 <div className="mt-3 flex gap-2">

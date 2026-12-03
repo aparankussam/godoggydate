@@ -369,10 +369,10 @@ export default function ProfileTab() {
 
   function confirmDeleteAccount() {
     // Same wording as web (web/app/app/profile/page.tsx). The Terms allow
-    // refunds within 14 days, so this must not say purchases aren't refunded.
+    // refunds within 30 days, so this must not say purchases aren't refunded.
     Alert.alert(
       'Delete your account permanently?',
-      'This removes your dog’s profile, all matches, messages, and swipe history. Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 14-day refund window. This cannot be undone.',
+      'This removes your dog’s profile, all matches, messages, and swipe history. Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 30-day refund window. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
