@@ -15,6 +15,13 @@ cd firebase/tests && npm ci && npm test
   (then the host variables are set for you).
 
 - Callable tests (`functions/*.test.mjs`): build `firebase/functions`, start the auth, firestore and functions emulators, then `npm run test:functions`.
+- Stripe webhook tests (`functions/memberNumber.test.mjs`) are skipped unless the emulators were started with the Stripe stub and test secrets (from the repo root), and the tests run with the same port:
+
+  ```
+  STRIPE_STUB_PORT=12111 NODE_OPTIONS="--require $PWD/firebase/tests/functions/stripeStub.cjs" \
+  STRIPE_SECRET_KEY=sk_test_x STRIPE_WEBHOOK_SECRET=whsec_x OPS_ALERT_WEBHOOK_URL=http://127.0.0.1:9/sink \
+    firebase emulators:exec --only auth,firestore,functions --project demo-godoggydate "npm --prefix firebase/tests run test:functions"
+  ```
 
 A test file is a plain `node --test` file (`*.test.mjs`); this folder has its own
 `package.json` and does not touch the root dependencies.
