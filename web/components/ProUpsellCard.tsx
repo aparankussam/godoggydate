@@ -5,11 +5,10 @@
 // link to the Stripe billing portal. Founding Members see a grandfathered
 // "Pro for life" state and no upsell.
 //
-// Honesty: the benefit list only names what Pro actually does now; anything not
-// yet shipped is explicitly framed as "coming to Pro", never claimed as live.
+// Honesty: the benefit list only names what Pro actually does now.
 // The live checkout is env-gated (isProConfigured) so nothing half-works — until
 // the founder sets the Stripe Prices + NEXT_PUBLIC_PRO_ENABLED, this shows the
-// value and a "coming soon" state instead of a button that errors.
+// value with no checkout controls instead of a button that errors.
 
 import { useState } from 'react';
 import { startProCheckout, openProPortal, isProConfigured } from '../lib/pro';
@@ -33,15 +32,12 @@ interface Props {
 // What Pro / Founding actually gets you TODAY. There is no Pro-exclusive feature
 // live yet (everything built so far is free for everyone), so we don't pretend
 // there is — the honest value right now is permanent founding status and being
-// first in line. Upcoming features are in
-// COMING_BENEFITS, clearly framed as not-yet-shipped.
+// first in line.
 const LIVE_BENEFITS = [
   { emoji: '⭐', text: 'A permanent Founding Member status on your account' },
   { emoji: '🚀', text: 'First access to every Pro feature as it ships' },
   { emoji: '💛', text: 'Directly back a solo-built app in its earliest days' },
 ];
-// Clearly framed as upcoming, never as shipped.
-const COMING_BENEFITS = 'Coming to Pro as they land: a card in your dog’s voice, your dog’s saved story (Year in Dog), life-stage checklists, and the Legacy Vault.';
 
 export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   const [tier, setTier] = useState<ProTier>('annual');
@@ -129,16 +125,8 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
             </li>
           ))}
         </ul>
-        <p className="mt-2 text-xs leading-relaxed text-brown-mid">{COMING_BENEFITS}</p>
 
-        {!configured ? (
-          <div className="mt-4 rounded-xl bg-cream-dark px-4 py-3 text-center">
-            <p className="text-sm font-bold text-brown">Coming soon 🐾</p>
-            <p className="mt-0.5 text-xs text-brown-mid">
-              Pro is almost ready. Keep enjoying Dogtype, life stage, milestones, and the Playroom — all free.
-            </p>
-          </div>
-        ) : (
+        {configured && (
           <>
             {/* Monthly / annual toggle */}
             <div className="mt-4 grid grid-cols-2 gap-2">
