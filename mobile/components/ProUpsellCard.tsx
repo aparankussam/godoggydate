@@ -5,8 +5,7 @@
 // to the Stripe billing portal. Founding Members see a grandfathered "Pro for
 // life" state and no upsell.
 //
-// Honesty: the benefit list only names what Pro actually does now; anything not
-// yet shipped is explicitly framed as "coming to Pro", never claimed as live.
+// Honesty: the benefit list only names what Pro actually does now.
 // The live checkout is env-gated (isProConfigured) so nothing half-works.
 
 import { useState } from 'react';
@@ -35,8 +34,6 @@ interface Props {
 // everyone), so we don't pretend otherwise. The honest value today is a
 // permanent founding spot and first access, at a price locked for life.
 const LIVE_BENEFIT = 'First access to every Pro feature as it ships — at the founding price, locked for life';
-const COMING_BENEFITS =
-  'Coming to Pro as they land: a card in your dog’s voice, your dog’s saved story (Year in Dog), life-stage checklists, and the Legacy Vault.';
 
 export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   const [tier, setTier] = useState<ProTier>('annual');
@@ -112,16 +109,8 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
 
       <View style={styles.upsellBody}>
         <Text style={styles.benefit}>{LIVE_BENEFIT}</Text>
-        <Text style={styles.coming}>{COMING_BENEFITS}</Text>
 
-        {!configured ? (
-          <View style={styles.comingSoon}>
-            <Text style={styles.comingSoonTitle}>Coming soon</Text>
-            <Text style={styles.comingSoonBody}>
-              Pro is almost ready. Keep enjoying Dogtype, life stage, milestones, and the Playroom — all free.
-            </Text>
-          </View>
-        ) : !canOfferInAppPurchase() ? (
+        {!configured ? null : !canOfferInAppPurchase() ? (
           // iOS: no in-app digital-goods sale (Guideline 3.1.1). Informational,
           // no purchase button and no steering link.
           <View style={styles.comingSoon}>
@@ -223,7 +212,6 @@ const styles = StyleSheet.create({
   upsellTitle: { fontFamily: fonts.display, fontSize: 20, color: colors.brown, marginTop: 2 },
   upsellBody: { paddingHorizontal: 18, paddingVertical: 16 },
   benefit: { fontFamily: fonts.bold, fontSize: 14, color: colors.brownMid, lineHeight: 20 },
-  coming: { fontFamily: fonts.bold, fontSize: 12, color: colors.brownMid, lineHeight: 16, marginTop: 8 },
   comingSoon: {
     marginTop: 16,
     borderRadius: radius.md,
