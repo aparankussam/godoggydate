@@ -32,8 +32,8 @@ interface Props {
 
 // No Pro-exclusive feature ships yet (everything built so far is free for
 // everyone), so we don't pretend otherwise. The honest value today is a
-// permanent founding spot and first access, at a price locked for life.
-const LIVE_BENEFIT = 'First access to every Pro feature as it ships — at the founding price, locked for life';
+// permanent founding spot and first access, nothing more.
+const LIVE_BENEFIT = 'First access to every Pro feature as it ships';
 
 export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   const [tier, setTier] = useState<ProTier>('annual');
