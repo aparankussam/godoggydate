@@ -155,6 +155,16 @@
       ]
     },
     {
+      "collectionGroup": "messages",
+      "fieldPath": "playdate.date",
+      "indexes": [
+        { "queryScope": "COLLECTION", "order": "ASCENDING" },
+        { "queryScope": "COLLECTION", "order": "DESCENDING" },
+        { "queryScope": "COLLECTION", "arrayConfig": "CONTAINS" },
+        { "queryScope": "COLLECTION_GROUP", "order": "ASCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "decisions",
       "fieldPath": "targetUserId",
       "indexes": [
