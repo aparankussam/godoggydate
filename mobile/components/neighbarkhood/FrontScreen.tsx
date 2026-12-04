@@ -2,7 +2,7 @@
 // selected tile. Its header, collapsed bar and pinned "Bark" button belong to the
 // tab (app/(tabs)/pack.tsx), which also owns the scrolling and the filter.
 
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
@@ -37,6 +37,12 @@ interface Props {
   onPost?: (template: PostTemplate) => void;
 }
 
+/** The counts with one type's tile read: no badge. */
+function withRead(counts: CategoryCounts, type: FeedFilter): CategoryCounts {
+  if (type === 'all' || type === 'mine') return counts;
+  return { ...counts, byTemplate: { ...counts.byTemplate, [type]: { ...counts.byTemplate[type], newCount: 0 } } };
+}
+
 export default function FrontScreen({
   uid, city, filter, onFilter, reloadToken, barksNew, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd,
   loadMoreRef, onPost,
@@ -44,6 +50,9 @@ export default function FrontScreen({
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
+  // The filter on screen when a slower counts read lands.
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const [retry, setRetry] = useState(0);
   // Keeps the scroll position while the next filter's posts are read.
   const { height } = useWindowDimensions();
@@ -59,7 +68,7 @@ export default function FrontScreen({
           // On its own, so a failed count never hides a lost dog.
           void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
           const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
-          if (active) setCounts(next);
+          if (active) setCounts(withRead(next, filterRef.current));
         } catch (error) {
           console.warn('Failed to load Neighbarkhood:', error);
           if (active) setCountsFailed(true);
@@ -73,7 +82,7 @@ export default function FrontScreen({
   const clearBadge = useCallback((type: FeedFilter) => {
     if (type === 'all' || type === 'mine') return;
     markCategorySeen(type);
-    setCounts((c) => c && { ...c, byTemplate: { ...c.byTemplate, [type]: { ...c.byTemplate[type], newCount: 0 } } });
+    setCounts((c) => c && withRead(c, type));
   }, []);
   // Also for a filter chosen by a link.
   useEffect(() => clearBadge(filter), [filter, clearBadge]);

@@ -183,7 +183,7 @@ function Paged({ filter, uid, city, onPost, onReload }: Props) {
 
   return (
     <>
-      {failed && <Failed onRetry={() => { reload(); safety.reload(); }} />}
+      {(failed || safety.failed) && <Failed onRetry={() => { reload(); safety.reload(); }} />}
       {/* A page of closed posts leaves nothing to show while the next one loads. */}
       {((!feed && !failed) || (!!feed && count === 0 && !!list?.cursor && !moreFailed)) && <Spinner />}
       {feed?.pinned.map((post) => (

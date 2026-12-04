@@ -42,10 +42,19 @@ export default function FrontScreen({ city, ...rest }: Props) {
   return <Home key={city} city={city} {...rest} />;
 }
 
+/** The counts with one type's tile read: no badge. */
+function withRead(counts: CategoryCounts, type: FeedFilter): CategoryCounts {
+  if (type === 'all' || type === 'mine') return counts;
+  return { ...counts, byTemplate: { ...counts.byTemplate, [type]: { ...counts.byTemplate[type], newCount: 0 } } };
+}
+
 function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { city: string }) {
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
+  // The filter on screen when a slower counts read lands.
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const [version, setVersion] = useState(0);
   const reload = () => setVersion((v) => v + 1);
   const [collapsed, setCollapsed] = useState(false);
@@ -57,7 +66,7 @@ function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { c
   function clearBadge(type: FeedFilter) {
     if (type === 'all' || type === 'mine') return;
     markCategorySeen(type);
-    setCounts((c) => c && { ...c, byTemplate: { ...c.byTemplate, [type]: { ...c.byTemplate[type], newCount: 0 } } });
+    setCounts((c) => c && withRead(c, type));
   }
   // A link can land on a filter without a tap. Declared before the counts are read.
   useEffect(() => clearBadge(filter), [filter]);
@@ -85,7 +94,7 @@ function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { c
         // On its own, so a failed count never hides a lost dog.
         void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
         const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
-        if (active) setCounts(next);
+        if (active) setCounts(withRead(next, filterRef.current));
       } catch (error) {
         console.warn('Failed to load Neighbarkhood:', error);
         if (active) setCountsFailed(true);

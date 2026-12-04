@@ -4,7 +4,7 @@
 // crowd; one meetup needs about six dogs, so this is how a small community
 // gets its first real playdates. The nav shell comes from app/app/layout.tsx.
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { getFirebase } from '../../../shared/utils/firebase';
@@ -76,7 +76,12 @@ function PackTab() {
   const view: View = asked === 'feed' || asked === 'spots' ? asked : 'days';
   const filter: FeedFilter = GRID_ORDER.find((f) => f === params.get('filter')) ?? 'all';
   useEffect(() => setBarking(null), [view]);
-  const pickView = (v: View) => window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
+  // Coming back to the Neighbarkhood keeps the filter you left.
+  const lastFilter = useRef<FeedFilter>(filter);
+  if (view === 'feed') lastFilter.current = filter;
+  const pickView = (v: View) => window.history.replaceState(
+    null, '', v === 'days' ? '/app/pack' : v === 'feed' ? `/app/pack?view=feed&filter=${lastFilter.current}` : `/app/pack?view=${v}`,
+  );
   const pickFilter = (f: FeedFilter) => window.history.replaceState(null, '', `/app/pack?view=feed&filter=${f}`);
 
   useEffect(() => {

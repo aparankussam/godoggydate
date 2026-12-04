@@ -173,7 +173,8 @@ export default function MyBarks({ uid, reloadToken }: { uid: string; reloadToken
     const split = splitOwnPosts(list.own, now);
     const live = split.posts.filter((p) => isOpenPost(p, now));
     // Past holds closed posts too, from the moment they close.
-    const past = [...split.posts.filter((p) => !isOpenPost(p, now)), ...split.past];
+    const past = [...split.posts.filter((p) => !isOpenPost(p, now)), ...split.past]
+      .sort((a, b) => (b.closedAtMs || b.expiresAtMs) - (a.closedAtMs || a.expiresAtMs));
     const joined = list.joined
       .filter((p) => isOpenPost(p, now) && !list.blocked.has(p.authorUid))
       .sort((a, b) => b.createdAtMs - a.createdAtMs);

@@ -11,7 +11,7 @@ import PostCard from './PostCard';
 import FeedTabs from './FeedTabs';
 import { TEMPLATE_GLYPHS } from './templates';
 import { MorePosts, usePostPages } from './usePostPages';
-import { loadPostsPage, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
+import { loadAllOfType, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { allFeed, applyPostChanges, feedTabs, openingTab, PINNED_TEMPLATES, POST_TEMPLATES } from '../../../shared/cityFeed';
@@ -27,8 +27,7 @@ interface Safety { posts: CityPost[]; dogs: PackDayAttendee[] }
 /** The safety posts All can pin, read by type so an older warning is not lost behind the first page. */
 async function loadSafety(city: string, uid: string): Promise<Safety> {
   const blocked = await getBlockedUserIds(uid);
-  const pages = await Promise.all(PINNED_TEMPLATES.map((template) => loadPostsPage({ city, template, blocked })));
-  const posts = pages.flatMap((p) => p.posts);
+  const posts = (await Promise.all(PINNED_TEMPLATES.map((template) => loadAllOfType(city, template, blocked)))).flat();
   return { posts, dogs: await loadDogCards([...new Set(posts.map((p) => p.authorUid))]) };
 }
 

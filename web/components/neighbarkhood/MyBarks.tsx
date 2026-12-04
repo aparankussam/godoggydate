@@ -106,8 +106,10 @@ export default function MyBarks({ uid, reloadToken }: { uid: string; reloadToken
 
   const now = Date.now();
   const own = data.own.filter((p) => isOpenPost(p, now));
-  const past = data.own.filter((p) => !isOpenPost(p, now)).sort((a, b) => b.expiresAtMs - a.expiresAtMs);
-  const joined = data.joined.filter((p) => isOpenPost(p, now) && !data.blocked.has(p.authorUid));
+  const past = data.own.filter((p) => !isOpenPost(p, now))
+    .sort((a, b) => (b.closedAtMs || b.expiresAtMs) - (a.closedAtMs || a.expiresAtMs));
+  const joined = data.joined.filter((p) => isOpenPost(p, now) && !data.blocked.has(p.authorUid))
+    .sort((a, b) => b.createdAtMs - a.createdAtMs);
   const chats = data.chats.filter((c) => !data.blocked.has(chatOther(c, uid).uid));
   // A post closed on this screen has nothing left to say.
   const ended = new Set(past.map((p) => p.id));
