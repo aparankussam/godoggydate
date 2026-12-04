@@ -110,7 +110,9 @@ export function CategorySheet({ onClose, ...grid }: GridProps & { onClose: () =>
 }
 
 /** Stays at the top while the grid is out of view. */
-export function CollapsedBar({ newTotal, barks, siren, onOpen }: { newTotal: number; barks: number; siren?: ReactNode; onOpen: () => void }) {
+export function CollapsedBar({ newTotal, barks, siren, onOpen, onBarks }: {
+  newTotal: number; barks: number; siren?: ReactNode; onOpen: () => void; onBarks: () => void;
+}) {
   return (
     // No height of its own, so showing it never moves the page under the reader.
     <div className="sticky top-0 z-30 -mx-4 h-0 lg:-mx-8">
@@ -122,7 +124,7 @@ export function CollapsedBar({ newTotal, barks, siren, onOpen }: { newTotal: num
         </button>
         <span className="flex-1" />
         {siren}
-        <MyBarksButton count={barks} />
+        <MyBarksButton count={barks} onPress={onBarks} />
       </div>
     </div>
   );

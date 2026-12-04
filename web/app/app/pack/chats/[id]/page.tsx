@@ -165,7 +165,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
   if (gone) {
     body = (
       <Gate heading="This chat is gone.">
-        <Link href="/app/pack/mine" className={`${SECONDARY} inline-flex items-center`}>Back</Link>
+        <Link href="/app/pack?view=feed&filter=mine&tab=private" className={`${SECONDARY} inline-flex items-center`}>Back</Link>
       </Gate>
     );
   } else if (failed) {
@@ -250,7 +250,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
         <header className="flex min-h-[56px] items-center gap-2 px-4 py-1.5">
           <Link
-            href="/app/pack/mine"
+            href="/app/pack?view=feed&filter=mine&tab=private"
             aria-label="Back to My Barks"
             className="flex h-11 w-11 flex-none items-center justify-center rounded-full border-2 border-brown bg-cream text-brown shadow-[0_3px_0_rgba(42,31,74,0.28)]"
           >
@@ -264,7 +264,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
               targetName={`${shown.dogName}’s human`}
               postId={chat.postId}
               chatId={chat.id}
-              onBlocked={() => router.push('/app/pack/mine')}
+              onBlocked={() => router.push('/app/pack?view=feed&filter=mine&tab=private')}
             />
           )}
         </header>

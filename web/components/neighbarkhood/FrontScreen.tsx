@@ -7,9 +7,9 @@
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import LostAlertCard from '../LostAlertCard';
 import FilterFeed from './FilterFeed';
+import MyBarks from './MyBarks';
 import CategoryGrid, { CategorySheet, CollapsedBar } from './CategoryGrid';
 import { loadCategoryCounts, loadLostAlerts, markCategorySeen, onTabVisible, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
@@ -30,6 +30,8 @@ interface Props {
 
 export default function FrontScreen({ city, ...rest }: Props) {
   if (!city) {
+    // Your own posts and chats don't need a city.
+    if (rest.filter === 'mine') return <div className="space-y-3"><MyBarks key={rest.uid} uid={rest.uid} reloadToken={0} /></div>;
     return (
       <div className="card space-y-3 p-4">
         <p className="text-[15px] font-extrabold text-brown-mid">Add your city to your dog’s profile to see what’s happening nearby.</p>
@@ -41,7 +43,6 @@ export default function FrontScreen({ city, ...rest }: Props) {
 }
 
 function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { city: string }) {
-  const router = useRouter();
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
@@ -113,14 +114,18 @@ function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { c
   }
 
   function press(type: FeedFilter) {
-    if (type === 'mine') { router.push('/app/pack/mine'); return; }
     clearBadge(type);
     onFilter(type);
   }
 
   return (
     <div>
-      {collapsed && <CollapsedBar newTotal={gridNewTotal(counts)} barks={barks} siren={siren} onOpen={() => setSheetOpen(true)} />}
+      {collapsed && (
+        <CollapsedBar
+          newTotal={gridNewTotal(counts)} barks={barks} siren={siren} onOpen={() => setSheetOpen(true)}
+          onBarks={() => { press('mine'); setTimeout(showList); }}
+        />
+      )}
       {sheetOpen && (
         <CategorySheet
           counts={counts} barksNew={barks} selected={filter}
@@ -143,7 +148,9 @@ function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { c
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
             </div>
           )}
-          {filter !== 'mine' && <FilterFeed key={filter} filter={filter} uid={uid} city={city} onPost={onPost} onReload={reload} />}
+          {filter === 'mine'
+            ? <MyBarks key={uid} uid={uid} reloadToken={version} />
+            : <FilterFeed key={filter} filter={filter} uid={uid} city={city} onPost={onPost} onReload={reload} />}
         </section>
       </div>
     </div>

@@ -37,7 +37,7 @@ function Spots({ uid, city, state }: Props & { city: string }) {
   });
 
   if (asking) {
-    return <Composer uid={uid} city={city} template="recommend" onCancel={() => setAsking(false)} onPosted={() => router.push('/app/pack/mine')} />;
+    return <Composer uid={uid} city={city} template="recommend" onCancel={() => setAsking(false)} onPosted={() => router.push('/app/pack?view=feed&filter=mine')} />;
   }
 
   // Open requests; yours are in My Barks, blocked authors left out.

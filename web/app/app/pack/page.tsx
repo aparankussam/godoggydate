@@ -6,7 +6,7 @@
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { getFirebase } from '../../../shared/utils/firebase';
 import { onAuthStateChanged, getUserDogProfile, isProfileComplete } from '../../../lib/auth';
 import type { User, SavedDogProfile } from '../../../lib/auth';
@@ -70,7 +70,6 @@ function PackTab() {
   const [error, setError] = useState<string | null>(null);
   const [showHostSteps, setShowHostSteps] = useState(false);
 
-  const router = useRouter();
   // The tab lives in ?view=, so a refresh, a shared link or a link on this page lands on it.
   const params = useSearchParams();
   const asked = params.get('view');
@@ -213,7 +212,7 @@ function PackTab() {
               ? (
                 <Composer
                   uid={authUser.uid} city={myCity} template={barking === 'choose' ? undefined : barking}
-                  onPosted={() => router.push('/app/pack/mine')} onCancel={() => setBarking(null)}
+                  onPosted={() => { setBarking(null); pickFilter('mine'); }} onCancel={() => setBarking(null)}
                 />
               )
               : (

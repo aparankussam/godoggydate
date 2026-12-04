@@ -1,6 +1,6 @@
 'use client';
 // web/components/neighbarkhood/OwnPostsLine.tsx
-// A category's one line about your own live posts there; they are listed in My Barks.
+// One line about your own live posts of a kind; they are listed in My Barks.
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -28,7 +28,7 @@ export default function OwnPostsLine({ uid, template, version }: { uid: string; 
   const n = own.filter((p) => (!template || p.template === template) && !p.closedAtMs && isPostLive(p, now)).length;
   if (n === 0) return null;
   return (
-    <Link href="/app/pack/mine" className="card flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-[15px] font-black text-brown">
+    <Link href="/app/pack?view=feed&filter=mine" className="card flex min-h-[44px] items-center justify-between gap-2 px-4 py-2 text-[15px] font-black text-brown">
       {n === 1 ? 'You have 1 post here' : `You have ${n} posts here`}
       <Icon name="chevron-right" size={20} />
     </Link>
