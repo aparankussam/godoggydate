@@ -23,7 +23,7 @@ import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton
 import { useSession } from '../../lib/session';
 import { listUpcomingPackDays } from '../../lib/packDay';
 import { listPackGroups } from '../../lib/packGroup';
-import { loadNewActivityCount, loadUpdates, readSeenMap, readUpdatesSeen } from '../../lib/cityFeed';
+import { loadNewActivityCount, loadUpdates, onPostChanged, readSeenMap, readUpdatesSeen } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
@@ -164,6 +164,9 @@ export default function PackDaysTab() {
 
   // The number on My Barks. A failed load shows none.
   const [barksNew, setBarksNew] = useState(0);
+  // A post closed or deleted on screen may take its new line with it.
+  const [ended, setEnded] = useState(0);
+  useEffect(() => onPostChanged((_, post) => { if (!post || post.closedAtMs) setEnded((n) => n + 1); }), []);
   useFocusEffect(
     useCallback(() => {
       if (!user || !myCity || view !== 'feed') return undefined;
@@ -178,7 +181,7 @@ export default function PackDaysTab() {
         })
         .then((n) => { if (active) setBarksNew(n); });
       return () => { active = false; };
-    }, [user, myCity, view, reloadToken]),
+    }, [user, myCity, view, reloadToken, ended]),
   );
 
   const { mine, nearby, elsewhere } = useMemo(() => {
@@ -425,7 +428,10 @@ export default function PackDaysTab() {
           {!profile?.memorialSince && (
             <LostDogButton uid={user.uid} dogName={profile?.name?.trim() || 'Your dog'} compact where="neighbarkhood" />
           )}
-          <MyBarksButton count={barksNew} />
+          <MyBarksButton
+            count={barksNew}
+            onPress={() => { setFilter('mine'); scroll.current?.scrollTo({ y: collapseAt() + 1, animated: true }); }}
+          />
         </View>
       )}
       </View>

@@ -10,6 +10,7 @@ import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
 import CategoryGrid from './CategoryGrid';
 import FilterFeed from './FilterFeed';
+import MyBarks from './MyBarks';
 import { loadCategoryCounts, loadLostAlerts, markCategorySeen, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { filterTitle, gridNewTotal } from '../../../shared/cityFeed';
@@ -82,15 +83,18 @@ export default function FrontScreen({
 
   if (!city) {
     return (
-      <Slip tone="info">
-        <Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text>
-        <PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} />
-      </Slip>
+      <>
+        <Slip tone="info" style={styles.block}>
+          <Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text>
+          <PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} />
+        </Slip>
+        {/* Your own posts and chats need no city. */}
+        {filter === 'mine' && <MyBarks uid={uid} reloadToken={reloadToken} />}
+      </>
     );
   }
 
   function select(next: FeedFilter) {
-    if (next === 'mine') { router.push('/pack/mine'); return; }
     clearBadge(next);
     onFilter(next);
   }
@@ -109,7 +113,7 @@ export default function FrontScreen({
       )}
       <View style={{ minHeight: height }}>
         <Heading size={24} style={styles.block}>{filterTitle(filter)}</Heading>
-        {filter !== 'mine' && (
+        {filter === 'mine' ? <MyBarks uid={uid} reloadToken={reloadToken + retry} /> : (
           <FilterFeed
             key={`${uid}.${city}.${filter}`} filter={filter} uid={uid} city={city}
             reloadToken={reloadToken + retry} loadMoreRef={loadMoreRef} onPost={onPost}
@@ -128,7 +132,7 @@ export default function FrontScreen({
               </View>
               <CategoryGrid
                 counts={counts} selected={filter} barksNew={barksNew}
-                onPress={(next) => { onCloseSheet(); select(next); if (next !== 'mine') onShowList(); }}
+                onPress={(next) => { onCloseSheet(); select(next); onShowList(); }}
               />
             </ScrollView>
           </SafeAreaView>

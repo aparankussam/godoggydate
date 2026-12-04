@@ -34,7 +34,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   const { user, profile } = useSession();
   const uid = user?.uid;
   // Any successful post shows itself in My Barks.
-  const posted = () => { onPosted(); router.push('/pack/mine'); };
+  const posted = () => { onPosted(); router.navigate('/(tabs)/pack?view=feed&filter=mine&tab=mine'); };
   const city = profile?.city?.trim();
   const [chosen, setChosen] = useState<PostTemplate | null>(null);
   const template = fixed ?? chosen;

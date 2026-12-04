@@ -29,7 +29,7 @@ import type { ChatMessage, CityChat, EndingAction } from '../../../../shared/cit
 
 function goBack() {
   if (router.canGoBack()) router.back();
-  else router.replace('/pack/mine');
+  else router.replace('/(tabs)/pack?view=feed&filter=mine&tab=private');
 }
 
 export default function CityChatScreen() {
