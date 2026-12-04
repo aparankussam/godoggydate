@@ -39,6 +39,7 @@ function cspHeaderValue() {
       'https://www.googletagmanager.com',
       'https://www.google-analytics.com',
       'https://www.gstatic.com',
+      'https://cdn.apple-mapkit.com', // Sniff Spots maps
     ],
     'style-src': ["'self'", "'unsafe-inline'", 'https://accounts.google.com'],
     'img-src': [
@@ -51,6 +52,7 @@ function cspHeaderValue() {
       'https://*.google-analytics.com',
       'https://*.g.doubleclick.net',
       'https://*.stripe.com',
+      'https://*.apple-mapkit.com',
       ...emulator,
     ],
     'font-src': ["'self'", 'data:'],
@@ -66,6 +68,7 @@ function cspHeaderValue() {
       'https://api.stripe.com',
       'https://m.stripe.network',
       'https://r.stripe.com',
+      'https://*.apple-mapkit.com',
       ...authHost,
       ...devHosts,
     ],

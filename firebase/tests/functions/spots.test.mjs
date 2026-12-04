@@ -684,7 +684,7 @@ describe('account deletion', () => {
 });
 
 describe('through the functions emulator', () => {
-  test('the callables are exported, and with no Apple key a lookup asks to retry', async () => {
+  test('the callables are exported, and with no Apple key the emulator’s fake answers lookups', async () => {
     const [m, other] = [await member(), await member()];
     const spotId = await spotFor(other);
     await m.call('voteSpot', { spotId, vote: 'wag', howl: 'Wired' });
@@ -696,8 +696,11 @@ describe('through the functions emulator', () => {
     await other.call('disputeHowl', { voteId: id, name: 'S', role: 'Owner', email: 's@example.com', reason: 'x' });
     await m.call('deleteSpotVote', { spotId });
     assert.deepEqual(await totals(spotId), { wags: 0, growls: 0, score: 0 });
-    await assert.rejects(m.call('suggestSpot', { category: 'vet', placeId: business().id }), (e) => e.code === 'functions/unavailable');
-    await assert.rejects(m.call('spotDetails', { spotIds: [spotId] }), (e) => e.code === 'functions/unavailable');
+    // Needs emulators started without Apple credentials (no .secret.local entry for them).
+    const query = { name: 'FAKE Test Vet Unsuggested', address: '', lat: 0, lng: 0 };
+    const added = await m.call('suggestSpot', { category: 'vet', query });
+    assert.equal((await m.call('suggestSpot', { category: 'vet', query })).spotId, added.spotId);
+    assert.match((await m.call('spotDetails', { spotIds: [added.spotId] }))[0].name, /^FAKE /);
   });
 
   test('a reported reply is copied to the safety evidence', async () => {

@@ -2556,9 +2556,12 @@ export const { onDogCoverFocus } = (require('./coverFocus') as typeof import('./
 const appleMapsPrivateKey = defineSecret('APPLE_MAPS_PRIVATE_KEY');
 const appleMapsKeyId = defineSecret('APPLE_MAPS_KEY_ID');
 const appleMapsTeamId = defineSecret('APPLE_MAPS_TEAM_ID');
-const appleMaps = (require('./appleMaps') as typeof import('./appleMaps')).makeAppleMaps({
-  credentials: () => ({ teamId: appleMapsTeamId.value(), keyId: appleMapsKeyId.value(), privateKey: appleMapsPrivateKey.value() }),
-});
+const appleMapsCredentials = () => ({ teamId: appleMapsTeamId.value(), keyId: appleMapsKeyId.value(), privateKey: appleMapsPrivateKey.value() });
+// The Functions emulator without an Apple key gets made-up businesses, see ./emulatorApple.ts
+const appleMaps = (require('./emulatorApple') as typeof import('./emulatorApple')).withEmulatorFake(
+  (require('./appleMaps') as typeof import('./appleMaps')).makeAppleMaps({ credentials: appleMapsCredentials }),
+  appleMapsCredentials,
+);
 export const {
   suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl,
 } = (require('./spots') as typeof import('./spots')).makeSpotFunctions({

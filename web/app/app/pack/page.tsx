@@ -205,7 +205,10 @@ function PackTab() {
         {view !== 'days' && profile === undefined && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
 
         {view === 'spots' && profile !== undefined && (
-          <SpotsView uid={authUser.uid} city={profile?.city?.trim() || undefined} state={profile?.state?.trim() || undefined} />
+          <SpotsView
+            uid={authUser.uid} city={profile?.city?.trim() || undefined} state={profile?.state?.trim() || undefined}
+            lat={profile?.lat} lng={profile?.lng}
+          />
         )}
 
         {view === 'feed' && profile !== undefined && (

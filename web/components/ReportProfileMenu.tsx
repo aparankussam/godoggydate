@@ -61,7 +61,9 @@ export interface SafetySheetProps {
   lostAlertId?: string;
   /** Set on a private chat, so the server keeps it as evidence. */
   chatId?: string;
-  source: 'chat' | 'profile' | 'packday' | 'cityfeed' | 'lost';
+  /** A Sniff Spots howl; a reply under it goes in messageId. */
+  voteId?: string;
+  source: 'chat' | 'profile' | 'packday' | 'cityfeed' | 'lost' | 'howl' | 'howlReply';
   /** Runs after a block went through, e.g. to leave the screen or drop the card. */
   onBlocked?: () => void;
 }
@@ -70,7 +72,7 @@ const FOCUSABLE = 'button:not([disabled]), textarea, a[href], input:not([disable
 
 /** The report / block sheet. Controlled: render it and flip `open`. */
 export function SafetySheet({
-  open, onClose, targetUserId, targetName, matchId, eventId, postId, messageId, chatId, lostAlertId, source, onBlocked,
+  open, onClose, targetUserId, targetName, matchId, eventId, postId, messageId, chatId, lostAlertId, voteId, source, onBlocked,
 }: SafetySheetProps) {
   const [step, setStep] = useState<Step>('menu');
   const [reason, setReason] = useState<ReportReason | null>(null);
@@ -160,6 +162,7 @@ export function SafetySheet({
       ...(messageId ? { messageId } : {}),
       ...(chatId ? { chatId } : {}),
       ...(lostAlertId ? { lostAlertId } : {}),
+      ...(voteId ? { voteId } : {}),
       reason: reasonValue,
       ...(cleanNote ? { note: cleanNote } : {}),
       source,
