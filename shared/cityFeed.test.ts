@@ -68,6 +68,7 @@ import {
   readUpTo,
   newLines,
   pinnedSafety,
+  isNeighbarkhoodPost,
   GRID_ORDER,
   gridNewTotal,
   filterTitle,
@@ -819,4 +820,10 @@ test('new lines are counted per My Barks tab', () => {
   assert.deepEqual(newByTab(kinds.map((kind) => ({ kind }) as UpdateRow)), { mine: 2, rebarks: 1, private: 2 });
   assert.equal(filterTitle('all'), 'All barks');
   assert.equal(filterTitle('free_lend'), 'Up for Grabs');
+});
+
+test('recommendation posts are not Neighbarkhood posts', () => {
+  assert.equal(isNeighbarkhoodPost({ template: 'recommend' }), false);
+  assert.equal(POST_TEMPLATE_KEYS.filter((template) => isNeighbarkhoodPost({ template })).length, POST_TEMPLATE_KEYS.length - 1);
+  assert.deepEqual(visiblePosts([live('r', { template: 'recommend' }), live('a', { template: 'ask' })], new Set(), U_NOW).map((p) => p.id), ['a']);
 });

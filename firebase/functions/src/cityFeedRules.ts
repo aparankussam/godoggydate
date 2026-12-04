@@ -557,8 +557,13 @@ export function walkGroup(post: CityPost, nowMs: number): 'Today' | 'Tomorrow' |
   return date === nextLocalDate(nowMs) ? 'Tomorrow' : 'This week';
 }
 
+/** Recommendation requests belonged to Sniff Spots; the Neighbarkhood no longer shows them. */
+export function isNeighbarkhoodPost(post: { template: PostTemplate }): boolean {
+  return post.template !== 'recommend';
+}
+
 export function visiblePosts(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
-  return posts.filter((p) => isPostShown(p, nowMs) && !blocked.has(p.authorUid));
+  return posts.filter((p) => isNeighbarkhoodPost(p) && isPostShown(p, nowMs) && !blocked.has(p.authorUid));
 }
 
 export function visibleAnswers<T extends { uid: string }>(answers: T[], blocked: ReadonlySet<string>): T[] {
