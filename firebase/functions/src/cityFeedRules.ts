@@ -286,6 +286,12 @@ export function pastPostData(data: Record<string, unknown>): Record<string, unkn
   return { ...rest, place: '', ...(timeOnly ? { text: '' } : {}), past: true };
 }
 
+/** How a post looks in Past Barks, from the moment it ends: as it will be once it
+ *  has moved to cityPastPosts/. `past` stays as read, since it says where replies live. */
+export function asPastView(post: CityPost): CityPost {
+  return { ...(pastPostData({ ...post }) as unknown as CityPost), past: post.past };
+}
+
 /** Live, or closed less than a day ago. */
 export function isPostShown(post: { expiresAtMs: number; closedAtMs?: number }, nowMs: number): boolean {
   return post.closedAtMs ? nowMs - post.closedAtMs < CLOSED_SHOWN_MS : isPostLive(post, nowMs);

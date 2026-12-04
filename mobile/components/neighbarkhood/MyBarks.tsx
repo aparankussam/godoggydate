@@ -16,7 +16,7 @@ import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { timeAgo } from '../../../shared/lostDog';
 import {
-  applyPostChanges, chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatOpen, isOpenPost, newByTab, newLines, orderOwnPosts,
+  applyPostChanges, chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatOpen, asPastView, isOpenPost, newByTab, newLines, orderOwnPosts,
   POST_TEMPLATES, shorten, splitOwnPosts,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, UpdateRow } from '../../../shared/cityFeed';
@@ -210,7 +210,7 @@ export default function MyBarks({ uid, reloadToken }: { uid: string; reloadToken
         ? empty('Your closed and expired posts show up here for 30 days.')
         : past.map((p) => (
           <View key={p.id}>
-            {card(p, list)}
+            {card(asPastView(p), list)}
             {chats.filter((c) => c.postId === p.id).map((c) => chatRow(c, list, chatFresh(c)))}
           </View>
         ));

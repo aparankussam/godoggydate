@@ -117,9 +117,9 @@ export function CollapsedBar({ newTotal, barks, siren, onOpen, onBarks }: {
     // No height of its own, so showing it never moves the page under the reader.
     <div className="sticky top-0 z-30 -mx-4 h-0 lg:-mx-8">
       <div className="flex items-center gap-2 border-b-2 border-brown bg-cream p-3.5">
-        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] min-w-0 items-center gap-1.5 rounded-full bg-brown pl-3.5 pr-3 text-left text-[15px] font-black leading-tight text-cream">
+        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] flex-none items-center gap-1.5 whitespace-nowrap rounded-full bg-brown pl-3.5 pr-3 text-left text-[15px] font-black leading-tight text-cream">
           <Icon name="view-grid" size={18} />
-          {newTotal > 0 ? `Categories · ${newTotal} new` : 'Categories'}
+          <span>Categories{newTotal > 0 && <span className="max-[399px]:sr-only"> · {newTotal} new</span>}</span>
           <Icon name="chevron-down" size={20} />
         </button>
         <span className="flex-1" />

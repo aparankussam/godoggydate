@@ -4,6 +4,7 @@
 // and "Report this place".
 
 import { useEffect, useState } from 'react';
+import Link from 'next/link';
 import HowlList from './HowlList';
 import PackDaysHere from './PackDaysHere';
 import SpotMap from './SpotMap';
@@ -51,7 +52,11 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
       {!!details.error && (
         <div className="card space-y-2 p-4">
           <p role="alert" className="text-[15px] font-black text-brown">{placeErrorMessage(details.error, 'We couldn’t get this listing from Apple Maps. Try again.')}</p>
-          <button type="button" className="chip min-h-[44px] px-4" onClick={details.retry}>Try again</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="chip min-h-[44px] px-4" onClick={details.retry}>Try again</button>
+            {/* A member with no city is refused the lookup; retrying alone can't help. */}
+            <Link href="/app/profile" className="chip inline-flex min-h-[44px] items-center px-4">Go to my dog’s profile</Link>
+          </div>
         </div>
       )}
       {info === undefined && !details.error && <p role="status" className="text-center font-extrabold text-brown-mid">Looking up the listing…</p>}
@@ -68,7 +73,8 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
         Open in Maps
       </a>
       {spot.category === 'park' && info && <PackDaysHere park={park} />}
-      {blocked && info !== undefined && <HowlList uid={uid} spotId={spotId} name={info?.name ?? 'this listing'} blocked={blocked} />}
+      {/* Howls stay readable, and disputable, without the listing. */}
+      {blocked && (info !== undefined || !!details.error) && <HowlList uid={uid} spotId={spotId} name={info?.name ?? 'this listing'} blocked={blocked} />}
       <button
         type="button" className="btn-secondary min-h-[44px] px-4 py-1.5 text-[15px]"
         onClick={() => void reportPlace(uid, spotId).then((ok) => setNotice(ok ? 'Report sent. Thanks, we review every report within 24 hours.' : 'That didn’t go through. Please check your connection and try again.'))}

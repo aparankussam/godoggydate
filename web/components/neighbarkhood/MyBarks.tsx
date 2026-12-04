@@ -14,7 +14,7 @@ import { loadMine, loadOwnPosts, readSeenMap, readUpdatesSeen, trackPostChanges,
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
 import {
-  chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatOpen, isOpenPost, newByTab, newLines, orderOwnPosts, POST_TEMPLATES,
+  chatOther, CITY_FEED_LIMITS, countsTowardLimit, isChatOpen, asPastView, isOpenPost, newByTab, newLines, orderOwnPosts, POST_TEMPLATES,
   shorten, splitOwnPosts,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, UpdateRow } from '../../../shared/cityFeed';
@@ -196,7 +196,7 @@ export default function MyBarks({ uid, reloadToken }: { uid: string; reloadToken
         {tab === 'private' && (chats.length === 0 ? empty('When you pick someone, or someone picks you, your chat shows up here.') : chats.map(chatRow))}
         {tab === 'past' && (past.length === 0 ? empty('Nothing here yet.') : past.map((post) => (
           <div key={post.id} className="space-y-2">
-            {card(post)}
+            {card(asPastView(post))}
             {chats.filter((c) => c.postId === post.id).map(chatRow)}
           </div>
         )))}

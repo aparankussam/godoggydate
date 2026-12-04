@@ -439,7 +439,7 @@ export default function PackDaysTab() {
         <View style={styles.barkBar}>
           {canHost
             // The form opens on the selected tile's type; All and My Barks ask first.
-            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking(filter === 'all' || filter === 'mine' ? 'choose' : filter)} />
+            ? <PinkButton label="Bark to your neighbors" maxTextScale={1.4} onPress={() => setBarking(filter === 'all' || filter === 'mine' ? 'choose' : filter)} />
             : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
         </View>
       )}

@@ -68,6 +68,7 @@ import {
   readUpTo,
   newLines,
   pinnedSafety,
+  asPastView,
   isNeighbarkhoodPost,
   GRID_ORDER,
   gridNewTotal,
@@ -826,4 +827,10 @@ test('recommendation posts are not Neighbarkhood posts', () => {
   assert.equal(isNeighbarkhoodPost({ template: 'recommend' }), false);
   assert.equal(POST_TEMPLATE_KEYS.filter((template) => isNeighbarkhoodPost({ template })).length, POST_TEMPLATE_KEYS.length - 1);
   assert.deepEqual(visiblePosts([live('r', { template: 'recommend' }), live('a', { template: 'ask' })], new Set(), U_NOW).map((p) => p.id), ['a']);
+});
+
+test('Past Barks shows a just-closed walk without its time or meeting place', () => {
+  const walk = live('w', { template: 'walk_buddy', place: 'Zilker Park', startsAtMs: U_NOW, localDate: '2026-01-02', localTime: '19:00', text: 'Slow pace', closedAtMs: U_NOW });
+  const view = asPastView(walk);
+  assert.deepEqual([view.place, view.startsAtMs, view.localDate, view.localTime, view.text, view.past], ['', undefined, undefined, undefined, 'Slow pace', undefined]);
 });

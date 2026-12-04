@@ -87,12 +87,12 @@ interface ButtonProps {
   selected?: boolean;
   /** For a paper button that shows and hides more. */
   expanded?: boolean;
-  /** For a paper button in a tight row: how far large text may grow its label. */
+  /** For a button with little room: how far large text may grow its label. */
   maxTextScale?: number;
 }
 
 /** The ONE pink action of a screen. Ink text on pink, hard darker bottom edge. */
-export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint }: ButtonProps) {
+export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, maxTextScale }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -107,7 +107,7 @@ export function PinkButton({ label, onPress, icon, disabled, busy, style, access
       <View pointerEvents="none" style={[styles.edge, styles.pinkEdge]} />
       <View style={styles.btnInner}>
         {busy ? <ActivityIndicator color={ink} /> : icon ? <Glyph name={icon} size={22} /> : null}
-        <Text style={styles.pinkText} numberOfLines={2}>{label}</Text>
+        <Text style={styles.pinkText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
       </View>
     </Pressable>
   );
