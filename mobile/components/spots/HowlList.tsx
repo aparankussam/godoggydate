@@ -33,9 +33,11 @@ interface Props extends Shared {
   filter: HowlFilter;
   /** A new one reads the howls again. */
   version: number;
+  /** Someone asked for these, so say so when there are none. */
+  showEmpty?: boolean;
 }
 
-export default function HowlList({ spotId, name, filter, version, ...shared }: Props) {
+export default function HowlList({ spotId, name, filter, version, showEmpty, ...shared }: Props) {
   const { blocked } = shared;
   const [howls, setHowls] = useState<Howl[] | null>(null);
   const [error, setError] = useState(false);
@@ -51,7 +53,9 @@ export default function HowlList({ spotId, name, filter, version, ...shared }: P
   }, [spotId, blocked, version, retry]);
 
   const shown = (howls ?? []).filter((h) => filter === 'all' || h.vote === filter);
-  if (!error && (!howls || howls.length === 0)) return null;
+  if (!error && (!howls || howls.length === 0)) {
+    return showEmpty ? <Text style={type.soft}>{howls ? `No howls for ${name} yet.` : 'Loading howls…'}</Text> : null;
+  }
   return (
     <View style={styles.list}>
       <Heading size={20}>Howls for {name}</Heading>
@@ -148,7 +152,7 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
       <View style={styles.buttons}>
         <PaperButton
           small label={`Upvote · ${upvotes}`} icon="arrow-up-bold-outline" selected={!!upvoted}
-          disabled={upvoted === null || busy || (!canTalk && !upvoted)} onPress={() => void toggleUpvote()}
+          disabled={upvoted === null || busy || ((own || !canTalk) && !upvoted)} onPress={() => void toggleUpvote()}
         />
         <PaperButton small label={repliesLabel} icon="comment-outline" expanded={!!replies} disabled={busy} onPress={() => (replies ? setReplies(null) : void openReplies())} />
         {own ? (

@@ -60,10 +60,12 @@ export default function SpotsView({ uid, city, state, lat, lng }: Props) {
 /** Each type's ranked businesses, once every type has been read. */
 function watchTypes(types: PlaceCategory[], cityKey: string, next: (rows: Spot[][]) => void, fail: (error: Error) => void) {
   const rows = new Map<PlaceCategory, Spot[]>();
+  // All shows only each type's best, so it reads a few of each.
+  const max = types.length > 1 ? 20 : undefined;
   const stops = types.map((type) => watchCitySpots(type, cityKey, (spots) => {
     rows.set(type, spots);
     if (rows.size === types.length) next(types.map((t) => rows.get(t)!));
-  }, fail));
+  }, fail, max));
   return () => stops.forEach((stop) => stop());
 }
 
@@ -71,6 +73,7 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
   const types = category ? [category] : PLACE_CATEGORY_KEYS;
   const { value, failed, retry } = useWatch<Spot[][]>(`${cityKey}/${category ?? 'all'}`, (next, fail) => watchTypes(types, cityKey, next, fail));
   const [seeAll, setSeeAll] = useState(false);
+  const [opened, setOpened] = useState<string[]>([]); // howls asked for below the top few
   const blocked = useBlocked(uid);
   // All shows the top business of each type that has one.
   const ranked = category ? value?.[0] ?? [] : (value ?? []).flatMap((spots) => spots.slice(0, 1));
@@ -113,9 +116,14 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
         <button type="button" className="chip min-h-[44px] px-4" onClick={() => setSeeAll(true)}>See all {ranked.length}</button>
       )}
       {category && <SuggestSpot uid={uid} category={category} near={near} />}
-      {category && blocked && known.map((s) => (
-        <HowlList key={s.id} uid={uid} spotId={s.id} name={details.found.get(s.id)?.name ?? 'an unavailable listing'} blocked={blocked} />
-      ))}
+      {/* Howls are read for the top few; the rest only when asked, to save reads. */}
+      {category && blocked && known.map((s) => {
+        const name = details.found.get(s.id)?.name ?? 'an unavailable listing';
+        const asked = opened.includes(s.id);
+        if (asked || ranked.indexOf(s) < SPOT_TOP) return <HowlList key={s.id} uid={uid} spotId={s.id} name={name} blocked={blocked} showEmpty={asked} />;
+        if (s.wags + s.growls === 0) return null;
+        return <button key={s.id} type="button" className="chip min-h-[44px] px-4" onClick={() => setOpened((ids) => [...ids, s.id])}>Show howls for {name}</button>;
+      })}
     </div>
   );
 }

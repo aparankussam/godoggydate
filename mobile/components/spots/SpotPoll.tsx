@@ -9,7 +9,8 @@ import type { Howl, PlaceDetails } from '../../lib/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 import type { Spot, Vote } from '../../../shared/spots';
 
-export interface PollRow { spot: Spot; place: PlaceDetails }
+/** No `place`: Apple has no details for it, or couldn't be asked. */
+export interface PollRow { spot: Spot; place?: PlaceDetails }
 
 interface Props {
   rows: PollRow[];
@@ -37,6 +38,7 @@ export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
       {rows.map((row) => {
         const { spot, place } = row;
         const voted = mine.get(spot.id)?.vote;
+        const name = place?.name ?? 'this listing';
         return (
           <Paper key={spot.id} style={styles.card}>
             {showType && <Text style={type.small}>{PLACE_CATEGORIES[spot.category]?.label}</Text>}
@@ -44,20 +46,20 @@ export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
               style={styles.name} accessibilityRole="link"
               onPress={() => router.push({ pathname: '/places/[id]', params: { id: spot.id } })}
             >
-              <Text style={[type.strong, styles.link]}>{place.name}</Text>
-              <Text style={type.small}>{place.address}</Text>
+              <Text style={[type.strong, styles.link]}>{place?.name ?? 'Details unavailable'}</Text>
+              <Text style={type.small}>{place?.address ?? 'Apple Maps has no details for this one right now.'}</Text>
             </Pressable>
             <Bar count={spot.wags} most={most} word="wag" color={colors.success} />
             <Bar count={spot.growls} most={most} word="growl" color={colors.danger} />
             {onVote && (voted ? (
               <PaperButton
                 small label={`You ${voted === 'wag' ? 'wagged' : 'growled'}. Edit`} icon="pencil-outline"
-                accessibilityLabel={`Edit your vote on ${place.name}`} onPress={() => onVote(row)}
+                accessibilityLabel={`Edit your vote on ${name}`} onPress={() => onVote(row)}
               />
             ) : (
               <View style={styles.buttons}>
-                <PaperButton small label="Wag" icon="thumb-up-outline" accessibilityLabel={`Wag at ${place.name}`} onPress={() => onVote(row, 'wag')} style={styles.button} />
-                <PaperButton small label="Growl" icon="thumb-down-outline" accessibilityLabel={`Growl at ${place.name}`} onPress={() => onVote(row, 'growl')} style={styles.button} />
+                <PaperButton small label="Wag" icon="thumb-up-outline" accessibilityLabel={`Wag at ${name}`} onPress={() => onVote(row, 'wag')} style={styles.button} />
+                <PaperButton small label="Growl" icon="thumb-down-outline" accessibilityLabel={`Growl at ${name}`} onPress={() => onVote(row, 'growl')} style={styles.button} />
               </View>
             ))}
           </Paper>

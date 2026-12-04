@@ -23,7 +23,8 @@ export function confirmDeleteVote(spotId: string, onDone: () => void) {
 
 interface Props {
   spotId: string;
-  place: PlaceDetails;
+  /** Missing while Apple has no details for it. */
+  place?: PlaceDetails;
   /** This member's vote here, if any: saving then adds an edit. */
   mine?: Howl;
   vote?: Vote;
@@ -62,9 +63,9 @@ export default function VoteSheet({ spotId, place, mine, vote: preset, notice, o
   return (
     <>
       {!!notice && <Slip tone="amber">{notice}</Slip>}
-      <Heading size={24}>{place.name}</Heading>
-      <Text style={type.soft}>{place.address}</Text>
-      <SpotMap places={[place]} />
+      <Heading size={24}>{place?.name ?? 'Details unavailable'}</Heading>
+      {place && <Text style={type.soft}>{place.address}</Text>}
+      {place && <SpotMap places={[place]} />}
       {!mine && <Slip tone="info">Votes and howls are public to signed-in neighbors, with your dog’s name and photo.</Slip>}
       <View style={formStyles.chips}>
         <PaperButton small label="Wag" icon="thumb-up-outline" selected={vote === 'wag'} onPress={() => setVote('wag')} />
