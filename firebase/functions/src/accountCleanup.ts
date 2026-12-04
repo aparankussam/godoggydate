@@ -19,6 +19,7 @@
 import { applyResponse } from './cityFeedRules';
 import { deleteCityChat } from './cityChats';
 import { deleteCityReply } from './cityReplies';
+import { removeFromHowl, removeSpotVote } from './spotData';
 
 /** The slice of a Storage bucket this needs. */
 export interface BucketLike {
@@ -168,6 +169,28 @@ export async function deleteUserData(
   for (const [col, field] of [['placeTags', 'ownerId'], ['placeAsks', 'askerUid']] as const) {
     const snap = await db.collection(col).where(field, '==', uid).get();
     if (!dryRun) await deleteRefs(db, snap.docs.map((d) => d.ref));
+  }
+
+  // Sniff Spots: replies and upvotes on others' howls (collection group; needs
+  // the replies.uid and upvotes.uid COLLECTION_GROUP indexes), then their own
+  // votes, with every total and count corrected, then disputes they filed.
+  try {
+    for (const thread of ['replies', 'upvotes'] as const) {
+      const mine = await db.collectionGroup(thread).where('uid', '==', uid).get();
+      if (dryRun) continue;
+      for (const d of mine.docs) {
+        const vote = d.ref.parent.parent;
+        if (vote?.parent.id === 'spotVotes') await removeFromHowl(db, vote.id, thread, d.id);
+      }
+    }
+  } catch (error) {
+    warn('could not delete howl replies and upvotes', error);
+  }
+  const spotVotes = await db.collection('spotVotes').where('uid', '==', uid).get();
+  const disputes = await db.collection('spotDisputes').where('uid', '==', uid).get();
+  if (!dryRun) {
+    for (const d of spotVotes.docs) await removeSpotVote(db, d.id);
+    await deleteRefs(db, disputes.docs.map((d) => d.ref));
   }
 
   // Their city feed posts, past ones too, with the answers and replies under each.
