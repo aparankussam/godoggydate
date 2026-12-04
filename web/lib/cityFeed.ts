@@ -1,6 +1,6 @@
 // web/lib/cityFeed.ts
 // Client wiring for the city feed; mirrors mobile/lib/cityFeed.ts. Reads come
-// straight from Firestore (page queries order by createdAtMs (All: activityAtMs) and filter expiry
+// straight from Firestore (page queries order by createdAtMs and filter expiry
 // on the client; counts filter expiry in the query); posting, replying and closing
 // go through callables, which run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
@@ -205,8 +205,8 @@ export async function loadNewActivityCount(city: string, uid: string, blocked: R
   }
 }
 
-/** One page of a city's shown posts: a category newest first, all of them by
- *  latest activity. Pass `cursor` back for the next page; null means there is none. */
+/** One page of a city's shown posts, one category or all, newest posted first.
+ *  Pass `cursor` back for the next page; null means there is none. */
 export async function loadPostsPage(input: {
   city: string; template?: PostTemplate; blocked: ReadonlySet<string>; cursor?: unknown;
 }): Promise<{ posts: CityPost[]; cursor: unknown | null }> {
@@ -215,7 +215,7 @@ export async function loadPostsPage(input: {
       const snap = await getDocs(postsQuery(
         input.city,
         ...(input.template ? [where('template', '==', input.template)] : []),
-        orderBy(input.template ? 'createdAtMs' : 'activityAtMs', 'desc'),
+        orderBy('createdAtMs', 'desc'),
         ...(after ? [startAfter(after)] : []),
         limit(POSTS_PAGE_SIZE),
       ));
@@ -228,6 +228,19 @@ export async function loadPostsPage(input: {
     Date.now(),
     input.cursor ?? null,
   );
+}
+
+/** Every shown post of one type, for tab counts that must be complete. */
+export async function loadAllOfType(city: string, template: PostTemplate, blocked: ReadonlySet<string>): Promise<CityPost[]> {
+  const posts: CityPost[] = [];
+  let cursor: unknown | null = null;
+  // shortcut: reads every page; fine while walks expire daily and swaps weekly, count per tab once a city outgrows that.
+  do {
+    const page = await loadPostsPage({ city, template, blocked, cursor });
+    posts.push(...page.posts);
+    cursor = page.cursor;
+  } while (cursor);
+  return posts;
 }
 
 /** One post by id (expired or not; past ones for their author only), or null
