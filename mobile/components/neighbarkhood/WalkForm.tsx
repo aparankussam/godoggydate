@@ -1,15 +1,13 @@
 // Plan a walk: day, start time, place and an optional note, with a preview of
 // how it will list. Rules live in shared/cityFeed.ts.
 
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors } from '../../constants/theme';
 import { Heading, Label, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
 import { formStyles } from './templates';
 import { createCityPost } from '../../lib/cityFeed';
 import { packDayStartMs } from '../../lib/packDay';
-import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
-import { useSession } from '../../lib/session';
 import { CITY_FEED_LIMITS, localDateOf, walkStartProblem, walkWhen } from '../../../shared/cityFeed';
 import type { CityPost } from '../../../shared/cityFeed';
 import { packDayStartTimes } from '../../../shared/packDay';
@@ -29,26 +27,14 @@ function walkDays(): Array<{ value: string; label: string }> {
 }
 
 export default function WalkForm({ onPosted, onCancel }: { onPosted: () => void; onCancel: () => void }) {
-  const uid = useSession().user?.uid;
   const [days] = useState(walkDays);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [place, setPlace] = useState('');
   const [note, setNote] = useState('');
-  const [parks, setParks] = useState<MyPlaceTag[]>([]);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const postingRef = useRef(false); // state alone lets a same-frame double tap through
-
-  useEffect(() => {
-    if (!uid) return undefined;
-    let active = true;
-    // The chips are a shortcut; without them the field still works.
-    void listMyPlaceTags(uid)
-      .then((tags) => { if (active) setParks(tags.filter((t) => t.category === 'park')); })
-      .catch((e) => console.warn('Failed to load parks:', e));
-    return () => { active = false; };
-  }, [uid]);
 
   const startsAtMs = packDayStartMs(date, time);
   const when = startsAtMs
@@ -89,13 +75,6 @@ export default function WalkForm({ onPosted, onCancel }: { onPosted: () => void;
         ))}
       </ScrollView>
       <Label>Where</Label>
-      {parks.length > 0 && (
-        <View style={formStyles.chips}>
-          {parks.map((p) => (
-            <PaperButton key={p.placeId} small label={p.name} icon="tree" selected={place === p.name} onPress={() => setPlace(p.name)} />
-          ))}
-        </View>
-      )}
       <TextInput
         style={formStyles.input} value={place} onChangeText={setPlace} maxLength={CITY_FEED_LIMITS.maxPlaceLength}
         placeholder="Park or meeting spot" placeholderTextColor={colors.brownMid} accessibilityLabel="Where"

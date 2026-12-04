@@ -1,7 +1,7 @@
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is. Walkies and Sniff Spots have their own
-// forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
+// is. Walkies has its own form (WalkForm).
+// Rules live in shared/cityFeed.ts.
 
 import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,7 +11,6 @@ import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
 import SirenIcon from '../SirenIcon';
 import WalkForm from './WalkForm';
-import SpotAskForm from './SpotAskForm';
 import { formStyles, TEMPLATE_GLYPHS, TEMPLATE_ORDER } from './templates';
 import { createCityPost, loadLostAlerts, uploadPostPhoto, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
@@ -120,7 +119,6 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   }
 
   if (template === 'walk_buddy') return <WalkForm onPosted={posted} onCancel={onCancel} />;
-  if (template === 'recommend') return <SpotAskForm onAsked={posted} onCancel={onCancel} />;
 
   return (
     <Paper style={formStyles.form}>
