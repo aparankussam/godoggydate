@@ -15,6 +15,10 @@ public class ApplePlaceSearchModule: Module {
     AsyncFunction("resolve") { (token: String, promise: Promise) in
       self.searcher.resolve(token: token, promise: promise)
     }.runOnQueue(.main)
+
+    AsyncFunction("lookup") { (placeId: String, promise: Promise) in
+      self.searcher.lookup(placeId: placeId, promise: promise)
+    }.runOnQueue(.main)
   }
 }
 
@@ -118,6 +122,37 @@ private final class PlaceSearcher {
         place["placeId"] = id.rawValue
       }
       promise.resolve(place)
+    }
+  }
+
+  /// The listing behind a Place ID, or null when Apple has none. Nothing is kept.
+  func lookup(placeId: String, promise: Promise) {
+    guard #available(iOS 18.0, *) else {
+      promise.reject("ERR_PLACE_LOOKUP_UNSUPPORTED", "Looking up a place needs iOS 18.")
+      return
+    }
+    guard let id = MKMapItem.Identifier(rawValue: placeId) else {
+      promise.resolve(nil)
+      return
+    }
+    let request = MKMapItemRequest(mapItemIdentifier: id)
+    request.getMapItem { item, error in
+      _ = request // keeps the request alive until it answers
+      guard let item = item else {
+        if let error = error, (error as? MKError)?.code != .placemarkNotFound {
+          promise.reject(searchFailed, error.localizedDescription)
+        } else {
+          promise.resolve(nil)
+        }
+        return
+      }
+      let coordinate = item.placemark.coordinate
+      promise.resolve([
+        "name": item.name ?? "",
+        "address": item.placemark.title ?? "",
+        "lat": coordinate.latitude,
+        "lng": coordinate.longitude,
+      ] as [String: Any])
     }
   }
 
