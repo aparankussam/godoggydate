@@ -5,5 +5,5 @@
 import { redirect } from 'next/navigation';
 
 export default function PlacesPage() {
-  redirect('/app/pack/city/recommend');
+  redirect('/app/pack?view=spots');
 }

@@ -94,7 +94,7 @@ export default function PostGroups({ uid, city, template, grouping, pages, all, 
     : null;
   const { rows, short } = neighborRows({
     theirs,
-    pinned: safety ? pinnedSafety(safety.posts, uid, blocked, now) : [],
+    pinned: safety ? pinnedSafety(safety.posts, blocked, now) : [],
     count: safety?.failed ? undefined : count,
     hasMore: !!list?.cursor,
     all,

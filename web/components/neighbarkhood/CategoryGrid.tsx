@@ -5,61 +5,65 @@
 // Mirrors mobile/components/neighbarkhood/CategoryGrid.tsx.
 
 import { useEffect, useId, useRef, type ReactNode } from 'react';
-import Link from 'next/link';
 import { Icon } from '../icons';
 import MyBarksButton from './MyBarksButton';
 import { CREAM, INK, TEMPLATE_COLORS, TemplateArt } from './TileArt';
-import { tileLabel, type PostTemplate } from '../../../shared/cityFeed';
+import { GRID_ORDER, gridNewTotal, isTileEmpty, POST_TEMPLATES, tileDetail, tileLabel } from '../../../shared/cityFeed';
+import type { CategoryCounts, FeedFilter } from '../../../shared/cityFeed';
 
-export interface Tile {
-  type: PostTemplate | 'all';
-  label: string;
-  /** Undefined until the counts arrive. */
-  count?: number;
-  newCount: number;
-  empty: boolean;
-  detail: string;
+interface GridProps {
+  /** Null until the counts arrive. */
+  counts: CategoryCounts | null;
+  /** The number on the My Barks tile. */
+  barksNew: number;
+  onPress: (type: FeedFilter) => void;
 }
 
 const TILE = 'relative flex aspect-square w-full min-w-0 flex-col items-center justify-center gap-1 rounded-xl border-2 border-brown p-1 text-brown';
 
-function tileColors(type: Tile['type']) {
-  return type === 'all' ? { backgroundColor: INK, color: CREAM } : { backgroundColor: TEMPLATE_COLORS[type], color: INK };
+function tileColors(type: FeedFilter) {
+  if (type === 'all') return { backgroundColor: INK, color: CREAM };
+  return { backgroundColor: type === 'mine' ? CREAM : TEMPLATE_COLORS[type], color: INK };
 }
 
-function TileBody({ tile }: { tile: Tile }) {
-  return (
-    <>
-      <span className={tile.empty && tile.type !== 'all' ? 'opacity-[0.45]' : ''}>
-        <TemplateArt type={tile.type} color={tileColors(tile.type).color} />
-      </span>
-      <span className="max-w-full break-words text-center text-[12px] font-black leading-tight">{tile.label}</span>
-      {tile.newCount > 0 && (
-        <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-5 min-w-[20px] rounded-[10px] border-2 border-cream bg-rose px-[5px] text-center text-[11px] font-black leading-4 text-cream">
-          {tile.newCount}
-        </span>
-      )}
-    </>
-  );
+function tileFor(type: FeedFilter, counts: CategoryCounts | null, barksNew: number) {
+  if (type === 'mine') {
+    return { label: 'My Barks', newCount: barksNew, empty: false, spoken: barksNew > 0 ? `My Barks, ${barksNew} new` : 'My Barks' };
+  }
+  if (type === 'all') {
+    const newCount = gridNewTotal(counts);
+    const detail = !counts ? '' : counts.all === 0 ? 'Nothing yet' : newCount > 0 ? `${newCount} new` : 'Nothing new';
+    return { label: 'All', newCount, empty: false, spoken: tileLabel('All', counts?.all, detail, newCount) };
+  }
+  const c = counts?.byTemplate[type];
+  const label = POST_TEMPLATES[type].label;
+  const newCount = c?.newCount ?? 0;
+  const detail = c ? tileDetail(type, c.count, c.newCount, c.newest, Date.now()) : '';
+  return { label, newCount, empty: !!c && isTileEmpty(type, c.count), spoken: tileLabel(label, c?.count, detail, newCount) };
 }
 
 /** The eight tiles. All is drawn selected: the posts below already show everything. */
-export default function CategoryGrid({ tiles, onAll }: { tiles: Tile[]; onAll: () => void }) {
+export default function CategoryGrid({ counts, barksNew, onPress }: GridProps) {
   return (
     <ul className="mx-auto grid w-full max-w-md grid-cols-4 gap-2">
-      {tiles.map((tile) => {
-        const label = tileLabel(tile.label, tile.count, tile.detail, tile.newCount);
+      {GRID_ORDER.map((type) => {
+        const tile = tileFor(type, counts, barksNew);
         return (
-          <li key={tile.type} className="min-w-0">
-            {tile.type === 'all' ? (
-              <button type="button" aria-current="true" aria-label={label} onClick={onAll} className={TILE} style={tileColors(tile.type)}>
-                <TileBody tile={tile} />
-              </button>
-            ) : (
-              <Link href={`/app/pack/city/${tile.type}`} aria-label={label} className={TILE} style={tileColors(tile.type)}>
-                <TileBody tile={tile} />
-              </Link>
-            )}
+          <li key={type} className="min-w-0">
+            <button
+              type="button" aria-current={type === 'all' ? 'true' : undefined} aria-label={tile.spoken}
+              onClick={() => onPress(type)} className={TILE} style={tileColors(type)}
+            >
+              <span className={tile.empty ? 'opacity-[0.45]' : ''}>
+                <TemplateArt type={type} color={tileColors(type).color} />
+              </span>
+              <span className="max-w-full break-words text-center text-[12px] font-black leading-tight">{tile.label}</span>
+              {tile.newCount > 0 && (
+                <span aria-hidden="true" className="absolute -right-1.5 -top-1.5 h-5 min-w-[20px] rounded-[10px] border-2 border-cream bg-rose px-[5px] text-center text-[11px] font-black leading-4 text-cream">
+                  {tile.newCount}
+                </span>
+              )}
+            </button>
           </li>
         );
       })}
@@ -68,7 +72,7 @@ export default function CategoryGrid({ tiles, onAll }: { tiles: Tile[]; onAll: (
 }
 
 /** The grid's tiles over the page. Focus stays inside and Escape closes it. */
-export function CategorySheet({ tiles, onAll, onClose }: { tiles: Tile[]; onAll: () => void; onClose: () => void }) {
+export function CategorySheet({ onClose, ...grid }: GridProps & { onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
 
@@ -98,7 +102,7 @@ export function CategorySheet({ tiles, onAll, onClose }: { tiles: Tile[]; onAll:
             <Icon name="close" size={22} />
           </button>
         </div>
-        <CategoryGrid tiles={tiles} onAll={onAll} />
+        <CategoryGrid {...grid} />
       </div>
     </dialog>
   );

@@ -1,17 +1,13 @@
 'use client';
 // web/app/app/pack/city/[type]/page.tsx
 // One Neighbarkhood category (or all of them) as neighbors' posts, with that
-// type's post form. Sniff Spots lists the city's places with its requests.
+// type's post form. Sniff Spots is a view of the Pack tab.
 // /app/pack/city/{PostTemplate | 'all'}. Mirrors mobile/app/pack/city/[type].tsx.
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { redirect, useRouter } from 'next/navigation';
-import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Composer from '../../../../../components/neighbarkhood/Composer';
-import SniffSpots from '../../../../../components/neighbarkhood/SniffSpots';
-import MorePosts from '../../../../../components/neighbarkhood/MorePosts';
-import OwnPostsLine from '../../../../../components/neighbarkhood/OwnPostsLine';
 import PostGroups from '../../../../../components/neighbarkhood/PostGroups';
 import { usePostPages } from '../../../../../components/neighbarkhood/usePostPages';
 import LostAlertCard from '../../../../../components/LostAlertCard';
@@ -22,10 +18,10 @@ import { getUserDogProfile, isProfileComplete, onAuthStateChanged } from '../../
 import type { User } from '../../../../../lib/auth';
 import { loadLostAlerts, markCategorySeen, type CityLostAlert } from '../../../../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, sortForList, walkGroup } from '../../../../../../shared/cityFeed';
+import { POST_TEMPLATE_KEYS, POST_TEMPLATES, SITTER_SWAP_LABELS, walkGroup } from '../../../../../../shared/cityFeed';
 import type { CityPost, PostTemplate } from '../../../../../../shared/cityFeed';
 
-interface Member { city: string | undefined; state: string | undefined; canPost: boolean }
+interface Member { city: string | undefined; canPost: boolean }
 
 /** The categories that list under headings, with their order. */
 const GROUPS: Partial<Record<PostTemplate, { order: string[]; of: (post: CityPost, nowMs: number) => string }>> = {
@@ -42,6 +38,7 @@ const BACK_BUTTON = 'flex h-11 w-11 flex-none items-center justify-center rounde
 
 export default function CityCategoryPage({ params }: { params: { type: string } }) {
   const template = POST_TEMPLATE_KEYS.find((k) => k === params.type);
+  if (template === 'recommend') redirect('/app/pack?view=spots');
   // The type arrives from links, so anything unknown goes to the front screen.
   if (!template && params.type !== 'all') redirect(BACK);
   return <CategoryList key={params.type} template={template} />;
@@ -64,22 +61,19 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   const [composing, setComposing] = useState(false);
   const router = useRouter();
   const [all, setAll] = useState(false); // "See all" was tapped
-  // Sniff Spots lists its requests among the places.
-  const spots = template === 'recommend';
   const pages = usePostPages({
     template: template ?? 'all',
     uid,
-    paused: composing || (!spots && !all),
+    paused: composing || !all,
     excludeOwn: true,
     loadCity: async () => {
       const profile = await getUserDogProfile(uid!);
       const city = profile?.city?.trim() || undefined;
-      const state = profile?.state?.trim() || undefined;
-      setMember({ city, state, canPost: isProfileComplete(profile) });
+      setMember({ city, canPost: isProfileComplete(profile) });
       return city;
     },
   });
-  const { list, failed, version, reload, loadingMore, moreFailed, loadMore, end } = pages;
+  const { failed, version, reload } = pages;
 
   useEffect(() => onAuthStateChanged(getFirebase().auth, setUser), []);
 
@@ -109,10 +103,6 @@ function CategoryList({ template }: { template?: PostTemplate }) {
   if (!user) return <SignInGate title="Sign in to see your neighbors" />;
 
   const group = template && GROUPS[template];
-  const now = Date.now();
-  // Sniff Spots' open requests; yours are in My Barks, blocked authors left out.
-  const asks = spots && list
-    ? sortForList('recommend', list.posts.filter((p) => !list.blocked.has(p.authorUid) && p.authorUid !== uid), now) : [];
   const postLabel = template === 'found_dog' ? 'I found a dog' : template ? 'Post here' : 'Bark to your neighbors';
 
   let body;
@@ -139,22 +129,7 @@ function CategoryList({ template }: { template?: PostTemplate }) {
       <>
         <div className="flex-1 space-y-3 px-4 pb-6">
           {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={user.uid} />)}
-          {spots && member?.city && <OwnPostsLine uid={user.uid} template={template} version={version} />}
-          {spots && member?.city && (
-            <SniffSpots
-              uid={user.uid} city={member.city} state={member.state} reloadToken={version}
-              onAsk={() => setComposing(true)}
-              asking={list ? asks.map((post) => (
-                <PostCard
-                  key={post.id} post={post} uid={user.uid} blocked={list.blocked}
-                  dog={list.dogs.find((d) => d.uid === post.authorUid)}
-                  // A changed post arrives through onPostChanged.
-                  onChanged={(updated) => { if (!updated) reload(); }}
-                />
-              )) : []}
-            />
-          )}
-          {!spots && member?.city && (
+          {member?.city && (
             <PostGroups
               uid={user.uid} city={member.city} template={template} grouping={group}
               pages={pages} all={all} onAll={() => setAll(true)}
@@ -163,27 +138,15 @@ function CategoryList({ template }: { template?: PostTemplate }) {
                 : <button type="button" className="chip min-h-[44px] px-4" onClick={() => setComposing(true)}>{postLabel}</button>}
             />
           )}
-          {spots && (
-            <>
-          {failed && (
-            <div className="card space-y-2 p-4">
-              <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
-              <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
-            </div>
-          )}
-          {!list && !failed && <Spinner />}
-          {!!list?.cursor && <MorePosts end={end} loading={loadingMore} failed={moreFailed} onMore={() => void loadMore()} />}
-            </>
-          )}
-          {!member && !failed && !spots && <Spinner />}
-          {!member && failed && !spots && (
+          {!member && !failed && <Spinner />}
+          {!member && failed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load these posts. Check your connection and try again.</p>
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
             </div>
           )}
         </div>
-        {template && !spots && member && (
+        {template && member && (
           <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 px-4 py-2 lg:bottom-0">
             {member.canPost ? (
               <button

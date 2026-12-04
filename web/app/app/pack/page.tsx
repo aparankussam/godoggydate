@@ -4,9 +4,9 @@
 // crowd; one meetup needs about six dogs, so this is how a small community
 // gets its first real playdates. The nav shell comes from app/app/layout.tsx.
 
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { getFirebase } from '../../../shared/utils/firebase';
 import { onAuthStateChanged, getUserDogProfile, isProfileComplete } from '../../../lib/auth';
 import type { User, SavedDogProfile } from '../../../lib/auth';
@@ -20,7 +20,8 @@ import { loadNewActivityCount, onTabVisible } from '../../../lib/cityFeed';
 import PackDayCard from '../../../components/PackDayCard';
 import FrontScreen from '../../../components/neighbarkhood/FrontScreen';
 import Composer from '../../../components/neighbarkhood/Composer';
-import MyBarksButton, { useNewCount } from '../../../components/neighbarkhood/MyBarksButton';
+import { useNewCount } from '../../../components/neighbarkhood/MyBarksButton';
+import SpotsView from '../../../components/neighbarkhood/SpotsView';
 import type { PackDay } from '../../../../shared/packDay';
 import type { PostTemplate } from '../../../../shared/cityFeed';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
@@ -28,10 +29,13 @@ import SignInGate from '../../../components/SignInGate';
 import LostDogButton from '../../../components/LostDogButton';
 import { Icon, type IconName } from '../../../components/icons';
 
-// Same two views, labels and blurbs as the iPhone Pack tab.
-const VIEWS: { id: 'days' | 'feed'; label: string; blurb: string }[] = [
+type View = 'days' | 'feed' | 'spots';
+
+// Same three views, labels and blurbs as the iPhone Pack tab.
+const VIEWS: { id: View; label: string; blurb: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
   { id: 'feed', label: 'Neighbarkhood', blurb: '' }, // its posts speak for themselves
+  { id: 'spots', label: 'Sniff Spots', blurb: '' },
 ];
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
@@ -49,6 +53,11 @@ const HOST_STEPS: { icon: IconName; text: string }[] = [
 ];
 
 export default function PackDaysPage() {
+  // useSearchParams needs a boundary for the static build.
+  return <Suspense><PackTab /></Suspense>;
+}
+
+function PackTab() {
   const [authUser, setAuthUser] = useState<User | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [profile, setProfile] = useState<SavedDogProfile | null | undefined>(undefined); // undefined while loading
@@ -58,22 +67,15 @@ export default function PackDaysPage() {
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   const [groups, setGroups] = useState<{ mine: PackGroup[]; discover: PackGroup[] }>({ mine: [], discover: [] });
   const [error, setError] = useState<string | null>(null);
-  const [view, setView] = useState<'days' | 'feed'>('days');
   const [showHostSteps, setShowHostSteps] = useState(false);
 
   const router = useRouter();
-  // The tab lives in ?view= so a refresh or a shared link lands on it.
-  useEffect(() => {
-    const v = new URLSearchParams(window.location.search).get('view');
-    if (v === 'feed') setView(v);
-    // Sniff Spots was a view here; its old links open the Neighbarkhood category.
-    if (v === 'spots') router.replace('/app/pack/city/recommend');
-  }, [router]);
-  const pickView = (v: 'days' | 'feed') => {
-    setView(v);
-    setBarking(null);
-    window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
-  };
+  // The tab lives in ?view=, so a refresh, a shared link or a link on this page lands on it.
+  const params = useSearchParams();
+  const asked = params.get('view');
+  const view: View = asked === 'feed' || asked === 'spots' ? asked : 'days';
+  useEffect(() => setBarking(null), [view]);
+  const pickView = (v: View) => window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
 
   useEffect(() => {
     const { auth } = getFirebase();
@@ -150,7 +152,7 @@ export default function PackDaysPage() {
 
   if (!authUser) {
     return (
-      <SignInGate emoji="🌳" title={view === 'feed' ? 'Sign in to see your neighbors' : 'Sign in to find a Pack Day'} />
+      <SignInGate emoji="🌳" title={view === 'spots' ? 'Sign in to see Sniff Spots' : view === 'feed' ? 'Sign in to see your neighbors' : 'Sign in to find a Pack Day'} />
     );
   }
 
@@ -168,7 +170,6 @@ export default function PackDaysPage() {
         <h1 className="flex min-w-0 flex-1 items-center gap-2.5 font-display text-[26px] leading-none text-brown">
           {current.label}
         </h1>
-        {view === 'feed' && myCity && <MyBarksButton count={barks} />}
         {view === 'days' && canHost && nearby.length + mine.length + elsewhere.length > 0 && (
           <Link href="/app/pack/new" className="btn-secondary inline-flex min-h-[44px] items-center px-4 py-1.5 text-[15px]">Host one</Link>
         )}
@@ -179,7 +180,7 @@ export default function PackDaysPage() {
 
         {/* One bordered track holding both, so it reads as "pick one of
             these" rather than separate buttons. */}
-        <div role="tablist" aria-label="Pack sections" className="inline-flex gap-0.5 rounded-full border-2 border-brown bg-cream p-1">
+        <div role="tablist" aria-label="Pack sections" className="flex w-full max-w-md gap-0.5 rounded-full border-2 border-brown bg-cream p-1">
           {VIEWS.map((v) => (
             <button
               key={v.id}
@@ -187,14 +188,18 @@ export default function PackDaysPage() {
               role="tab"
               aria-selected={view === v.id}
               onClick={() => pickView(v.id)}
-              className={`min-h-[44px] rounded-full px-3 text-[14px] font-black transition-colors ${view === v.id ? 'bg-brown text-cream' : 'text-brown'}`}
+              className={`min-h-[44px] min-w-0 flex-auto break-words rounded-full px-1 text-[13px] font-black leading-tight transition-colors sm:text-[14px] ${view === v.id ? 'bg-brown text-cream' : 'text-brown'}`}
             >
               {v.label}
             </button>
           ))}
         </div>
 
-        {view === 'feed' && profile === undefined && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
+        {view !== 'days' && profile === undefined && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
+
+        {view === 'spots' && profile !== undefined && (
+          <SpotsView uid={authUser.uid} city={profile?.city?.trim() || undefined} state={profile?.state?.trim() || undefined} />
+        )}
 
         {view === 'feed' && profile !== undefined && (
           <>
@@ -210,7 +215,7 @@ export default function PackDaysPage() {
               )
               : (
                 <FrontScreen
-                  uid={authUser.uid} city={myCity} state={profile?.state} barks={barks}
+                  uid={authUser.uid} city={myCity} barks={barks}
                   onPost={canHost ? setBarking : undefined}
                   siren={profile?.memorialSince ? undefined : <LostDogButton uid={authUser.uid} dogName={dogName} compact round />}
                 />

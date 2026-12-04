@@ -522,7 +522,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
               </button>
             ))}
             {spots.length === 0 && (
-              <Link href="/app/pack/city/recommend" className={`${BUTTON} justify-center`} onClick={() => setSpots(null)}>
+              <Link href="/app/pack?view=spots" className={`${BUTTON} justify-center`} onClick={() => setSpots(null)}>
                 <Icon name="plus" />
                 Add a spot
               </Link>
