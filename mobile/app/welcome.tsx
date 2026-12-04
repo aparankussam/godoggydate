@@ -326,11 +326,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
   },
   header: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 50,
-    paddingHorizontal: 16,
   },
   hero: {
     height: 260,
