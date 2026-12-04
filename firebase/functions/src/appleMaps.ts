@@ -19,12 +19,15 @@ export interface BusinessQuery { name: string; address: string; lat: number; lng
 export interface PlaceDetails { name: string; address: string; lat: number; lng: number }
 export type VerifiedPlace = PlaceDetails & { /** Every id Apple knows it by, the current one first. */ ids: string[] };
 
+/** Awaited before each request to Apple; throwing stops that request. */
+export type BeforeCall = () => Promise<void>;
+
 export interface AppleMaps {
   /** The business listing behind a Place ID, or behind a name and location on
    *  devices without one. Null when Apple lists no business there. Throws when
    *  Apple can't be asked. */
-  lookupBusiness(pick: { placeId?: string; query?: BusinessQuery }): Promise<VerifiedPlace | null>;
-  placeDetails(placeId: string): Promise<PlaceDetails | null>;
+  lookupBusiness(pick: { placeId?: string; query?: BusinessQuery }, beforeCall?: BeforeCall): Promise<VerifiedPlace | null>;
+  placeDetails(placeId: string, beforeCall?: BeforeCall): Promise<PlaceDetails | null>;
 }
 
 export interface AppleCredentials { teamId: string; keyId: string; privateKey: string }
@@ -63,7 +66,8 @@ export function makeAppleMaps(deps: { fetchFn?: typeof fetch; credentials: () =>
     return `${unsigned}.${signature.toString('base64url')}`;
   }
 
-  async function request(url: string, bearer: string, endpoint: string) {
+  async function request(url: string, bearer: string, endpoint: string, beforeCall?: BeforeCall) {
+    await beforeCall?.();
     try {
       return await (deps.fetchFn ?? fetch)(url, { headers: { Authorization: `Bearer ${bearer}` }, signal: AbortSignal.timeout(TIMEOUT_MS) });
     } catch {
@@ -76,9 +80,9 @@ export function makeAppleMaps(deps: { fetchFn?: typeof fetch; credentials: () =>
   const read = (response: Response, endpoint: string): Promise<unknown> =>
     response.json().catch(() => { throw new Error(`Apple Maps sent an unreadable answer (${endpoint})`); });
 
-  async function accessToken(): Promise<string> {
+  async function accessToken(beforeCall?: BeforeCall): Promise<string> {
     if (cached && Date.now() < cached.untilMs) return cached.token;
-    const response = await request(`${BASE}/v1/token`, signedKey(), 'token');
+    const response = await request(`${BASE}/v1/token`, signedKey(), 'token', beforeCall);
     if (!response.ok) throw new Error(`Apple Maps ${response.status} (token)`);
     const body = (await read(response, 'token')) as { accessToken?: string; expiresInSeconds?: number };
     if (!body.accessToken) throw new Error('Apple Maps sent no access token');
@@ -87,31 +91,32 @@ export function makeAppleMaps(deps: { fetchFn?: typeof fetch; credentials: () =>
   }
 
   /** The JSON body, or null for a status listed in `absent`. */
-  async function get(path: string, endpoint: string, absent: number[] = []): Promise<unknown> {
-    const response = await request(`${BASE}${path}`, await accessToken(), endpoint);
+  async function get(path: string, endpoint: string, beforeCall?: BeforeCall, absent: number[] = []): Promise<unknown> {
+    const response = await request(`${BASE}${path}`, await accessToken(beforeCall), endpoint, beforeCall);
     if (absent.includes(response.status)) return null;
     if (response.status === 401) cached = null;
     if (!response.ok) throw new Error(`Apple Maps ${response.status} (${endpoint})`);
     return read(response, endpoint);
   }
 
-  const place = async (id: string) => toPlace(await get(`/v1/place/${encodeURIComponent(id)}`, 'place', [400, 404]));
+  const place = async (id: string, beforeCall?: BeforeCall) =>
+    toPlace(await get(`/v1/place/${encodeURIComponent(id)}`, 'place', beforeCall, [400, 404]));
 
-  async function businessesNamed(name: string, at: { lat: number; lng: number }): Promise<ApplePlace[]> {
+  async function businessesNamed(name: string, at: { lat: number; lng: number }, beforeCall?: BeforeCall): Promise<ApplePlace[]> {
     const params = new URLSearchParams({ q: name, searchLocation: `${at.lat},${at.lng}`, resultTypeFilter: 'Poi' });
-    const body = (await get(`/v1/search?${params}`, 'search')) as { results?: unknown[] };
+    const body = (await get(`/v1/search?${params}`, 'search', beforeCall)) as { results?: unknown[] };
     return (body.results ?? []).map(toPlace).filter((p): p is ApplePlace => p !== null);
   }
 
   return {
-    async lookupBusiness({ placeId, query }) {
+    async lookupBusiness({ placeId, query }, beforeCall) {
       // /v1/place answers for houses too, so a listing counts only when a
       // business-only search also finds it.
-      const known = placeId ? await place(placeId) : null;
+      const known = placeId ? await place(placeId, beforeCall) : null;
       const near = placeId ? known : query;
       if (!near) return null;
       const knownIds = known ? [placeId as string, ...known.ids] : [];
-      const results = await businessesNamed(near.name, near);
+      const results = await businessesNamed(near.name, near, beforeCall);
       const match = results.find((r) => r.ids.some((id) => knownIds.includes(id)))
         ?? results
           .filter((r) => nameKey(r.name) === nameKey(near.name) && metersBetween(r, near) <= SAME_PLACE_METERS)
@@ -119,8 +124,8 @@ export function makeAppleMaps(deps: { fetchFn?: typeof fetch; credentials: () =>
       if (!match) return null;
       return { ids: [...new Set([...match.ids, ...knownIds])], name: match.name, address: match.address, lat: match.lat, lng: match.lng };
     },
-    async placeDetails(placeId) {
-      const found = await place(placeId);
+    async placeDetails(placeId, beforeCall) {
+      const found = await place(placeId, beforeCall);
       return found && { name: found.name, address: found.address, lat: found.lat, lng: found.lng };
     },
   };

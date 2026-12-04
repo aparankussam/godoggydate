@@ -32,7 +32,9 @@ export default function PlaceScreen() {
     setError(false);
     try {
       const spot = await getSpot(id);
-      const place = spot ? (await spotPlaces([spot])).get(spot.id) : undefined;
+      const looked = spot ? await spotPlaces([spot]) : undefined;
+      if (looked?.error) throw looked.error;
+      const place = spot ? looked?.found.get(spot.id) : undefined;
       if (!spot || !place) { setData(null); return; }
       const events = spot.category === 'park' && city ? await listCityPackDays(city).catch(() => []) : [];
       setData({ spot, place, park: packDayParks(events, Date.now()).find((p) => p.slug === placeNameSlug(place.name)) });

@@ -42,9 +42,9 @@ type Fail = (error: Error) => void;
 const db = () => getFirebase().db;
 
 /** A city's businesses of one type, ranked, kept up to date. */
-export function watchCitySpots(category: PlaceCategory, cityKey: string, next: (spots: Spot[]) => void, fail: Fail): Unsubscribe {
-  // shortcut: the 100 best by score; page them once a city lists more of one type.
-  const q = query(collection(db(), 'spots'), where('category', '==', category), where('cityKeys', 'array-contains', cityKey), orderBy('score', 'desc'), limit(100));
+export function watchCitySpots(category: PlaceCategory, cityKey: string, next: (spots: Spot[]) => void, fail: Fail, max = 100): Unsubscribe {
+  // shortcut: the `max` best by score, ties ordered only within them; page once a city lists more of one type.
+  const q = query(collection(db(), 'spots'), where('category', '==', category), where('cityKeys', 'array-contains', cityKey), orderBy('score', 'desc'), limit(max));
   return onSnapshot(q, (snap) => next(rankSpots(snap.docs.map((d) => d.data() as Spot))), fail);
 }
 

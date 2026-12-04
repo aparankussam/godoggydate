@@ -25,7 +25,7 @@ const FAILED = 'That didn’t go through. Please try again.';
 const label = (vote: Vote) => (vote === 'wag' ? 'Wag' : 'Growl');
 
 /** `name` is the business, looked up by the caller, whose screen has the map. */
-export default function HowlList({ uid, spotId, name, blocked }: { uid: string; spotId: string; name: string; blocked: Set<string> }) {
+export default function HowlList({ uid, spotId, name, blocked, showEmpty }: { uid: string; spotId: string; name: string; blocked: Set<string>; showEmpty?: boolean }) {
   const { value, failed, retry } = useWatch<SpotVote[]>(spotId, (next, fail) => watchSpotVotes(spotId, next, fail));
   const [filter, setFilter] = useState<Vote | null>(null);
   const howls = sortHowls((value ?? []).filter((v) => !blocked.has(v.uid)));
@@ -37,7 +37,10 @@ export default function HowlList({ uid, spotId, name, blocked }: { uid: string; 
       </div>
     );
   }
-  if (!howls.length) return null;
+  // `showEmpty`: someone asked for these, so say so when there are none.
+  if (!howls.length) {
+    return showEmpty ? <p role="status" className="card break-words p-4 text-[15px] font-extrabold text-brown-mid">{value ? `No howls for ${name} yet.` : 'Loading howls…'}</p> : null;
+  }
   const shown = howls.filter((v) => !filter || v.vote === filter);
   return (
     <section className="space-y-2">
@@ -111,7 +114,9 @@ function Howl({ uid, vote, blocked }: { uid: string; vote: SpotVote; blocked: Se
       ))}
       <div className="flex flex-wrap gap-2">
         <button
-          type="button" aria-pressed={upvoted === true} aria-label={`Upvote, ${vote.upvotes}`} disabled={upvoted === null}
+          type="button" aria-pressed={upvoted === true} aria-label={`Upvote, ${vote.upvotes}`}
+          // Not your own; one given before that rule can still be taken back.
+          disabled={upvoted === null || (own && !upvoted)}
           onClick={() => void run(async () => { await upvoteHowl(voteId, !upvoted); setUpvoted(!upvoted); })}
           className={`${BUTTON} ${upvoted ? 'chip-active' : ''}`}
         >

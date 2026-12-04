@@ -29,8 +29,12 @@ const HOWL_FILTERS: { id: HowlFilter; label: string }[] = [
   { id: 'all', label: 'All' }, { id: 'wag', label: 'Wags' }, { id: 'growl', label: 'Growls' },
 ];
 
-interface Loaded { filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>; blocked: Set<string> }
-type Open = { kind: 'suggest' } | { kind: 'vote'; spotId: string; place: PlaceDetails; vote?: Vote; notice?: string };
+interface Loaded {
+  filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>; blocked: Set<string>;
+  /** Some listings couldn't be looked up. */
+  lookupError: string | null;
+}
+type Open = { kind: 'suggest' } | { kind: 'vote'; spotId: string; place?: PlaceDetails; vote?: Vote; notice?: string };
 
 export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   const { user, profile, profileComplete } = useSession();
@@ -40,6 +44,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   const cityKey = city && state ? placeCityKey(city, state) : null;
   const [filter, setFilter] = useState<PlaceCategory | null>(null); // null: All
   const [expanded, setExpanded] = useState(false); // "See all" tapped
+  const [opened, setOpened] = useState<string[]>([]); // howls asked for below the top few
   const [data, setData] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
   const [howlFilter, setHowlFilter] = useState<HowlFilter>('all');
@@ -64,12 +69,10 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
       ]);
       const all = lists.flat();
       const shown = filter && !expanded ? all.slice(0, SPOT_TOP) : all;
-      const places = await spotPlaces(shown);
-      const rows = shown.flatMap((spot) => {
-        const place = places.get(spot.id);
-        return place ? [{ spot, place }] : [];
-      });
-      if (run === latest.current) setData({ filter, rows, total: all.length, mine, blocked });
+      const { found, error } = await spotPlaces(shown);
+      const rows = shown.map((spot) => ({ spot, place: found.get(spot.id) }));
+      const lookupError = error ? placeErrorMessage(error, 'We couldn’t get these listings from Apple Maps. Try again.') : null;
+      if (run === latest.current) setData({ filter, rows, total: all.length, mine, blocked, lookupError });
     } catch (error) {
       // Without the error itself: nothing about a business is logged.
       console.warn('Failed to load Sniff Spots');
@@ -92,6 +95,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   }
 
   const current = data && data.filter === filter ? data : null;
+  const places = current?.rows.flatMap((r) => (r.place ? [r.place] : [])) ?? [];
   const close = () => setOpen(null);
   const saved = () => { close(); reload(); };
   const vote = (row: PollRow, choice?: Vote) => setOpen({ kind: 'vote', spotId: row.spot.id, place: row.place, vote: choice });
@@ -106,7 +110,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
           return (
             <Pressable
               key={f.label} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={f.label}
-              onPress={() => { setFilter(f.key); setExpanded(false); setHowlFilter('all'); }}
+              onPress={() => { setFilter(f.key); setExpanded(false); setOpened([]); setHowlFilter('all'); }}
               style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
             >
               <View style={[styles.tile, { backgroundColor: selected ? colors.ink : f.key ? PLACE_TINTS[f.key] : colors.cream }]}>
@@ -126,7 +130,13 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
       {!current && !failed && <ActivityIndicator color={colors.ink} />}
       {current && (
         <>
-          {current.rows.length > 0 && <SpotMap places={current.rows.map((r) => r.place)} />}
+          {current.lookupError && (
+            <>
+              <Slip tone="error">{current.lookupError}</Slip>
+              <PaperButton small label="Try again" icon="refresh" onPress={() => void load()} />
+            </>
+          )}
+          {places.length > 0 && <SpotMap places={places} />}
           {current.rows.length === 0 && !failed && (
             <Slip tone="info">{filter ? 'Nobody has suggested one here yet. Be the first.' : 'No spots here yet. Pick a type to suggest one.'}</Slip>
           )}
@@ -148,12 +158,22 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
                   />
                 ))}
               </View>
-              {current.rows.map((row) => (
-                <HowlList
-                  key={row.spot.id} spotId={row.spot.id} name={row.place.name} filter={howlFilter} version={version}
-                  uid={uid} blocked={current.blocked} canTalk={profileComplete} onEdit={() => vote(row)} onChanged={reload}
-                />
-              ))}
+              {/* Howls are read for the top few; the rest only when asked, to save reads. */}
+              {current.rows.map((row, i) => {
+                const { id, wags, growls } = row.spot;
+                const name = row.place?.name ?? 'an unavailable listing';
+                const asked = opened.includes(id);
+                if (asked || i < SPOT_TOP) {
+                  return (
+                    <HowlList
+                      key={id} spotId={id} name={name} filter={howlFilter} version={version} showEmpty={asked}
+                      uid={uid} blocked={current.blocked} canTalk={profileComplete} onEdit={() => vote(row)} onChanged={reload}
+                    />
+                  );
+                }
+                if (wags + growls === 0) return null;
+                return <PaperButton key={id} small label={`Show howls for ${name}`} onPress={() => setOpened((ids) => [...ids, id])} />;
+              })}
             </>
           )}
         </>

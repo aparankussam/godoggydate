@@ -591,6 +591,14 @@ describe('sniff spots (spots, spotAliases, spotVotes, spotDisputes)', () => {
     await assertSucceeds(getDocs(collection(google('b'), 'spotVotes/a__s1/replies')));
   });
 
+  it('a member reads only their own upvote, there or not', async () => {
+    await seedAll();
+    await assertSucceeds(getDoc(doc(google('b'), 'spotVotes/a__s1/upvotes/b')));
+    await assertSucceeds(getDoc(doc(google('c'), 'spotVotes/a__s1/upvotes/c')));
+    await assertFails(getDoc(doc(google('a'), 'spotVotes/a__s1/upvotes/b')));
+    await assertFails(getDocs(collection(google('a'), 'spotVotes/a__s1/upvotes')));
+  });
+
   it('disputes are unreadable and unwritable, even to the filer', async () => {
     await seedAll();
     await assertFails(getDoc(doc(google('a'), 'spotDisputes/d1')));

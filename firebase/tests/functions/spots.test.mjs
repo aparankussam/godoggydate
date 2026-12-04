@@ -23,10 +23,10 @@ const fromFunctions = createRequire(new URL('../../functions/package.json', impo
 const adminSdk = fromFunctions('firebase-admin');
 const serverApp = adminSdk.initializeApp({ projectId });
 const serverDb = serverApp.firestore();
-const { makeSpotFunctions } = fromFunctions('./lib/spots.js');
+const { makeSpotFunctions, APPLE_DAILY_CALLS } = fromFunctions('./lib/spots.js');
 const { makeAppleMaps } = fromFunctions('./lib/appleMaps.js');
 const { deleteUserData } = fromFunctions('./lib/accountCleanup.js');
-const { SPOT_DAILY_LIMITS, SPOT_CONTACT_MESSAGE, duplicateLine } = fromFunctions('./lib/spotRules.js');
+const { SPOT_DAILY_LIMITS, SPOT_CONTACT_MESSAGE, SPOT_MAX_CITIES, duplicateLine } = fromFunctions('./lib/spotRules.js');
 const { CONTENT_FILTER_MESSAGE } = fromFunctions('./lib/contentFilter.js');
 
 // ── A fake Apple Maps Server API ─────────────────────────────────────────────
@@ -151,7 +151,11 @@ const totals = async (spotId) => {
   return { wags, growls, score };
 };
 const voteId = (m, spotId) => `${m.uid}__${spotId}`;
-const quotaPath = (uid) => `cityQuotas/${uid}_${new Date().toISOString().slice(0, 10)}`;
+const today = () => new Date().toISOString().slice(0, 10);
+const quotaPath = (uid) => `cityQuotas/${uid}_${today()}`;
+const appleCallsPath = () => `cityQuotas/appleCalls_${today()}`;
+const appleCalls = async () => (await read(appleCallsPath()))?.calls ?? 0;
+const setAppleCalls = (calls) => seed(appleCallsPath(), { day: today(), calls });
 
 // ── Apple access ─────────────────────────────────────────────────────────────
 
@@ -285,6 +289,37 @@ describe('suggestSpot', () => {
     assert.deepEqual((await read(`spots/${spotId}`)).cityKeys, ['testville-tx', 'farburg-tx']);
   });
 
+  test('adding a city to a known business spends the suggester’s daily suggestions, by id or by search', async () => {
+    const [local, visitor] = [await member(), await member('Farburg')];
+    const p = business();
+    const { spotId } = await suggest(local, p);
+    await suggest(visitor, p);
+    assert.equal((await read(quotaPath(visitor.uid))).spotSuggestions, 1);
+    await suggest(visitor, p);
+    assert.equal((await read(quotaPath(visitor.uid))).spotSuggestions, 1, 'nothing new the second time');
+    const spent = await member('Nearton');
+    await seed(quotaPath(spent.uid), { spotSuggestions: SPOT_DAILY_LIMITS.suggestions });
+    await refuses(suggest(spent, p), 'resource-exhausted');
+    await refuses(spent.do('suggestSpot', { category: 'vet', query: queryFor(p) }), 'resource-exhausted');
+    assert.deepEqual((await read(`spots/${spotId}`)).cityKeys, ['testville-tx', 'farburg-tx']);
+  });
+
+  test('a business holds a limited number of cities; past that, suggesting and voting still work', async () => {
+    const m = await member();
+    const p = business();
+    const { spotId } = await suggest(m, p);
+    assert.equal(SPOT_MAX_CITIES, 50);
+    const full = Array.from({ length: SPOT_MAX_CITIES }, (_, i) => `town${i}-tx`);
+    await admin((db) => setDoc(doc(db, `spots/${spotId}`), { cityKeys: full }, { merge: true }));
+    const [late, voter] = [await member('Lateville'), await member('Voteville')];
+    assert.deepEqual(await suggest(late, p), { spotId, exists: true });
+    assert.deepEqual(await late.do('suggestSpot', { category: 'vet', query: queryFor(p) }), { spotId, exists: true });
+    assert.equal((await read(quotaPath(late.uid)))?.spotSuggestions, undefined, 'nothing added, nothing spent');
+    await voter.do('voteSpot', { spotId, vote: 'wag' });
+    assert.deepEqual((await read(`spots/${spotId}`)).cityKeys, full);
+    assert.deepEqual(await totals(spotId), { wags: 1, growls: 0, score: 1 });
+  });
+
   test('a bare address is refused and nothing is saved', async () => {
     const m = await member();
     const home = bareAddress();
@@ -400,6 +435,67 @@ describe('spotDetails', () => {
     await refuses(server.spotDetails.run({ spotIds: [spotId] }, {}), 'unauthenticated');
     await seed(quotaPath(m.uid), { spotDetails: SPOT_DAILY_LIMITS.details });
     await refuses(m.do('spotDetails', { spotIds: [spotId] }), 'resource-exhausted');
+  });
+});
+
+describe('who may use Apple, and how much', () => {
+  const retry = 'Apple Maps isn’t answering right now. Try again in a little while.';
+
+  test('spotDetails needs a dog profile with a city and state, finished or not', async () => {
+    const maker = await member();
+    const spotId = await spotFor(maker);
+    const message = 'Add your city to your dog’s profile first.';
+    world.calls.length = 0;
+    for (const profile of [{ name: 'Half' }, { name: 'Half', city: 'Testville' }, { name: 'Half', state: 'TX' }]) {
+      const nobody = await member('', profile);
+      await refuses(nobody.do('spotDetails', { spotIds: [spotId] }), 'failed-precondition', message);
+    }
+    await refuses(run(`ghost-${randomUUID()}`, 'spotDetails', { spotIds: [spotId] }), 'failed-precondition', message);
+    assert.equal(world.calls.length, 0);
+    const viewer = await member('', { name: 'Half', city: 'Testville', state: 'TX' });
+    assert.equal((await viewer.do('spotDetails', { spotIds: [spotId] })).length, 1);
+  });
+
+  test('every Apple call is counted for the whole team, alternate ids included', async () => {
+    const m = await member();
+    const alt = `ALT${randomUUID()}`;
+    const p = business({ alternateIds: [alt] });
+    await setAppleCalls(0);
+    world.calls.length = 0;
+    const { spotId } = await suggest(m, p);
+    assert.ok(world.calls.length >= 2, 'the place and the business search');
+    assert.equal(await appleCalls(), world.calls.length);
+    p.id = alt; // the first id is gone, so details takes two calls
+    await setAppleCalls(0);
+    world.calls.length = 0;
+    assert.equal((await m.do('spotDetails', { spotIds: [spotId] })).length, 1);
+    assert.equal(world.calls.length, 2);
+    assert.equal(await appleCalls(), 2);
+  });
+
+  test('at the team’s daily cap Apple isn’t called, and both callables ask to retry', async () => {
+    assert.equal(APPLE_DAILY_CALLS, 20000);
+    const m = await member();
+    const alt = `ALT${randomUUID()}`;
+    const p = business({ alternateIds: [alt] });
+    const { spotId } = await suggest(m, p);
+    try {
+      await setAppleCalls(APPLE_DAILY_CALLS);
+      world.calls.length = 0;
+      await refuses(suggest(m, business()), 'unavailable', retry);
+      await refuses(m.do('spotDetails', { spotIds: [spotId] }), 'unavailable', retry);
+      assert.equal(world.calls.length, 0);
+      // A listing already here needs no Apple call.
+      assert.deepEqual(await suggest(m, p), { spotId, exists: true });
+      // One call left: the first id is gone and the alternate is never asked.
+      p.id = alt;
+      await setAppleCalls(APPLE_DAILY_CALLS - 1);
+      await refuses(m.do('spotDetails', { spotIds: [spotId] }), 'unavailable', retry);
+      assert.equal(world.calls.length, 1);
+      assert.equal(await appleCalls(), APPLE_DAILY_CALLS);
+    } finally {
+      await setAppleCalls(0);
+    }
   });
 });
 
@@ -533,6 +629,16 @@ describe('votes', () => {
     assert.equal((await read(`spotVotes/${id}`)).replyCount, 0);
   });
 
+  test('nobody upvotes their own howl', async () => {
+    const m = await member();
+    const spotId = await spotFor(m);
+    await m.do('voteSpot', { spotId, vote: 'wag', howl: 'Mine' });
+    const id = voteId(m, spotId);
+    await refuses(m.do('upvoteHowl', { voteId: id, on: true }), 'failed-precondition', 'You can’t upvote your own howl.');
+    assert.equal((await read(`spotVotes/${id}`)).upvotes, 0);
+    assert.deepEqual(await list(`spotVotes/${id}/upvotes`), []);
+  });
+
   test('a wordless vote has no howl to reply to, upvote or dispute', async () => {
     const [a, b] = [await member(), await member()];
     const spotId = await spotFor(a);
@@ -652,6 +758,61 @@ describe('disputes', () => {
     assert.equal(await read(`spotVotes/${id}`), undefined);
     assert.deepEqual(await list(`spotVotes/${id}/replies`), []);
     assert.deepEqual(await totals(spotId), { wags: 0, growls: 0, score: 0 });
+  });
+});
+
+describe('taking a business down (scripts/spot-remove.cjs)', () => {
+  const takeDown = (...args) => execFileSync(
+    process.execPath, [fileURLToPath(new URL('../../../scripts/spot-remove.cjs', import.meta.url)), ...args],
+    { env: { ...process.env, GDD_PROJECT_ID: projectId }, encoding: 'utf8', stdio: 'pipe' },
+  );
+
+  test('dry run changes nothing; --apply logs it, removes it and it can’t be suggested again', async () => {
+    const [a, b] = [await member(), await member()];
+    const alt = `ALT${randomUUID()}`;
+    const p = business({ alternateIds: [alt], knownAs: [alt] });
+    const { spotId } = await suggest(a, p);
+    const other = await spotFor(a);
+    await a.do('voteSpot', { spotId, vote: 'wag', howl: 'Great' });
+    await b.do('voteSpot', { spotId, vote: 'growl' });
+    const id = voteId(a, spotId);
+    await b.do('replyToHowl', { voteId: id, text: 'Agreed' });
+    await b.do('upvoteHowl', { voteId: id, on: true });
+
+    assert.match(takeDown(spotId), /Dry run/);
+    assert.ok(await read(`spots/${spotId}`));
+    assert.equal((await read(`spotAliases/vet__${p.id}`)).spotId, spotId);
+    assert.equal(await read(`moderationLog/spotremove_${spotId}`), undefined);
+
+    takeDown(spotId, '--apply');
+    assert.equal(await read(`spots/${spotId}`), undefined);
+    for (const voter of [a, b]) assert.equal(await read(`spotVotes/${voteId(voter, spotId)}`), undefined);
+    assert.deepEqual([await list(`spotVotes/${id}/replies`), await list(`spotVotes/${id}/upvotes`)], [[], []]);
+    for (const placeId of [p.id, alt]) assert.deepEqual(await read(`spotAliases/vet__${placeId}`), { removed: true });
+    assert.ok(await read(`spots/${other}`), 'only that business');
+    assert.equal((await read(`moderationLog/spotremove_${spotId}`)).spot.id, spotId);
+    const kept = await read(`moderationLog/spotremove_${spotId}/entries/${id}`);
+    assert.deepEqual([kept.vote.howl, kept.replies.map((r) => r.text), kept.upvotes.map((u) => u.uid)], ['Great', ['Agreed'], [b.uid]]);
+
+    const gone = 'That business was removed from Sniff Spots, so it can’t be added again.';
+    world.calls.length = 0;
+    await refuses(suggest(a, p), 'failed-precondition', gone);
+    await refuses(a.do('suggestSpot', { category: 'vet', placeId: alt }), 'failed-precondition', gone);
+    assert.equal(world.calls.length, 0, 'a known id needs no Apple call');
+    await refuses(a.do('suggestSpot', { category: 'vet', query: queryFor(p) }), 'failed-precondition', gone);
+    const newer = `NEW${randomUUID()}`;
+    p.knownAs.push(newer);
+    await refuses(a.do('suggestSpot', { category: 'vet', placeId: newer }), 'failed-precondition', gone);
+    assert.equal((await spotsWith(p.id)).length, 0);
+
+    // Running it again finds nothing left and keeps the copy.
+    takeDown(spotId, '--apply');
+    assert.equal((await read(`moderationLog/spotremove_${spotId}`)).spot.id, spotId);
+    assert.equal((await read(`moderationLog/spotremove_${spotId}/entries/${id}`)).vote.howl, 'Great');
+  });
+
+  test('an unknown id is an error', () => {
+    assert.throws(() => takeDown(`nope${randomUUID()}`, '--apply'), /doesn't exist/);
   });
 });
 
