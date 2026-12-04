@@ -10,6 +10,17 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-04-pack-tab-sniff-spots-design.md` section 4. Requires stage 2.
 
+## Amendment: Place IDs only (spec 4a). Overrides the tasks below where they conflict.
+
+- `Spot` is `{ id; category; placeIds: string[]; cityKeys: string[]; wags; growls; score; createdAtMs }`. No name, address or coordinates anywhere in Firestore, logs or alerts.
+- `rankSpots`: score, then wags, then `createdAtMs` ascending. Remove `samePark`, `pinName`, `reverseGeocode` and map pins.
+- `suggestSpot({ category, placeId? , query? }) → { spotId, exists }`: `query = { name, address, lat, lng }` is only for devices without a Place ID; it is used for the lookup and discarded.
+- New callable `spotDetails({ spotIds }) → { id; name; address; lat; lng }[]` for iPhones below iOS 18, with an in-memory cache of at most 10 minutes. Newer iPhones and web look up by Place ID with MapKit.
+- `cityKeys` come only from the suggester's and voters' profiles.
+- Module (iPhone) adds `lookup(placeId): Promise<{ name; address; lat; lng } | null>` (iOS 18+, `MKMapItemRequest`).
+- Every screen showing a business name or address shows an Apple map.
+- Task 1's storage question is answered; its live-response check still needs the owner's key.
+
 ## Before starting (owner)
 
 - Create a Maps ID and key in the Apple Developer account. The owner stores the private key as a Functions secret; never in the repo or chat.
