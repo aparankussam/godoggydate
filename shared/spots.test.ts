@@ -16,7 +16,7 @@ registerHooks({
 });
 const { CONTENT_FILTER_MESSAGE } = await import('./contentFilter.ts');
 const {
-  duplicateLine, HOWL_MAX, HOWL_PROMPT, rankSpots, samePark, sortHowls, SPOT_CONTACT_MESSAGE, spotVoteId, tally, validateHowl,
+  duplicateLine, HOWL_MAX, HOWL_PROMPT, rankSpots, sortHowls, SPOT_CONTACT_MESSAGE, spotVoteId, tally, validateHowl,
 } = await import('./spots.ts');
 
 test('tally moves a vote without drifting', () => {
@@ -26,20 +26,11 @@ test('tally moves a vote without drifting', () => {
   assert.deepEqual(tally({ wags: 0, growls: 0 }, null, 'growl'), { wags: 0, growls: 1, score: -1 });
 });
 
-test('ranking: score, then wags, then name', () => {
-  const s = (name: string, wags: number, growls: number) => ({ name, wags, growls, score: wags - growls }) as Spot;
-  const list = [s('B', 3, 1), s('A', 2, 0), s('C', 3, 1)];
-  assert.deepEqual(rankSpots(list).map((x) => x.name), ['B', 'C', 'A']);
-  assert.equal(list[0].name, 'B', 'does not reorder the caller’s list');
-});
-
-test('same park within 100 m with a contained name', () => {
-  const a = { name: 'Riverside Park', lat: 30, lng: -97 };
-  assert.equal(samePark(a, { name: 'riverside', lat: 30.0005, lng: -97 }), true);
-  assert.equal(samePark(a, { name: 'riverside', lat: 30.002, lng: -97 }), false);
-  assert.equal(samePark(a, { name: 'Oak Park', lat: 30, lng: -97 }), false);
-  assert.equal(samePark({ ...a, name: 'Oakland Park' }, { ...a, name: 'Oak' }), false, 'whole words only');
-  assert.equal(samePark({ ...a, name: '公園' }, { ...a, name: '広場' }), false, 'names without latin letters');
+test('ranking: score, then wags, then the earlier suggestion', () => {
+  const s = (id: string, wags: number, growls: number, createdAtMs: number) => ({ id, wags, growls, score: wags - growls, createdAtMs }) as Spot;
+  const list = [s('late', 3, 1, 9), s('fewer', 2, 0, 1), s('early', 3, 1, 2), s('top', 5, 0, 10)];
+  assert.deepEqual(rankSpots(list).map((x) => x.id), ['top', 'early', 'late', 'fewer']);
+  assert.equal(list[0].id, 'late', 'does not reorder the caller’s list');
 });
 
 test('duplicate copy', () => assert.equal(duplicateLine('vet'), 'That vet has already been suggested. Cast your vote instead.'));

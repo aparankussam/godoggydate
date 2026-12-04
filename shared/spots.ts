@@ -1,11 +1,12 @@
 // shared/spots.ts
 // Sniff Spots: neighbors suggest real businesses, wag or growl at them, and
-// discuss them in howls. Pure rules shared by the apps and the Cloud Functions
+// discuss them in howls. Apple's license bars storing map data, so a spot keeps
+// Apple Place IDs only: names and addresses are looked up when shown. Pure rules shared by the apps and the Cloud Functions
 // copy (firebase/functions/src/spotRules.ts, checked by
 // shared/serverMirrors.test.ts). Everything is written by the callables in
 // firebase/functions/src/spots.ts.
 
-import { PLACE_CATEGORIES, placeNameSlug } from './places';
+import { PLACE_CATEGORIES } from './places';
 import type { PlaceCategory } from './places';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { hasContactDetails } from './cityFeed';
@@ -16,11 +17,9 @@ export type Vote = 'wag' | 'growl';
 export interface Spot {
   id: string;
   category: PlaceCategory;
-  name: string;
-  address: string;
-  lat: number;
-  lng: number;
-  /** The address city, then any city someone suggested or voted from. */
+  /** The Apple Place ID to look up first, then its alternates. Never a name, address or coordinates. */
+  placeIds: string[];
+  /** The cities of the members who suggested or voted. */
   cityKeys: string[];
   wags: number;
   growls: number;
@@ -66,9 +65,10 @@ export const REPLY_MAX = 300;
 export const SPOT_MAX_EDITS = 50;
 /** Businesses in a poll before "See all". */
 export const SPOT_TOP = 5;
-export const SAME_PARK_METERS = 100;
 /** Per member, per UTC day. `lookups` caps Apple calls, which share one team quota. */
-export const SPOT_DAILY_LIMITS = { suggestions: 5, lookups: 20, votes: 30, replies: 20, upvotes: 100, disputes: 3 };
+export const SPOT_DAILY_LIMITS = { suggestions: 5, lookups: 20, details: 200, votes: 30, replies: 20, upvotes: 100, disputes: 3 };
+/** Spots one spotDetails call may ask about. */
+export const SPOT_DETAILS_MAX = 20;
 export const SPOT_CONTACT_MESSAGE = 'Leave links and contact details out.';
 
 export function isVote(value: unknown): value is Vote {
@@ -79,9 +79,9 @@ export function spotVoteId(uid: string, spotId: string): string {
   return `${uid}__${spotId}`;
 }
 
-/** Wags minus growls, then more wags, then name. */
+/** Wags minus growls, then more wags, then the earlier suggestion. */
 export function rankSpots(spots: Spot[]): Spot[] {
-  return [...spots].sort((a, b) => b.score - a.score || b.wags - a.wags || a.name.localeCompare(b.name));
+  return [...spots].sort((a, b) => b.score - a.score || b.wags - a.wags || a.createdAtMs - b.createdAtMs);
 }
 
 /** The totals after one member's vote moves from `from` to `to` (null = no vote). */
@@ -96,22 +96,6 @@ export function tally(t: { wags: number; growls: number }, from: Vote | null, to
 export function sortHowls(votes: SpotVote[]): SpotVote[] {
   return votes.filter((v) => v.howl || v.edits.length > 0)
     .sort((a, b) => b.upvotes - a.upvotes || b.createdAtMs - a.createdAtMs);
-}
-
-function metersBetween(a: { lat: number; lng: number }, b: { lat: number; lng: number }): number {
-  const rad = Math.PI / 180;
-  const x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
-  const y = (b.lat - a.lat) * rad;
-  return Math.hypot(x, y) * 6_371_000;
-}
-
-/** Within 100 m, and one name equals or contains the other, whole words only. */
-export function samePark(a: { name: string; lat: number; lng: number }, b: { name: string; lat: number; lng: number }): boolean {
-  if (metersBetween(a, b) > SAME_PARK_METERS) return false;
-  // A name with no latin letters has an empty slug: compare it as typed.
-  const key = (name: string) => `-${placeNameSlug(name) || name.trim().toLowerCase()}-`;
-  const [x, y] = [key(a.name), key(b.name)];
-  return x.includes(y) || y.includes(x);
 }
 
 export function duplicateLine(category: PlaceCategory): string {
