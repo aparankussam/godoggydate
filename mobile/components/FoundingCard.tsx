@@ -60,7 +60,7 @@ export default function FoundingCard({ onClaim }: { onClaim: () => void }) {
               <View key={n} style={styles.spot}>
                 <View style={styles.pawBox}>
                   <View style={[styles.paw, n < number && styles.pawTaken, you && styles.pawYou, n > number && styles.pawOpen]}>
-                    <MaterialCommunityIcons name="paw" size={you ? 34 : 14} color={n < number ? colors.paper : colors.ink} />
+                    <MaterialCommunityIcons name="paw" size={you ? 34 : 14} color={n <= number ? colors.paper : colors.ink} />
                   </View>
                 </View>
                 <Text style={you ? styles.next : styles.num}>{you ? 'You’re next?' : `#${n}`}</Text>
@@ -122,13 +122,13 @@ const styles = StyleSheet.create({
     borderRadius: 36,
     borderWidth: 2.5,
     borderColor: colors.ink,
-    backgroundColor: colors.primary,
+    backgroundColor: colors.pup,
     alignItems: 'center',
     justifyContent: 'center',
   },
   stitch: { position: 'absolute', width: 59, height: 59, borderRadius: 29.5, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.ink },
   hole: { position: 'absolute', top: 3, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.paper },
-  dogTagNumber: { fontFamily: fonts.display, fontSize: 27, lineHeight: 32, color: colors.ink, marginTop: 6 },
+  dogTagNumber: { fontFamily: fonts.display, fontSize: 27, lineHeight: 32, color: colors.paper, marginTop: 6 },
   title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, color: colors.ink, textAlign: 'center' },
   offerRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 5, marginTop: 6 },
   offer: { fontFamily: fonts.black, fontSize: 14, lineHeight: 22, color: colors.ink },
@@ -138,7 +138,7 @@ const styles = StyleSheet.create({
   pawBox: { height: 62, justifyContent: 'center' },
   paw: { width: 26, height: 26, borderRadius: 13, borderWidth: 1.5, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   pawTaken: { backgroundColor: colors.ink },
-  pawYou: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, borderBottomWidth: 5, borderColor: colors.ink, backgroundColor: colors.primary },
+  pawYou: { width: 58, height: 58, borderRadius: 29, borderWidth: 2, borderBottomWidth: 5, borderColor: colors.ink, backgroundColor: colors.pup },
   pawOpen: { borderStyle: 'dashed', opacity: 0.45 },
   num: { fontFamily: fonts.bold, fontSize: 11, color: colors.brownMid },
   next: {

@@ -29,6 +29,9 @@ export const colors = {
   brownMid: '#4A3F6E',
   brownLight: '#4D4373',
 
+  // The logo dog's brown: the founding collar tag and the visitor's paw
+  pup: '#C4540C',
+
   // Meaning only, never decoration
   fit: '#6FDB9C',           // Strong / Good fit
   amber: '#FFC56B',         // an owner limit that applies to the viewer's dog
