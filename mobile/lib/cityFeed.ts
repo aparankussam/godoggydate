@@ -11,7 +11,7 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, gridNewTotal, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  applyPostChanges, chatOther, fillPage, gridNewTotal, isNeighbarkhoodPost, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
   POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
   validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
@@ -108,17 +108,6 @@ export async function replyCityPost(postId: string, text: string): Promise<strin
   }
 }
 
-/** "We go to [place]": one of the member's own tagged places, as a public reply on
- *  a Sniff Spots request. Returns an error message to show, or null when posted. */
-export async function replyWithSpot(postId: string, placeId: string): Promise<string | null> {
-  try {
-    await callable<{ postId: string; placeId: string }, unknown>('replyCityPost')({ postId, placeId });
-    return null;
-  } catch (error) {
-    return packDayErrorMessage(error, 'We couldn’t send your answer. Check your connection and try again.');
-  }
-}
-
 /** Poster only. Returns an error message to show, or null on success. */
 export async function removeCityReply(postId: string, replyId: string): Promise<string | null> {
   try {
@@ -156,10 +145,13 @@ export async function loadCategoryCounts(
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
-  const [all, own, rows] = await Promise.all([
+  const [all, hiddenLive, own, rows] = await Promise.all([
     count(live),
+    // Old recommendation requests are in `all` but nowhere in the Neighbarkhood.
+    count(where('template', '==', 'recommend'), live),
     getDocs(postsQuery(city, where('authorUid', '==', uid))),
     Promise.all(POST_TEMPLATE_KEYS.map(async (template) => {
+      if (!isNeighbarkhoodPost({ template })) return [template, { count: 0, newCount: 0, newest: undefined }] as const;
       const mine = where('template', '==', template);
       const [liveCount, unseen] = await Promise.all([
         count(mine, live),
@@ -175,8 +167,8 @@ export async function loadCategoryCounts(
     })),
   ]);
   const counts = subtractOwnUnseen(
-    { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
-    own.docs.map((d) => toCityPost(d.id, d.data())), seen, Date.now(),
+    { all: all - hiddenLive, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
+    own.docs.map((d) => toCityPost(d.id, d.data())).filter(isNeighbarkhoodPost), seen, Date.now(),
   );
   if (blocked.size === 0) return counts;
   // Count queries can't exclude authors, so fetch blocked members' posts (30 per `in`) and subtract.
@@ -184,7 +176,7 @@ export async function loadCategoryCounts(
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
   const snaps = await Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))));
-  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())));
+  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data()))).filter(isNeighbarkhoodPost);
   return subtractBlocked(counts, hidden, seen, Date.now());
 }
 
@@ -271,7 +263,7 @@ export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
       return [];
     }),
   ]);
-  return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
+  return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data())).filter(isNeighbarkhoodPost);
 }
 
 /** This member's live posts, and other members' open posts they answered
@@ -303,16 +295,16 @@ export async function loadMine(
     .filter(([postId]) => !ownIds.has(postId))
     .map(async ([postId, activity]) => {
       const post = await loadPost(postId);
-      const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
+      const open = post && POST_TEMPLATES[post.template] && isNeighbarkhoodPost(post) && isPostLive(post, Date.now()) && !post.closedAtMs;
       return open && !blocked.has(post.authorUid) ? { ...activity, post } : null;
     }));
   return {
     posts: own.docs.map((d) => toCityPost(d.id, d.data()))
-      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
+      .filter((p) => POST_TEMPLATES[p.template] && isNeighbarkhoodPost(p) && isPostLive(p, Date.now()) && !p.closedAtMs)
       .sort((a, b) => b.activityAtMs - a.activityAtMs),
     joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
     chats: chats.docs.map((d) => toCityChat(d.id, d.data()))
-      .filter((c) => POST_TEMPLATES[c.template] && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
+      .filter((c) => POST_TEMPLATES[c.template] && isNeighbarkhoodPost(c) && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
       .sort((a, b) => (b.lastMessage?.createdAtMs ?? b.pickedAtMs) - (a.lastMessage?.createdAtMs ?? a.pickedAtMs)),
   };
 }

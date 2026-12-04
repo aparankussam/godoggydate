@@ -13,7 +13,7 @@ import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { useKeyboardScroll } from '../../../lib/keyboards';
-import { canSeePost, POST_TEMPLATES } from '../../../../shared/cityFeed';
+import { canSeePost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../shared/cityFeed';
 import type { CityPost } from '../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: PackDayAttendee; blocked: Set<string> }
@@ -40,6 +40,8 @@ export default function CityPostScreen() {
     setFailed(false);
     try {
       const [blocked, post] = await Promise.all([getBlockedUserIds(uid), loadPost(postId)]);
+      // Links to old recommendation requests open Sniff Spots.
+      if (post && !isNeighbarkhoodPost(post)) { router.replace('/(tabs)/pack?view=spots'); return; }
       // loadPost filters neither expiry nor blocks.
       const shown = post && POST_TEMPLATES[post.template] && canSeePost(post, uid, Date.now()) && !blocked.has(post.authorUid);
       const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
