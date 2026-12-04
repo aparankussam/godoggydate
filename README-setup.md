@@ -105,7 +105,7 @@ firebase use <your-firebase-project-id>
 
 In the [Firebase Console](https://console.firebase.google.com):
 1. **Authentication** → Sign-in methods → Enable **Google**
-2. **Authentication** → Sign-in methods → Enable **Anonymous** (the iPhone app's guest mode). It stays on: a guest can browse, but `firestore.rules` only lets a **Google or Apple** account create a dog profile, and `storage.rules` only lets one upload photos. **Email/Password stays OFF**, nothing uses it.
+2. Leave **Anonymous** and **Email/Password** OFF, nothing uses them. `firestore.rules` only lets a **Google or Apple** account create a dog profile, and `storage.rules` only lets one upload photos.
 3. For iOS builds, configure **Sign in with Apple** in Apple Developer / App Store Connect and keep `usesAppleSignIn: true` in `mobile/app.config.js`. (Deleting an account does not yet revoke the Apple token; see "Apple token revocation" in `PRODUCTION-LAUNCH-CHECKS.md` for what to provide.)
 4. **Firestore Database** → Create database → Start in **production mode**
 5. **Storage** → Get started

@@ -121,7 +121,7 @@ Server work is called out where it's needed. Everything else is app-only.
 | D6 | Unread dot on each thread in the messages list | S |
 | D7 | Reporting shows "submitted" even when the save failed | S |
 
-Guest mode (try the app without an account) stays iPhone-only on purpose.
+Guest mode was removed from the iPhone app (a guest couldn't create a profile), so neither platform has it.
 
 ## E. Both platforms
 

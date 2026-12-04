@@ -5,7 +5,7 @@ import { router, type Href } from 'expo-router';
 import { useEffect, useRef, useState } from 'react';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { colors, fonts, radius } from '../constants/theme';
-import { PrimaryButton, SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../components/sticker';
+import { SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../components/sticker';
 import AnimatedLogo from '../components/AnimatedLogo';
 import FoundingCard from '../components/FoundingCard';
 import { homeRouteFor, routeAfterSignIn, useSession } from '../lib/session';
@@ -31,14 +31,12 @@ export default function WelcomeScreen() {
     profileComplete,
     householdOnly,
     termsAccepted,
-    signInGuest,
     signInWithGoogleIdToken,
     signInWithAppleCredential,
     recordTermsAcceptance,
     refreshSession,
     user,
   } = useSession();
-  const hasRestoredGuestSession = Boolean(user?.isAnonymous);
   const googleConfigured = Boolean(
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
       process.env.EXPO_PUBLIC_GOOGLE_EXPO_CLIENT_ID,
@@ -185,24 +183,6 @@ export default function WelcomeScreen() {
     }
   }
 
-  async function handleGuestPress() {
-    if (!requireAgreement()) return;
-    if (authBusy) return;
-    setAuthBusy(true);
-    try {
-      if (!user) {
-        await signInGuest();
-      }
-      await finishSignIn();
-    } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : 'We could not start your mobile session. Please try again.';
-      Alert.alert('Sign-in failed', message);
-      setAuthBusy(false);
-    }
-  }
-
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <SkyBackground />
@@ -280,13 +260,6 @@ export default function WelcomeScreen() {
         )}
 
         <View style={styles.ctaGroup}>
-          <PrimaryButton
-            label={hasRestoredGuestSession ? 'Resume as Guest' : 'Continue as Guest'}
-            onPress={handleGuestPress}
-            disabled={authBusy}
-            style={!agreed && styles.buttonDim}
-          />
-
           <SecondaryButton
             label="Sign in with Google"
             icon={<MaterialCommunityIcons name="google" size={18} color={colors.ink} />}
@@ -333,11 +306,7 @@ export default function WelcomeScreen() {
           </View>
         )}
 
-        <Text style={styles.helperText}>
-          {hasRestoredGuestSession
-            ? 'A guest session was restored on this device. You can resume setup or switch to Google or Apple sign-in.'
-            : 'Sign in with Apple or Google to keep your matches across devices, or continue as a guest to start exploring.'}
-        </Text>
+        <Text style={styles.helperText}>Sign in with Apple or Google to keep your matches across devices.</Text>
 
         <FoundingCard onClaim={handleClaim} />
 
