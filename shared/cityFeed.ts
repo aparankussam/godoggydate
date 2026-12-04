@@ -59,7 +59,7 @@ const WALK_MAX_AHEAD_MS = 8 * 24 * 60 * 60 * 1000;
 export const PHOTO_TEMPLATES: readonly PostTemplate[] = ['free_lend', 'found_dog'];
 
 export type SitterSwap = 'need' | 'offer';
-export const SITTER_SWAP_LABELS: Record<SitterSwap, string> = { need: 'Need a sitter', offer: 'Can help' };
+export const SITTER_SWAP_LABELS: Record<SitterSwap, string> = { need: 'In need', offer: 'Can help' };
 
 function isSitterSwap(value: unknown): value is SitterSwap {
   return value === 'need' || value === 'offer';
@@ -658,11 +658,11 @@ export function pickWaiting(post: CityPost, nowMs: number): boolean {
 export const PINNED_TEMPLATES: readonly PostTemplate[] = ['heads_up', 'found_dog'];
 export const PINNED_SHOWN = 3;
 
-/** The neighbors' safety posts that top the home list: the newest live ones. */
-export function pinnedSafety(posts: CityPost[], uid: string, blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
+/** The safety posts that top All, your own included: the newest live ones. */
+export function pinnedSafety(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
   return posts
     .filter((p) => PINNED_TEMPLATES.includes(p.template) && p.closedAtMs === 0 && isPostLive(p, nowMs)
-      && p.authorUid !== uid && !blocked.has(p.authorUid))
+      && !blocked.has(p.authorUid))
     .sort((a, b) => b.createdAtMs - a.createdAtMs)
     .slice(0, PINNED_SHOWN);
 }
@@ -1004,4 +1004,72 @@ export function timeLeft(expiresAtMs: number, nowMs: number): string {
   if (hours < 24) return `${hours}h left`;
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? 'day' : 'days'} left`;
+}
+
+// ── Grid filters ───────────────────────────────────────────────────────────────
+
+export type FeedFilter = 'all' | 'mine' | Exclude<PostTemplate, 'recommend'>;
+
+/** The Neighbarkhood tiles, four to a row. */
+export const GRID_ORDER: readonly FeedFilter[] = ['all', 'walk_buddy', 'free_lend', 'sitter_swap', 'mine', 'ask', 'heads_up', 'found_dog'];
+
+/** All's badge: only types that still have a tile, so every counted post can be cleared. */
+export function gridNewTotal(counts: CategoryCounts | null): number {
+  if (!counts) return 0;
+  return GRID_ORDER.reduce((n, f) => (f === 'all' || f === 'mine' ? n : n + counts.byTemplate[f].newCount), 0);
+}
+
+export function filterTitle(filter: FeedFilter): string {
+  if (filter === 'all') return 'All barks';
+  return filter === 'mine' ? 'My Barks' : POST_TEMPLATES[filter].label;
+}
+
+export function isOpenPost(post: CityPost, nowMs: number): boolean {
+  return post.closedAtMs === 0 && isPostLive(post, nowMs);
+}
+
+const newestPosted = (a: CityPost, b: CityPost) => b.createdAtMs - a.createdAtMs;
+
+/** All: pinned safety posts, then every other open post, newest posted first. */
+export function allFeed(posts: CityPost[], safety: CityPost[], blocked: ReadonlySet<string>, nowMs: number):
+{ pinned: CityPost[]; rest: CityPost[] } {
+  const pinned = pinnedSafety(safety, blocked, nowMs);
+  const rest = posts
+    .filter((p) => isOpenPost(p, nowMs) && !blocked.has(p.authorUid) && !pinned.some((q) => q.id === p.id))
+    .sort(newestPosted);
+  return { pinned, rest };
+}
+
+export interface FeedTab { id: string; label: string; posts: CityPost[] }
+
+/** The tabs of Walkies (by day, soonest walk first) and Sitter Swap (newest first). Pass visible posts. */
+export function feedTabs(template: 'walk_buddy' | 'sitter_swap', posts: CityPost[], nowMs: number): FeedTab[] {
+  const open = posts.filter((p) => p.template === template && isOpenPost(p, nowMs));
+  if (template === 'walk_buddy') {
+    const sorted = [...open].sort((a, b) => walkStartMs(a) - walkStartMs(b));
+    return (['Today', 'Tomorrow', 'This week'] as const).map((label) => ({
+      id: label, label, posts: sorted.filter((p) => walkGroup(p, nowMs) === label),
+    }));
+  }
+  const sorted = [...open].sort(newestPosted);
+  // Posts from before the choice existed list as needing a sitter.
+  return (['need', 'offer'] as const).map((id) => ({
+    id, label: SITTER_SWAP_LABELS[id], posts: sorted.filter((p) => (p.swap === 'offer' ? 'offer' : 'need') === id),
+  }));
+}
+
+/** The tab to open on: the first with anything in it, else the first. */
+export function openingTab(tabs: ReadonlyArray<{ id: string; posts: unknown[] }>): string {
+  return (tabs.find((t) => t.posts.length > 0) ?? tabs[0])?.id ?? '';
+}
+
+/** New lines (from newLines) per My Barks tab; Past Barks never has any. */
+export function newByTab(lines: UpdateRow[]): { mine: number; rebarks: number; private: number } {
+  const out = { mine: 0, rebarks: 0, private: 0 };
+  for (const { kind } of lines) {
+    if (kind === 'reply_yours' || kind === 'answers') out.mine += 1;
+    else if (kind === 'reply_joined') out.rebarks += 1;
+    else out.private += 1;
+  }
+  return out;
 }
