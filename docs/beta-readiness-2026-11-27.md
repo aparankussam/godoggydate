@@ -90,7 +90,7 @@ Safari, and several fixes in a running app.
 
 - **Internal testers** (App Store Connect users, up to 100): no review.
 - **External testers:** the first build needs Beta App Review. Submit by about day 3. Add test
-  notes (guest mode), contact details and the privacy URL.
+  notes (reviewers sign in with Apple; there is no guest mode), contact details and the privacy URL.
 - Fill in App Privacy (name, email, photos, location, messages and posts, identifiers,
   usage data, purchases) and the age rating.
 - Check the APNs key is in EAS credentials.

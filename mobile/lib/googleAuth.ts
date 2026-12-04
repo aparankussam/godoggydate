@@ -17,7 +17,7 @@ function mapGoogleSignInError(error: unknown): Error {
     normalized.includes('client id') ||
     normalized.includes('id token')
   ) {
-    return new Error('Google sign-in is misconfigured for this build. Please try Apple sign-in or guest mode for now.');
+    return new Error('Google sign-in is misconfigured for this build. Please try Apple sign-in for now.');
   }
 
   if (normalized.includes('network')) {

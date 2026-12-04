@@ -27,25 +27,28 @@ interface Props {
   onRequireAuth: () => void;
 }
 
+// The tag and the visitor's paw wear the logo dog's brown, so pink stays for the action.
+const PUP = '#C4540C';
+
 function Paw({ n, number }: { n: number; number: number }) {
   const you = n === number;
   const taken = n < number;
   return (
     <svg
       viewBox="0 0 40 40"
-      className={you ? 'h-16 w-16 drop-shadow-[0_4px_0_#D63A6B] sm:h-[72px] sm:w-[72px]' : 'h-[22px] w-[22px] sm:h-[26px] sm:w-[26px]'}
+      className={you ? 'h-16 w-16 drop-shadow-[0_4px_0_#8F3C08] sm:h-[72px] sm:w-[72px]' : 'h-[22px] w-[22px] sm:h-[26px] sm:w-[26px]'}
     >
       <circle
         cx="20"
         cy="20"
         r="18.5"
-        fill={taken ? '#2A1F4A' : you ? '#FF5C8D' : 'none'}
+        fill={taken ? '#2A1F4A' : you ? PUP : 'none'}
         stroke="#2A1F4A"
         strokeWidth={you ? 2 : 1.5}
         strokeDasharray={!you && !taken ? '3 4' : undefined}
         opacity={!you && !taken ? 0.55 : 1}
       />
-      <g fill={taken ? '#FFF9EC' : '#2A1F4A'} opacity={!you && !taken ? 0.2 : 1}>
+      <g fill={taken || you ? '#FFF9EC' : '#2A1F4A'} opacity={!you && !taken ? 0.2 : 1}>
         <ellipse cx="20" cy="25" rx="8" ry="6.5" />
         <ellipse cx="9.5" cy="19" rx="3.3" ry="4.2" />
         <ellipse cx="15.5" cy="12" rx="3.3" ry="4.4" />
@@ -87,10 +90,10 @@ function DogTag({ number }: { number: number }) {
   return (
     <svg viewBox="0 0 118 132" aria-hidden="true" className="mx-auto h-[76px] w-[68px] origin-top motion-safe:animate-swing sm:h-[90px] sm:w-20">
       <circle cx="59" cy="16" r="12" fill="none" stroke="#2A1F4A" strokeWidth="5" />
-      <circle cx="59" cy="75" r="52" fill="#FF5C8D" stroke="#2A1F4A" strokeWidth="4" />
+      <circle cx="59" cy="75" r="52" fill={PUP} stroke="#2A1F4A" strokeWidth="4" />
       <circle cx="59" cy="75" r="43" fill="none" stroke="#2A1F4A" strokeWidth="2" strokeDasharray="3 5" />
       <circle cx="59" cy="33" r="5" fill="#FFF9EC" stroke="#2A1F4A" strokeWidth="2.5" />
-      <text x="59" y="92" textAnchor="middle" fill="#2A1F4A" className="font-display" fontSize={number > 99 ? 34 : 42}>
+      <text x="59" y="92" textAnchor="middle" fill="#FFF9EC" className="font-display" fontSize={number > 99 ? 34 : 42}>
         #{number}
       </text>
     </svg>

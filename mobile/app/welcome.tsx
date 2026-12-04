@@ -1,11 +1,11 @@
-import { Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { AccessibilityInfo, Alert, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router, type Href } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { colors, fonts, radius } from '../constants/theme';
-import { PrimaryButton, SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../components/sticker';
+import { SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../components/sticker';
 import AnimatedLogo from '../components/AnimatedLogo';
 import FoundingCard from '../components/FoundingCard';
 import { homeRouteFor, routeAfterSignIn, useSession } from '../lib/session';
@@ -15,7 +15,9 @@ import { signInWithGoogleNative } from '../lib/googleAuth';
 import { isAppleSignInAvailable, signInWithAppleNative } from '../lib/appleAuth';
 import { signInWithTestAccount, USE_EMULATORS } from '../lib/firebase';
 
-const TRUST = ['Adults 18+', 'Approximate location only', "Each owner's limits shown up front", 'Meet in public places'];
+// 18+ isn't listed: the checkbox above already says it.
+const TRUST_LINE = 'Approximate location · Owner limits shown · Meet in public';
+const CLAIM_HINT = 'Sign in with Apple or Google to claim your spot.';
 
 function openLegalLink(path: string) {
   Linking.openURL(webUrl(path)).catch(() => {
@@ -29,14 +31,12 @@ export default function WelcomeScreen() {
     profileComplete,
     householdOnly,
     termsAccepted,
-    signInGuest,
     signInWithGoogleIdToken,
     signInWithAppleCredential,
     recordTermsAcceptance,
     refreshSession,
     user,
   } = useSession();
-  const hasRestoredGuestSession = Boolean(user?.isAnonymous);
   const googleConfigured = Boolean(
     process.env.EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID ||
       process.env.EXPO_PUBLIC_GOOGLE_EXPO_CLIENT_ID,
@@ -48,6 +48,9 @@ export default function WelcomeScreen() {
   const [showAgreeHint, setShowAgreeHint] = useState(false);
   const [testEmail, setTestEmail] = useState('');
   const [testPassword, setTestPassword] = useState('');
+  const [showClaimHint, setShowClaimHint] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  const signInTop = useRef(0);
 
   // Someone who already accepted isn't asked again: a restored session whose
   // account records the current Terms, or a device that accepted them before
@@ -93,6 +96,13 @@ export default function WelcomeScreen() {
   function toggleAgreed() {
     setAgreed((value) => !value);
     setShowAgreeHint(false);
+  }
+
+  // The founding card sits below the sign-in buttons, so claiming scrolls back to them.
+  function handleClaim() {
+    setShowClaimHint(true);
+    AccessibilityInfo.announceForAccessibility(CLAIM_HINT);
+    scrollRef.current?.scrollTo({ y: Math.max(0, signInTop.current - 12), animated: true });
   }
 
   /**
@@ -173,28 +183,10 @@ export default function WelcomeScreen() {
     }
   }
 
-  async function handleGuestPress() {
-    if (!requireAgreement()) return;
-    if (authBusy) return;
-    setAuthBusy(true);
-    try {
-      if (!user) {
-        await signInGuest();
-      }
-      await finishSignIn();
-    } catch (error) {
-      const message = error instanceof Error
-        ? error.message
-        : 'We could not start your mobile session. Please try again.';
-      Alert.alert('Sign-in failed', message);
-      setAuthBusy(false);
-    }
-  }
-
   return (
     <SafeAreaView style={styles.container} edges={['top', 'left', 'right']}>
       <SkyBackground />
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={styles.header}>
           {/* The animated logo is the header here: one logo, and the sign-in buttons stay on screen. */}
           <AnimatedLogo width={210} />
@@ -227,7 +219,12 @@ export default function WelcomeScreen() {
           them. Friendship between dogs, not dating.
         </Text>
 
-        <View style={styles.agreeRow}>
+        <View
+          style={styles.agreeRow}
+          onLayout={(event) => {
+            signInTop.current = event.nativeEvent.layout.y;
+          }}
+        >
           <Pressable
             onPress={toggleAgreed}
             hitSlop={10}
@@ -254,20 +251,15 @@ export default function WelcomeScreen() {
             .
           </Text>
         </View>
-        {showAgreeHint && !agreed && (
+        {((showAgreeHint && !agreed) || showClaimHint) && (
           <View style={styles.agreeHint} accessibilityLiveRegion="polite">
-            <Text style={styles.agreeHintText}>Tick the box above to continue.</Text>
+            <Text style={styles.agreeHintText}>
+              {showAgreeHint && !agreed ? 'Tick the box above to continue.' : CLAIM_HINT}
+            </Text>
           </View>
         )}
 
         <View style={styles.ctaGroup}>
-          <PrimaryButton
-            label={hasRestoredGuestSession ? 'Resume as Guest' : 'Continue as Guest'}
-            onPress={handleGuestPress}
-            disabled={authBusy}
-            style={!agreed && styles.buttonDim}
-          />
-
           <SecondaryButton
             label="Sign in with Google"
             icon={<MaterialCommunityIcons name="google" size={18} color={colors.ink} />}
@@ -314,24 +306,11 @@ export default function WelcomeScreen() {
           </View>
         )}
 
-        <Text style={styles.helperText}>
-          {hasRestoredGuestSession
-            ? 'A guest session was restored on this device. You can resume setup or switch to Google or Apple sign-in.'
-            : 'Sign in with Apple or Google to keep your matches across devices, or continue as a guest to start exploring.'}
-        </Text>
+        <Text style={styles.helperText}>Sign in with Apple or Google to keep your matches across devices.</Text>
 
-        <FoundingCard />
+        <FoundingCard onClaim={handleClaim} />
 
-        <View style={styles.trust} accessibilityLabel="What to know">
-          {/* Paper continues past the end so an overscroll bounce never shows a gap. */}
-          <View pointerEvents="none" style={styles.trustTail} />
-          {TRUST.map((item) => (
-            <View key={item} style={styles.trustRow}>
-              <View style={styles.trustDot} />
-              <Text style={styles.trustText}>{item}</Text>
-            </View>
-          ))}
-        </View>
+        <Text style={styles.trustLine}>{TRUST_LINE}</Text>
       </ScrollView>
     </SafeAreaView>
   );
@@ -347,11 +326,7 @@ const styles = StyleSheet.create({
     paddingTop: 6,
   },
   header: {
-    flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    minHeight: 50,
-    paddingHorizontal: 16,
   },
   hero: {
     height: 260,
@@ -517,6 +492,7 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     marginTop: 8,
     marginLeft: 54,
+    marginRight: 18,
     backgroundColor: colors.paper,
     borderWidth: 2,
     borderColor: colors.ink,
@@ -525,6 +501,7 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   agreeHintText: {
+    flexShrink: 1,
     fontFamily: fonts.black,
     fontSize: 13,
     color: colors.ink,
@@ -572,43 +549,13 @@ const styles = StyleSheet.create({
     lineHeight: 18,
     textAlign: 'center',
   },
-  trust: {
-    flexGrow: 1,
-    backgroundColor: colors.paper,
-    borderTopWidth: 2.5,
-    borderLeftWidth: 2.5,
-    borderRightWidth: 2.5,
-    borderColor: colors.ink,
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    marginHorizontal: -2,
-    paddingHorizontal: 28,
-    paddingTop: 18,
-    paddingBottom: 40,
-  },
-  trustTail: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    top: '100%',
-    height: 1000,
-    backgroundColor: colors.paper,
-  },
-  trustRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-  },
-  trustDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: colors.ink,
-  },
-  trustText: {
+  trustLine: {
+    marginHorizontal: 18,
+    paddingBottom: 32,
     fontFamily: fonts.bold,
-    fontSize: 15,
-    lineHeight: 30,
+    fontSize: 12,
+    lineHeight: 16,
     color: colors.ink,
+    textAlign: 'center',
   },
 });

@@ -13,7 +13,6 @@ import {
   OAuthProvider,
   linkWithCredential,
   onAuthStateChanged,
-  signInAnonymously,
   signInWithCredential,
   signOut,
   type AuthCredential,
@@ -53,7 +52,6 @@ interface SessionContextValue extends SessionSnapshot {
   loading: boolean;
   /** The signed-in account couldn't be read. `loading` stays true until refreshSession succeeds. */
   loadError: boolean;
-  signInGuest: () => Promise<void>;
   signInWithGoogleIdToken: (idToken: string) => Promise<void>;
   signInWithAppleCredential: (identityToken: string, rawNonce: string) => Promise<void>;
   signOutUser: () => Promise<void>;
@@ -106,8 +104,8 @@ function toSnapshot(user: User | null, data: AccountData | null): SessionSnapsho
 /**
  * Where a person with a restored session belongs. Used by the root index, and
  * by the welcome and onboarding screens when the session changes under them.
- * Guests without a finished profile stay on the welcome screen, which offers
- * "Resume as Guest".
+ * Guests left over from older builds stay on the welcome screen, where signing
+ * in with Apple or Google links the guest account.
  */
 export function homeRouteFor(
   session: Pick<SessionSnapshot, 'user' | 'profileComplete' | 'householdOnly'>,
@@ -120,7 +118,7 @@ export function homeRouteFor(
 }
 
 /**
- * Where to go right after someone signs in (Google, Apple or guest) from the
+ * Where to go right after someone signs in (Google or Apple) from the
  * welcome screen. A household invite link that arrived while signed out wins.
  */
 export function routeAfterSignIn(
@@ -261,10 +259,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     });
   }, [auth]);
 
-  const signInGuest = useCallback(async () => {
-    await signInAnonymously(auth);
-  }, [auth]);
-
   const applyCredential = useCallback(async (credential: AuthCredential, providerLabel: string) => {
     const currentUser = auth.currentUser;
 
@@ -345,7 +339,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       householdDogs,
       householdOnly: !profileComplete && householdDogs.length > 0,
       termsAccepted,
-      signInGuest,
       signInWithGoogleIdToken,
       signInWithAppleCredential,
       signOutUser,
@@ -363,7 +356,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     refreshProfile,
     refreshSession,
     saveProfile,
-    signInGuest,
     signInWithAppleCredential,
     signInWithGoogleIdToken,
     signOutUser,

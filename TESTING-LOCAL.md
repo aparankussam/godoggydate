@@ -78,7 +78,7 @@ FIREBASE_PROJECT_ID=godoggydate TEST_USER_ID=<your_firebase_uid> DIRECT_LOCKED_M
 ### Auth + profile
 
 1. Launch the app in the iOS simulator via dev client.
-2. Sign in with Google or guest.
+2. Sign in with Google or Apple.
 3. Save a complete dog profile:
    - at least 3 photos
    - breed
