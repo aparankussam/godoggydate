@@ -7,10 +7,27 @@ import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../constants/theme';
 import { useFoundingState } from '../lib/founding';
+import { PrimaryButton } from './sticker';
 import { FOUNDING_FREE_SPOTS, foundingSpotsLeft } from '../../shared/founding';
 import { pawTrail } from '../../shared/foundingTrail';
 
-export default function FoundingCard() {
+/** Web's DogTag drawn with Views: split ring, disc, stitched circle, hole. */
+function DogTag({ number }: { number: number }) {
+  return (
+    <View style={styles.dogTag} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={styles.ring} />
+      <View style={styles.disc}>
+        <View style={styles.stitch} />
+        <View style={styles.hole} />
+        <Text style={styles.dogTagNumber} allowFontScaling={false}>
+          #{number}
+        </Text>
+      </View>
+    </View>
+  );
+}
+
+export default function FoundingCard({ onClaim }: { onClaim: () => void }) {
   const { count, phase } = useFoundingState();
   if (phase !== 'free' || count === null) return null;
 
@@ -24,12 +41,17 @@ export default function FoundingCard() {
         <Text style={styles.tagText}>Founding Members</Text>
       </View>
       <View style={styles.card}>
+        <DogTag number={number} />
         <Text style={styles.title} accessibilityRole="header">
-          Your dog could be Founding{'\n'}Member #{number}
+          Your dog could be{'\n'}Founding Member #{number}
         </Text>
-        <Text style={styles.offer}>
-          Pro for life, <Text style={styles.free}> FREE </Text> for the first {FOUNDING_FREE_SPOTS}
-        </Text>
+        <View style={styles.offerRow} accessible accessibilityLabel={`Pro for life, free for the first ${FOUNDING_FREE_SPOTS}`}>
+          <Text style={styles.offer}>Pro for life,</Text>
+          <View style={styles.free}>
+            <Text style={styles.offer}>FREE</Text>
+          </View>
+          <Text style={styles.offer}>for the first {FOUNDING_FREE_SPOTS}</Text>
+        </View>
 
         <View style={styles.trail} accessible accessibilityLabel={`Number ${number} is next. ${left} free spots left.`}>
           {numbers.map((n) => {
@@ -51,14 +73,24 @@ export default function FoundingCard() {
         <Text style={styles.left}>
           Only {left} free {left === 1 ? 'spot' : 'spots'} left
         </Text>
+        <PrimaryButton label="Claim my free spot" onPress={onClaim} style={styles.claim} />
         <Text style={styles.how}>No payment. Finish your dog’s Pupfile, with 3 photos and your city.</Text>
+
+        {/* iOS can't dash a single border side: show only the top edge of a dashed box. */}
+        <View style={styles.rule}>
+          <View style={styles.ruleDash} />
+        </View>
+        <View style={styles.perks}>
+          <Text style={styles.perk}>✓ Pro for life</Text>
+          <Text style={styles.perk}>✓ Numbered badge</Text>
+        </View>
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wrap: { marginHorizontal: 18, marginBottom: 22, alignItems: 'center' },
+  wrap: { marginHorizontal: 18, marginBottom: 14, alignItems: 'center' },
   tag: {
     zIndex: 1,
     backgroundColor: colors.primary,
@@ -82,9 +114,25 @@ const styles = StyleSheet.create({
     paddingTop: 18,
     paddingBottom: 14,
   },
-  title: { fontFamily: fonts.display, fontSize: 24, lineHeight: 28, color: colors.ink, textAlign: 'center' },
-  offer: { fontFamily: fonts.black, fontSize: 14, lineHeight: 22, color: colors.ink, textAlign: 'center', marginTop: 4 },
-  free: { backgroundColor: colors.primary },
+  dogTag: { alignItems: 'center', marginBottom: 8, transform: [{ rotate: '-5deg' }] },
+  ring: { width: 20, height: 20, borderRadius: 10, borderWidth: 3, borderColor: colors.ink, marginBottom: -7 },
+  disc: {
+    width: 72,
+    height: 72,
+    borderRadius: 36,
+    borderWidth: 2.5,
+    borderColor: colors.ink,
+    backgroundColor: colors.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  stitch: { position: 'absolute', width: 59, height: 59, borderRadius: 29.5, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.ink },
+  hole: { position: 'absolute', top: 3, width: 8, height: 8, borderRadius: 4, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.paper },
+  dogTagNumber: { fontFamily: fonts.display, fontSize: 27, lineHeight: 32, color: colors.ink, marginTop: 6 },
+  title: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, color: colors.ink, textAlign: 'center' },
+  offerRow: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', alignItems: 'center', columnGap: 5, marginTop: 6 },
+  offer: { fontFamily: fonts.black, fontSize: 14, lineHeight: 22, color: colors.ink },
+  free: { backgroundColor: colors.primary, borderRadius: 7, paddingHorizontal: 7 },
   trail: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 5, marginTop: 8 },
   spot: { alignItems: 'center', gap: 2 },
   pawBox: { height: 62, justifyContent: 'center' },
@@ -104,6 +152,11 @@ const styles = StyleSheet.create({
     paddingVertical: 1,
   },
   more: { fontFamily: fonts.black, color: colors.ink, lineHeight: 62 },
-  left: { fontFamily: fonts.display, fontSize: 20, color: colors.rose, marginTop: 6, textAlign: 'center' },
-  how: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.brownMid, textAlign: 'center', marginTop: 2 },
+  left: { fontFamily: fonts.display, fontSize: 22, color: colors.rose, marginTop: 6, textAlign: 'center' },
+  claim: { alignSelf: 'stretch', marginTop: 10, marginHorizontal: 14 },
+  how: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.brownMid, textAlign: 'center', marginTop: 10 },
+  rule: { alignSelf: 'stretch', height: 2, overflow: 'hidden', marginTop: 12, marginHorizontal: 10 },
+  ruleDash: { height: 6, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.border },
+  perks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', columnGap: 20, marginTop: 10 },
+  perk: { fontFamily: fonts.black, fontSize: 13, color: colors.ink },
 });
