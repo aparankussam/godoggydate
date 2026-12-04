@@ -34,7 +34,7 @@ import SpotsView from '../../components/neighbarkhood/SpotsView';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
-import { newLines, type PostTemplate } from '../../../shared/cityFeed';
+import { GRID_ORDER, newLines, type FeedFilter, type PostTemplate } from '../../../shared/cityFeed';
 
 type PackView = 'days' | 'feed' | 'spots';
 
@@ -64,6 +64,8 @@ export default function PackDaysTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [view, setView] = useState<PackView>('days');
+  // The tile the Neighbarkhood feed is filtered to.
+  const [filter, setFilter] = useState<FeedFilter>('all');
   // The Neighbarkhood post form: shut, asking what kind, or open on a kind.
   const [barking, setBarking] = useState<PostTemplate | 'choose' | false>(false);
   useEffect(() => setBarking(false), [view]);
@@ -93,14 +95,19 @@ export default function PackDaysTab() {
     if (e.contentSize.height - y - e.layoutMeasurement.height < e.layoutMeasurement.height / 2) loadMore.current?.();
   }
 
-  // Notification taps open a view with ?view=; cleared so the same link works again.
-  const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
+  // Links open a view with ?view= and a tile with ?filter=; cleared so the same link works again.
+  const { view: viewParam, filter: filterParam } = useLocalSearchParams<{ view?: string; filter?: string }>();
   useEffect(() => {
     const target = VIEWS.find((v) => v.id === viewParam)?.id;
-    if (!target) return;
-    setView(target);
-    router.setParams({ view: undefined });
-  }, [viewParam]);
+    const tile = GRID_ORDER.find((f) => f === filterParam);
+    if (!target && !tile) return;
+    if (target) setView(target);
+    if (tile) {
+      setFilter(tile);
+      setBarking(false);
+    }
+    router.setParams({ view: undefined, filter: undefined });
+  }, [viewParam, filterParam]);
 
   useFocusEffect(
     useCallback(() => {
@@ -281,6 +288,8 @@ export default function PackDaysTab() {
               <FrontScreen
                 uid={user.uid}
                 city={myCity}
+                filter={filter}
+                onFilter={setFilter}
                 reloadToken={reloadToken}
                 barksNew={barksNew}
                 sheetOpen={sheetOpen}
@@ -423,7 +432,8 @@ export default function PackDaysTab() {
       {view === 'feed' && !barking && !!profile?.city?.trim() && (
         <View style={styles.barkBar}>
           {canHost
-            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking('choose')} />
+            // The form opens on the selected tile's type; All and My Barks ask first.
+            ? <PinkButton label="Bark to your neighbors" onPress={() => setBarking(filter === 'all' || filter === 'mine' ? 'choose' : filter)} />
             : <Text style={type.body}>Finish your dog’s profile to post to your neighbors.</Text>}
         </View>
       )}

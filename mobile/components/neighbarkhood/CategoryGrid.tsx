@@ -9,12 +9,14 @@ import type { CategoryCounts, FeedFilter } from '../../../shared/cityFeed';
 
 interface Props {
   counts: CategoryCounts | null;
+  /** The tile the feed below is filtered to. */
+  selected: FeedFilter;
   /** The number on the My Barks tile. */
   barksNew: number;
   onPress: (type: FeedFilter) => void;
 }
 
-export default function CategoryGrid({ counts, barksNew, onPress }: Props) {
+export default function CategoryGrid({ counts, selected, barksNew, onPress }: Props) {
   const total = gridNewTotal(counts);
   // The spoken label keeps the count and detail the tiles no longer show.
   const tiles = GRID_ORDER.map((type) => {
@@ -34,20 +36,21 @@ export default function CategoryGrid({ counts, barksNew, onPress }: Props) {
   return (
     <View style={styles.grid}>
       {tiles.map((t) => {
-        const all = t.type === 'all';
+        const on = t.type === selected;
+        const tint = t.type === 'all' || t.type === 'mine' ? colors.cream : TEMPLATE_TINTS[t.type];
         return (
           <Pressable
             key={t.type}
             onPress={() => onPress(t.type)}
             accessibilityRole="button"
-            accessibilityState={{ selected: all }}
+            accessibilityState={{ selected: on }}
             accessibilityLabel={t.spoken}
-            accessibilityHint={all ? 'Shows the list of posts' : undefined}
+            accessibilityHint="Filters the posts below"
             style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
           >
-            <View style={[styles.tile, { backgroundColor: t.type === 'all' ? colors.ink : t.type === 'mine' ? colors.cream : TEMPLATE_TINTS[t.type] }]}>
-              <View style={t.empty && styles.empty}><TemplateArt type={t.type} color={all ? colors.cream : colors.ink} /></View>
-              <Text style={[styles.label, all && styles.labelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>{t.label}</Text>
+            <View style={[styles.tile, { backgroundColor: on ? colors.ink : tint }]}>
+              <View style={t.empty && !on && styles.empty}><TemplateArt type={t.type} color={on ? colors.cream : colors.ink} /></View>
+              <Text style={[styles.label, on && styles.labelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>{t.label}</Text>
             </View>
             {t.badge > 0 && (
               <View style={styles.badge}><Text style={styles.badgeText} maxFontSizeMultiplier={1.3}>{t.badge}</Text></View>

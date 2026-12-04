@@ -274,25 +274,6 @@ export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
   return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
 }
 
-/** Neighbors' live posts in the city (one category, or all), for that heading. */
-export async function loadNeighborCount(
-  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate,
-): Promise<number> {
-  const now = Date.now();
-  const only = template ? [where('template', '==', template)] : [];
-  // Count queries can't exclude authors, so fetch these members' posts (30 per `in`) and subtract.
-  const left = [uid, ...Array.from(blocked)];
-  const chunks: string[][] = [];
-  for (let i = 0; i < left.length; i += 30) chunks.push(left.slice(i, i + 30));
-  const [all, ...hidden] = await Promise.all([
-    getCountFromServer(postsQuery(city, ...only, where('expiresAtMs', '>', now))),
-    ...chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))),
-  ]);
-  const mineOrBlocked = hidden.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())))
-    .filter((p) => isPostLive(p, now) && (!template || p.template === template));
-  return Math.max(0, all.data().count - mineOrBlocked.length);
-}
-
 /** This member's live posts, and other members' open posts they answered
  *  (cheers aside) or replied to, latest activity first; and their private chats,
  *  latest message first. */
@@ -420,7 +401,7 @@ export async function respondCityPost(postId: string, kind: ResponseKind | null)
 // When this device last opened each category, for the tiles' "new" counts.
 const SEEN_KEY = 'neighbarkhood.seen';
 
-export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>> {
+async function storedSeen(): Promise<Partial<Record<PostTemplate, number>>> {
   try {
     return JSON.parse((await AsyncStorage.getItem(SEEN_KEY)) ?? '{}') ?? {};
   } catch {
@@ -428,13 +409,18 @@ export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>>
   }
 }
 
-// One write at a time: "All" marks every template at once, and parallel
-// read-then-write calls would keep only the last one.
+// One write at a time, as parallel read-then-write calls would keep only the
+// last one; reads wait, so a count never misses a tile just tapped.
 let seenWrite: Promise<void> = Promise.resolve();
+
+export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>> {
+  await seenWrite;
+  return storedSeen();
+}
 
 export function markCategorySeen(template: PostTemplate): void {
   seenWrite = seenWrite
-    .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await readSeen()), [template]: Date.now() })))
+    .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await storedSeen()), [template]: Date.now() })))
     .catch(() => {});
 }
 

@@ -77,7 +77,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
 
   async function submit() {
     if (!template || postingRef.current) return;
-    if (template === 'sitter_swap' && !swap) { setPostError('Choose Need a sitter or Can help.'); return; }
+    if (template === 'sitter_swap' && !swap) { setPostError('Choose In need or Can help.'); return; }
     const input = { template, text, place, ...(swap ? { swap } : {}) };
     // Checked before the upload, so a missing field doesn't leave a photo behind.
     const fields = validatePostFields(input);

@@ -244,13 +244,13 @@ export function moreEndings(template: PostTemplate): EndingAction[] {
 
 /** Button and confirm-dialog copy; the dialog's other button is "Not now". */
 export const ENDINGS: Record<EndingAction, { label: string; title: string; body: string; confirm: string }> = {
-  answered: { label: 'Got my answer', title: 'Got your answer?', body: 'The post closes and shows as Answered for a day.', confirm: 'Close it' },
-  all_clear: { label: 'All clear', title: 'All clear?', body: 'The post closes and shows as All clear for a day.', confirm: 'Close it' },
-  close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day. Then only you can see it, in Past, for 30 days.', confirm: 'Close it' },
-  cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'Everyone who’s in will be told.', confirm: 'Cancel walk' },
-  gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It shows as gifted to their dog for a day. Your chat turns read-only.', confirm: 'Close it' },
-  sorted: { label: 'Sorted', title: 'All sorted?', body: 'It shows as Sorted for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
-  reunited: { label: 'Reunited', title: 'Reunited?', body: 'It shows as Reunited for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
+  answered: { label: 'Got my answer', title: 'Got your answer?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  all_clear: { label: 'All clear', title: 'All clear?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  close: { label: 'Close', title: 'Close this post?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Everyone who’s in will be told.', confirm: 'Cancel walk' },
+  gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
+  sorted: { label: 'Sorted', title: 'All sorted?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
+  reunited: { label: 'Reunited', title: 'Reunited?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
   delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies and any private chat go with it. This can’t be undone.', confirm: 'Delete' },
 };
 

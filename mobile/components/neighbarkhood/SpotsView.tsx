@@ -9,7 +9,6 @@ import { PaperButton, Slip, type } from '../pack/kit';
 import Composer from './Composer';
 import PostCard from './PostCard';
 import SniffSpots from './SniffSpots';
-import { OwnPostsRow, useNeighbors } from './PostGroups';
 import { MorePosts, usePostPages } from './usePostPages';
 import { markCategorySeen } from '../../lib/cityFeed';
 import { useSession } from '../../lib/session';
@@ -30,7 +29,6 @@ export default function SpotsView({ reloadToken, loadMoreRef }: Props) {
   const { list, failed, moreFailed, load, loadMore } = pages;
   const [composing, setComposing] = useState(false);
   const [reloads, setReloads] = useState(0);
-  const feed = useNeighbors({ uid, city, template: 'recommend', list, all: false, reloadKey: `${reloadToken}.${reloads}` });
 
   useEffect(() => { markCategorySeen('recommend'); }, []);
   useEffect(() => { void load(); }, [load, reloadToken]);
@@ -65,7 +63,6 @@ export default function SpotsView({ reloadToken, loadMoreRef }: Props) {
 
   return (
     <>
-      <OwnPostsRow count={feed.ownLive} />
       <SniffSpots
         uid={uid} reloadToken={reloadToken + reloads}
         onAsk={() => setComposing(true)}
