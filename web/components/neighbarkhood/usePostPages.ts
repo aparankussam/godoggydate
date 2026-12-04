@@ -1,7 +1,7 @@
 'use client';
 // web/components/neighbarkhood/usePostPages.ts
-// One city post list, a page at a time: used by a category screen and the
-// Neighbarkhood home screen.
+// One city post list, a page at a time: used by the Neighbarkhood feed and the
+// Sniff Spots view.
 
 import { useEffect, useRef, useState } from 'react';
 import { loadPostsPage, onPostChanged, onTabVisible, trackPostChanges } from '../../lib/cityFeed';
@@ -21,7 +21,7 @@ interface Options {
   paused?: boolean;
   /** Read again when the member returns to this tab. */
   reloadOnReturn?: boolean;
-  /** Neighbors' posts only: the member's own are listed apart. */
+  /** Neighbors' posts only, for the Sniff Spots requests. */
   excludeOwn?: boolean;
 }
 

@@ -4,7 +4,7 @@
 // filter + limits) and removed straight from Firestore (owner-delete rule);
 // counts live in the public places/ docs, which exist only once >= 3 owners use a place.
 
-import { collection, deleteDoc, doc, getCountFromServer, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
+import { collection, deleteDoc, doc, getDoc, getDocs, limit, query, serverTimestamp, setDoc, where } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
 import type { PackDay } from '../../shared/packDay';
@@ -110,14 +110,6 @@ export async function listNewSpots(cityKey: string, category?: PlaceCategory): P
       return { placeId: d.id, category: s.category as PlaceCategory, name: String(s.name ?? ''), city: String(s.city ?? '') };
     })
     .sort((a, b) => a.name.localeCompare(b.name));
-}
-
-/** Places plus new spots in a city, for the Sniff Spots tile. */
-export async function countCityPlaces(cityKey: string): Promise<number> {
-  const [places, spots] = await Promise.all([
-    getCountFromServer(inCity('places', cityKey)), getCountFromServer(inCity('newSpots', cityKey)),
-  ]);
-  return places.data().count + spots.data().count;
 }
 
 /** Pack Days in a city, past and upcoming (members may read packDays/). Matches

@@ -9,7 +9,8 @@
 //     node scripts/seed-emulator.cjs
 //
 // It WIPES the emulators' Auth accounts and Firestore documents first, so every
-// run starts from the same state. It refuses to run unless all three emulator
+// run starts from the same state. SEED_MANY_WALKS=1 adds walks until Austin has
+// 35, more than one page, for checking the Walkies tab counts. It refuses to run unless all three emulator
 // hosts are set and the project is demo-godoggydate (a "demo-" project can't
 // reach real Google services) and every host is loopback, so it can never write
 // to the live project.
@@ -80,6 +81,12 @@ const POSTS = (now) => [
   ['sitter_swap', 'test_pepper', 'Need a sitter for Pepper next weekend, happy to swap.', '', { swap: 'need' }],
   ['sitter_swap', 'test_biscuit', 'Can watch a small dog on weekday evenings.', '', { swap: 'offer' }],
 ];
+
+// More walks than one page holds (POSTS_PAGE_SIZE). Their author has no account,
+// so the test members stay under maxLivePerAuthor.
+const MANY_WALKS = (now, already) => Array.from({ length: 35 - already }, (_, i) => [
+  'walk_buddy', 'test_walker', `Seeded walk ${i + 1}`, 'Zilker Park', walkStart(now, i % 5, 8 + (i % 12)),
+]);
 
 // [owner, category, name]: Zilker Park has 3 owners (a count); the others are New spots.
 const PLACE_TAGS = [
@@ -152,7 +159,7 @@ async function main() {
   await wipe();
   const photosByUid = {};
   for (const m of MEMBERS) photosByUid[m.uid] = await seedMember(m, now);
-  const dogName = (uid) => MEMBERS.find((m) => m.uid === uid).name;
+  const dogName = (uid) => MEMBERS.find((m) => m.uid === uid)?.name ?? 'Walker';
 
   const created = new Date(now - 10 * DAY_MS).toUTCString();
   const newbie = await admin.auth().importUsers([{
@@ -164,6 +171,7 @@ async function main() {
   const batch = db.batch();
   batch.set(db.doc(`users/${NEWBIE.uid}`), { termsAcceptedAt: Timestamp.fromMillis(now - 10 * DAY_MS), termsVersion: TERMS_VERSION, ageConfirmed18: true });
   const posts = POSTS(now);
+  if (process.env.SEED_MANY_WALKS === '1') posts.push(...MANY_WALKS(now, posts.filter(([template]) => template === 'walk_buddy').length));
   posts.forEach(([template, uid, text, place, extra = {}], i) => {
     const createdAtMs = now - (i + 1) * HOUR_MS;
     batch.set(db.doc(`cityPosts/seed_${String(i + 1).padStart(2, '0')}_${template}`), {
