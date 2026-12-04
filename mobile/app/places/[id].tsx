@@ -13,7 +13,7 @@ import { useSession } from '../../lib/session';
 import { listCityPackDays, reportPlace } from '../../lib/places';
 import { getSpot, spotPlaces, type PlaceDetails } from '../../lib/spots';
 import { formatPackDayWhen } from '../../../shared/packDay';
-import { packDayParks, placeNameSlug, PLACE_CATEGORIES, type PackDayPark } from '../../../shared/places';
+import { PLACE_CATEGORIES, type PackDayPark, packDayParkNamed } from '../../../shared/places';
 import type { Spot } from '../../../shared/spots';
 
 type Events = Awaited<ReturnType<typeof listCityPackDays>>;
@@ -35,9 +35,11 @@ export default function PlaceScreen() {
       const looked = spot ? await spotPlaces([spot]) : undefined;
       if (looked?.error) throw looked.error;
       const place = spot ? looked?.found.get(spot.id) : undefined;
-      if (!spot || !place) { setData(null); return; }
+      if (!spot) { setData(null); return; }
+      // Listed, but Apple gave no details: worth another try, not "gone".
+      if (!place) throw new Error('No details for this listing');
       const events = spot.category === 'park' && city ? await listCityPackDays(city).catch(() => []) : [];
-      setData({ spot, place, park: packDayParks(events, Date.now()).find((p) => p.slug === placeNameSlug(place.name)) });
+      setData({ spot, place, park: packDayParkNamed(events, place.name, Date.now()) });
     } catch {
       setError(true);
     }

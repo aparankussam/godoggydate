@@ -13,7 +13,7 @@ import { loadPost } from '../../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../../lib/packDay';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { useKeyboardScroll } from '../../../lib/keyboards';
-import { canSeePost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../shared/cityFeed';
+import { asPastView, canSeePost, isOpenPost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../shared/cityFeed';
 import type { CityPost } from '../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: PackDayAttendee; blocked: Set<string> }
@@ -69,7 +69,7 @@ export default function CityPostScreen() {
     body = (
       <ScrollView ref={scrollRef} {...scrollProps} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets>
         <PostCard
-          key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={uid} showWho
+          key={data.post.id} post={isOpenPost(data.post, Date.now()) ? data.post : asPastView(data.post)} dog={data.dog} blocked={data.blocked} uid={uid} showWho
           onChanged={(updated) => {
             if (updated) setData((d) => d && { ...d, post: updated });
             void load(); // replaces a running load, which may predate this change or a new block

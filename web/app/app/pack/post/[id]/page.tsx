@@ -16,7 +16,7 @@ import type { User } from '../../../../../lib/auth';
 import { loadPost } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { canSeePost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import { asPastView, canSeePost, isOpenPost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
 import type { CityPost } from '../../../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: Attendee; blocked: Set<string>; canReply: boolean }
@@ -103,7 +103,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
     body = (
       <div className="space-y-3 px-4 pb-10">
         <PostCard
-          key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={user.uid} showWho
+          key={data.post.id} post={isOpenPost(data.post, Date.now()) ? data.post : asPastView(data.post)} dog={data.dog} blocked={data.blocked} uid={user.uid} showWho
           onChanged={(updated) => {
             setData((d) => (updated ? d && { ...d, post: updated } : null));
             reload();

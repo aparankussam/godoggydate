@@ -116,15 +116,16 @@ export function CollapsedBar({ newTotal, barks, siren, onOpen, onBarks }: {
   return (
     // No height of its own, so showing it never moves the page under the reader.
     <div className="sticky top-0 z-30 -mx-4 h-0 lg:-mx-8">
-      <div className="flex items-center gap-2 border-b-2 border-brown bg-cream p-3.5">
-        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] flex-none items-center gap-1.5 whitespace-nowrap rounded-full bg-brown pl-3.5 pr-3 text-left text-[15px] font-black leading-tight text-cream">
-          <Icon name="view-grid" size={18} />
+      <div className="flex flex-wrap items-center gap-2 border-b-2 border-brown bg-cream p-3.5 max-[399px]:gap-1.5 max-[399px]:px-2">
+        <button type="button" aria-haspopup="dialog" onClick={onOpen} className="flex min-h-[44px] flex-none items-center gap-1.5 whitespace-nowrap rounded-full bg-brown pl-3.5 pr-3 max-[399px]:pl-3 max-[399px]:pr-2 text-left text-[15px] font-black leading-tight text-cream">
+          <span className="max-[399px]:hidden"><Icon name="view-grid" size={18} /></span>
           <span>Categories{newTotal > 0 && <span className="max-[399px]:sr-only"> · {newTotal} new</span>}</span>
           <Icon name="chevron-down" size={20} />
         </button>
-        <span className="flex-1" />
-        {siren}
-        <MyBarksButton count={barks} onPress={onBarks} />
+        <div className="ml-auto flex items-center gap-2 max-[399px]:gap-1.5">
+          {siren}
+          <MyBarksButton count={barks} onPress={onBarks} />
+        </div>
       </div>
     </div>
   );

@@ -2,8 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  goHereLine, groupSpots, nearbyLine, spotLine, NEW_SPOT_LABEL, packDayParks, placeCityKey, placeIdFor, PLACE_CATEGORY_KEYS, PLACE_MIN_OWNERS,
-} from './places.ts';
+  goHereLine, groupSpots, nearbyLine, spotLine, NEW_SPOT_LABEL, packDayParks, placeCityKey, placeIdFor, PLACE_CATEGORY_KEYS, PLACE_MIN_OWNERS, samePlaceName, packDayParkNamed } from './places.ts';
 import { PLACE_ICONS } from './placeIcons.ts';
 
 test('the Cloud Functions copy matches shared/places.ts', () => {
@@ -74,4 +73,14 @@ test('"go here" counts only from the privacy threshold', () => {
 test('place tiles use the new icons', async () => {
   const { PLACE_ICONS } = await import('./placeIcons.ts');
   assert.deepEqual(Object.values(PLACE_ICONS), ['medical-bag', 'content-cut', 'bed', 'whistle', 'tree', 'store', 'account-heart', 'map-marker']);
+});
+
+test('a park keeps its Pack Days when Apple names it more fully', () => {
+  assert.equal(samePlaceName('Zilker Park', 'Zilker Metropolitan Park'), true);
+  assert.equal(samePlaceName('Park', 'Zilker Park'), false);
+  assert.equal(samePlaceName('Oak Park', 'Zilker Park'), false);
+  const event = (id: string, placeName: string) => ({ id, placeName, status: 'open', startsAtMs: 10 });
+  const park = packDayParkNamed([event('a', 'Zilker Park'), event('b', 'zilker metropolitan park'), event('c', 'Oak Park')], 'Zilker Metropolitan Park', 5);
+  assert.deepEqual(park?.upcoming.map((e) => e.id), ['a', 'b']);
+  assert.equal(packDayParkNamed([event('c', 'Oak Park')], 'Zilker Park', 5), undefined);
 });

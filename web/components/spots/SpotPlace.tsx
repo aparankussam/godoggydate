@@ -13,7 +13,7 @@ import { useBlocked, useSpotDetails, useWatch } from './hooks';
 import { watchSpot } from '../../lib/spots';
 import { listCityPackDays, placeErrorMessage, reportPlace, type CityPackDay } from '../../lib/places';
 import { getUserDogProfile } from '../../lib/auth';
-import { packDayParks, placeNameSlug, type PackDayPark } from '../../../shared/places';
+import { packDayParkNamed, type PackDayPark } from '../../../shared/places';
 import type { Spot } from '../../../shared/spots';
 
 export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string }) {
@@ -31,7 +31,7 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
     // Pack Days are listed by the member's own city; a bonus, so a failure shows none.
     void getUserDogProfile(uid)
       .then((dog) => (dog?.city?.trim() ? listCityPackDays(dog.city.trim()) : []))
-      .then((events) => { if (active) setPark(packDayParks(events, Date.now()).find((p) => p.slug === placeNameSlug(parkName)) ?? null); })
+      .then((events) => { if (active) setPark(packDayParkNamed(events, parkName, Date.now()) ?? null); })
       .catch(() => undefined);
     return () => { active = false; };
   }, [uid, parkName]);
