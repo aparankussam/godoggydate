@@ -24,7 +24,7 @@ async function loadPinned(city: string, uid: string): Promise<Extra> {
   const leftOut = new Set([...blocked, uid]);
   // By type, so an older warning is not lost behind the first page.
   const pages = await Promise.all(PINNED_TEMPLATES.map((template) => loadPostsPage({ city, template, blocked: leftOut })));
-  const posts = pinnedSafety(pages.flatMap((p) => p.posts), uid, blocked, Date.now());
+  const posts = pinnedSafety(pages.flatMap((p) => p.posts), blocked, Date.now());
   return { posts, blocked, dogs: await loadDogCards([...new Set(posts.map((p) => p.authorUid))]) };
 }
 
@@ -96,7 +96,7 @@ export function useNeighbors({ uid, city, home, template, grouping, list, all, r
   const blocked = list?.blocked ?? extra?.blocked ?? new Set<string>();
   // If the pinned read fails, safety posts list with the rest instead of vanishing.
   const skip = home && !(failed && !extra) ? PINNED_TEMPLATES : [];
-  const pinned = home && extra && uid ? pinnedSafety(extra.posts, uid, blocked, now) : [];
+  const pinned = home && extra ? pinnedSafety(extra.posts, blocked, now) : [];
   // Blocked authors are left out here too. The home waits for its pinned posts
   // (or their failure), so it never calls a street with a warning quiet.
   const theirs = list && (!home || extra || failed)

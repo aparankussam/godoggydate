@@ -1,34 +1,36 @@
-// The Neighbarkhood's category tiles: All, then one per kind of post, with a badge
-// for what is new since you last opened it. Used on the home and in its sheet.
+// The Neighbarkhood's tiles in GRID_ORDER (All, My Barks and one per kind of post),
+// each with a badge for what is new. Used on the home and in its sheet.
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
-import { TEMPLATE_ORDER } from './templates';
 import { TEMPLATE_TINTS, TemplateArt } from './TileArt';
-import { isTileEmpty, POST_TEMPLATES, tileDetail, tileLabel } from '../../../shared/cityFeed';
-import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
+import { GRID_ORDER, gridNewTotal, isTileEmpty, POST_TEMPLATES, tileDetail, tileLabel } from '../../../shared/cityFeed';
+import type { CategoryCounts, FeedFilter } from '../../../shared/cityFeed';
 
-export function newTotal(counts: CategoryCounts | null): number {
-  return counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
+interface Props {
+  counts: CategoryCounts | null;
+  /** The number on the My Barks tile. */
+  barksNew: number;
+  onPress: (type: FeedFilter) => void;
 }
 
-export default function CategoryGrid({ counts, onPress }: { counts: CategoryCounts | null; onPress: (type: PostTemplate | 'all') => void }) {
-  const total = newTotal(counts);
+export default function CategoryGrid({ counts, barksNew, onPress }: Props) {
+  const total = gridNewTotal(counts);
   // The spoken label keeps the count and detail the tiles no longer show.
-  const tiles = [
-    {
-      type: 'all' as const, label: 'All', count: counts?.all, badge: total, empty: counts?.all === 0,
-      detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : total > 0 ? `${total} new` : 'Nothing new',
-    },
-    ...TEMPLATE_ORDER.map((k) => {
-      const c = counts?.byTemplate[k];
-      return {
-        type: k, label: POST_TEMPLATES[k].label, count: c?.count, badge: c?.newCount ?? 0,
-        empty: !!c && isTileEmpty(k, c.count, c.places),
-        detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
-      };
-    }),
-  ];
+  const tiles = GRID_ORDER.map((type) => {
+    if (type === 'all') {
+      const detail = !counts ? '' : counts.all === 0 ? 'Nothing yet' : total > 0 ? `${total} new` : 'Nothing new';
+      return { type, label: 'All', badge: total, empty: counts?.all === 0, spoken: tileLabel('All', counts?.all, detail, total) };
+    }
+    if (type === 'mine') {
+      return { type, label: 'My Barks', badge: barksNew, empty: false, spoken: barksNew > 0 ? `My Barks, ${barksNew} new` : 'My Barks' };
+    }
+    const { label } = POST_TEMPLATES[type];
+    const c = counts?.byTemplate[type];
+    const badge = c?.newCount ?? 0;
+    const detail = c ? tileDetail(type, c.count, c.newCount, c.newest, Date.now()) : '';
+    return { type, label, badge, empty: !!c && isTileEmpty(type, c.count), spoken: tileLabel(label, c?.count, detail, badge) };
+  });
   return (
     <View style={styles.grid}>
       {tiles.map((t) => {
@@ -39,11 +41,11 @@ export default function CategoryGrid({ counts, onPress }: { counts: CategoryCoun
             onPress={() => onPress(t.type)}
             accessibilityRole="button"
             accessibilityState={{ selected: all }}
-            accessibilityLabel={tileLabel(t.label, t.count, t.detail, t.badge)}
+            accessibilityLabel={t.spoken}
             accessibilityHint={all ? 'Shows the list of posts' : undefined}
             style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
           >
-            <View style={[styles.tile, { backgroundColor: t.type === 'all' ? colors.ink : TEMPLATE_TINTS[t.type] }]}>
+            <View style={[styles.tile, { backgroundColor: t.type === 'all' ? colors.ink : t.type === 'mine' ? colors.cream : TEMPLATE_TINTS[t.type] }]}>
               <View style={t.empty && styles.empty}><TemplateArt type={t.type} color={all ? colors.cream : colors.ink} /></View>
               <Text style={[styles.label, all && styles.labelOn]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>{t.label}</Text>
             </View>

@@ -8,16 +8,14 @@ import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
-import CategoryGrid, { newTotal } from './CategoryGrid';
+import CategoryGrid from './CategoryGrid';
 import { NeighborRowView, useNeighbors } from './PostGroups';
 import { TEMPLATE_GLYPHS } from './templates';
 import { MorePosts, usePostPages } from './usePostPages';
 import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
-import { POST_TEMPLATES } from '../../../shared/cityFeed';
-import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
-import { placeCityKey } from '../../../shared/places';
-import { useSession } from '../../lib/session';
+import { gridNewTotal, POST_TEMPLATES } from '../../../shared/cityFeed';
+import type { CategoryCounts, FeedFilter, PostTemplate } from '../../../shared/cityFeed';
 
 /** What a quiet street is invited to post. */
 const FIRST_BARKS: PostTemplate[] = ['walk_buddy', 'ask', 'free_lend'];
@@ -26,6 +24,8 @@ interface Props {
   uid: string;
   city: string | undefined;
   reloadToken: number;
+  /** The number on the My Barks tile. */
+  barksNew: number;
   sheetOpen: boolean;
   onCloseSheet: () => void;
   onNewTotal: (total: number) => void;
@@ -40,7 +40,7 @@ interface Props {
 }
 
 export default function FrontScreen({
-  uid, city, reloadToken, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef, onPost,
+  uid, city, reloadToken, barksNew, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef, onPost,
 }: Props) {
   const [all, setAll] = useState(false);
   const allRef = useRef(all);
@@ -49,9 +49,6 @@ export default function FrontScreen({
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
   const [retry, setRetry] = useState(0);
-  const state = useSession().profile?.state?.trim();
-  // For the Sniff Spots tile's number of places.
-  const cityKey = city && state ? placeCityKey(city, state) : undefined;
   const pages = usePostPages('all', true);
   const { list, load, loadMore, moreFailed, paged } = pages;
   const feed = useNeighbors({ uid, city, home: true, list, all, reloadKey: `${reloadToken}.${retry}` });
@@ -68,7 +65,7 @@ export default function FrontScreen({
           const blocked = await getBlockedUserIds(uid);
           // On its own, so a failed count never hides a lost dog.
           void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
-          const next = await loadCategoryCounts(city, uid, await readSeen(), blocked, cityKey);
+          const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
           if (active) setCounts(next);
         } catch (error) {
           console.warn('Failed to load Neighbarkhood:', error);
@@ -82,7 +79,7 @@ export default function FrontScreen({
         void load();
       }
       return () => { active = false; };
-    }, [uid, city, cityKey, reloadToken, retry, load, asked, paged]),
+    }, [uid, city, reloadToken, retry, load, asked, paged]),
   );
 
   // shortcut: every loaded post is mounted in the tab's one scroller; virtualize if a city outgrows a few pages
@@ -94,7 +91,7 @@ export default function FrontScreen({
   // Too few to show: the next page. loadMore ignores a call while one is running.
   useEffect(() => { if (feed.short && !moreFailed) void loadMore(); });
 
-  const total = newTotal(counts);
+  const total = gridNewTotal(counts);
   useEffect(() => onNewTotal(total), [total, onNewTotal]);
 
   if (!city) {
@@ -106,10 +103,11 @@ export default function FrontScreen({
     );
   }
 
-  function openType(to: PostTemplate | 'all') {
+  function openType(to: FeedFilter) {
     onCloseSheet();
     // "All" is the list already below; it clears no badge.
     if (to === 'all') onShowList();
+    else if (to === 'mine') router.push('/pack/mine');
     else router.push({ pathname: '/pack/city/[type]', params: { type: to } });
   }
 
@@ -120,7 +118,7 @@ export default function FrontScreen({
     <View>
       {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact />)}
       <View style={styles.block} onLayout={({ nativeEvent: { layout } }) => onGridEnd(layout.y + layout.height)}>
-        <CategoryGrid counts={counts} onPress={openType} />
+        <CategoryGrid counts={counts} barksNew={barksNew} onPress={openType} />
       </View>
       {failed && (
         <Slip tone="error" style={styles.block}>
@@ -149,7 +147,7 @@ export default function FrontScreen({
                 <Heading size={22}>Categories</Heading>
                 <PaperButton small label="Close" onPress={onCloseSheet} />
               </View>
-              <CategoryGrid counts={counts} onPress={openType} />
+              <CategoryGrid counts={counts} barksNew={barksNew} onPress={openType} />
             </ScrollView>
           </SafeAreaView>
         </View>

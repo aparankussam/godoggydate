@@ -30,15 +30,23 @@ import PackDayCard from '../../components/PackDayCard';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
 import MyBarksButton from '../../components/neighbarkhood/MyBarksButton';
 import Composer from '../../components/neighbarkhood/Composer';
+import SpotsView from '../../components/neighbarkhood/SpotsView';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
 import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
 import { newLines, type PostTemplate } from '../../../shared/cityFeed';
 
-const VIEWS: { id: 'days' | 'feed'; label: string; blurb?: string }[] = [
+type PackView = 'days' | 'feed' | 'spots';
+
+const VIEWS: { id: PackView; label: string; blurb?: string }[] = [
   { id: 'days', label: 'Pack Days', blurb: 'Open group playdates at a public place. Show up with your dog, meet the neighbors, and find the dogs yours actually clicks with. Free to join.' },
   { id: 'feed', label: 'Neighbarkhood' },
+  { id: 'spots', label: 'Sniff Spots' },
 ];
+
+const GATE_HEADINGS: Record<PackView, string> = {
+  days: 'Sign in to find a Pack Day', feed: 'Sign in to see your neighbors', spots: 'Sign in to see Sniff Spots',
+};
 
 // Why hosting is worth the one tap — under the empty "Host the first one" card.
 const HOST_BENEFITS: { icon: GlyphName; text: string }[] = [
@@ -55,7 +63,7 @@ export default function PackDaysTab() {
   const [error, setError] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
-  const [view, setView] = useState<'days' | 'feed'>('days');
+  const [view, setView] = useState<PackView>('days');
   // The Neighbarkhood post form: shut, asking what kind, or open on a kind.
   const [barking, setBarking] = useState<PostTemplate | 'choose' | false>(false);
   useEffect(() => setBarking(false), [view]);
@@ -79,22 +87,19 @@ export default function PackDaysTab() {
   const collapseAt = () => feedY.current + gridEnd.current - barHeight.current;
 
   function handleScroll({ nativeEvent: e }: NativeSyntheticEvent<NativeScrollEvent>) {
-    if (view !== 'feed') return;
+    if (view === 'days') return;
     const y = e.contentOffset.y;
-    setCollapsed(gridEnd.current > 0 && y > collapseAt());
+    setCollapsed(view === 'feed' && gridEnd.current > 0 && y > collapseAt());
     if (e.contentSize.height - y - e.layoutMeasurement.height < e.layoutMeasurement.height / 2) loadMore.current?.();
   }
 
   // Notification taps open a view with ?view=; cleared so the same link works again.
   const { view: viewParam } = useLocalSearchParams<{ view?: string }>();
   useEffect(() => {
-    // Sniff Spots was a view here; its old links open the Neighbarkhood category.
-    const spots = viewParam === 'spots';
-    const target = spots ? 'feed' : VIEWS.find((v) => v.id === viewParam)?.id;
+    const target = VIEWS.find((v) => v.id === viewParam)?.id;
     if (!target) return;
     setView(target);
     router.setParams({ view: undefined });
-    if (spots) router.push('/pack/city/recommend');
   }, [viewParam]);
 
   useFocusEffect(
@@ -211,7 +216,7 @@ export default function PackDaysTab() {
       <SafeAreaView style={styles.center}>
         <Gingham />
         <View style={styles.gateIcon}><Glyph name="tree" size={40} /></View>
-        <Heading size={26} style={styles.gateTitle}>{view === 'feed' ? 'Sign in to see your neighbors' : 'Sign in to find a Pack Day'}</Heading>
+        <Heading size={26} style={styles.gateTitle}>{GATE_HEADINGS[view]}</Heading>
         <PinkButton label="Sign in or sign up" onPress={() => router.replace('/welcome')} style={styles.gateBtn} />
       </SafeAreaView>
     );
@@ -242,7 +247,6 @@ export default function PackDaysTab() {
           {view === 'days' && canHost && anyEvents && (
             <PaperButton small label="Host one" icon="plus" onPress={handleHost} accessibilityLabel="Host a Pack Day" />
           )}
-          {showHome && <MyBarksButton count={barksNew} />}
         </View>
         {!!blurb && <Text style={styles.subtitle}>{blurb}</Text>}
 
@@ -256,7 +260,10 @@ export default function PackDaysTab() {
               accessibilityLabel={v.label}
               style={[styles.chip, view === v.id && styles.chipOn]}
             >
-              <Text style={[styles.chipText, view === v.id && { color: colors.cream }]}>{v.label}</Text>
+              <Text
+                style={[styles.chipText, view === v.id && { color: colors.cream }]}
+                numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}
+              >{v.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -275,6 +282,7 @@ export default function PackDaysTab() {
                 uid={user.uid}
                 city={myCity}
                 reloadToken={reloadToken}
+                barksNew={barksNew}
                 sheetOpen={sheetOpen}
                 onCloseSheet={() => setSheetOpen(false)}
                 onNewTotal={setNewTotal}
@@ -286,6 +294,8 @@ export default function PackDaysTab() {
             </View>
           )
         )}
+
+        {view === 'spots' && <SpotsView reloadToken={reloadToken} loadMoreRef={loadMore} />}
 
         {view === 'days' && !canHost && events && (
           <Paper style={styles.setupCard}>
@@ -468,7 +478,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignSelf: 'flex-start', gap: 2, padding: 3, marginBottom: 16,
     borderWidth: 2, borderColor: colors.ink, borderRadius: 999, backgroundColor: colors.cream,
   },
-  chip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  chip: { flexShrink: 1, minWidth: 44, minHeight: 44, paddingHorizontal: 12, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: colors.ink },
   chipText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   loadingBox: { paddingVertical: 64, alignItems: 'center' },

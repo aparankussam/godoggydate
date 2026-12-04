@@ -37,7 +37,8 @@ export const PLACE_TINTS: Record<PlaceCategory, string> = {
 
 const SIZE = 30;
 
-export function TemplateArt({ type, color }: { type: PostTemplate | 'all'; color: string }) {
+export function TemplateArt({ type, color }: { type: PostTemplate | 'all' | 'mine'; color: string }) {
+  if (type === 'mine') return <Glyph name="paw" size={SIZE} color={color} />;
   if (type === 'walk_buddy') return <Image source={WALK} style={[styles.walk, { tintColor: color }]} />;
   if (type === 'sitter_swap') {
     return (

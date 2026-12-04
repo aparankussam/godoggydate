@@ -11,7 +11,7 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  applyPostChanges, chatOther, fillPage, gridNewTotal, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
   POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
   validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
@@ -22,7 +22,6 @@ import type {
 import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
 import { milesBetween } from './discover';
-import { countCityPlaces } from './places';
 import { uploadCleanJpegAt } from './storage';
 
 function callable<Req, Res>(name: string) {
@@ -148,14 +147,12 @@ async function loadNextWalk(city: string, blocked: ReadonlySet<string>): Promise
     .find((p) => !p.closedAtMs && isPostLive(p, now) && !blocked.has(p.authorUid));
 }
 
-/** Live and unseen post counts for the category tiles, without blocked authors.
- *  With `cityKey`, Sniff Spots also counts the city's places and new spots. */
+/** Live and unseen post counts for the category tiles, without blocked authors. */
 export async function loadCategoryCounts(
   city: string,
   uid: string,
   seen: Partial<Record<PostTemplate, number>>,
   blocked: ReadonlySet<string>,
-  cityKey?: string,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
@@ -173,9 +170,8 @@ export async function loadCategoryCounts(
       const newest = showsNewest
         ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()) && !p.closedAtMs)
         : template === 'walk_buddy' && liveCount > 0 ? await loadNextWalk(city, blocked) : undefined;
-      const places = template === 'recommend' && cityKey ? await countCityPlaces(cityKey) : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
-      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest, ...(places === undefined ? {} : { places }) }] as const;
+      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
     })),
   ]);
   const counts = subtractOwnUnseen(
@@ -192,12 +188,12 @@ export async function loadCategoryCounts(
   return subtractBlocked(counts, hidden, seen, Date.now());
 }
 
-/** New posts across every category since each was last opened (the Pack Days
+/** New posts across every tile since each was last opened (the Pack Days
  *  link to the Neighbarkhood); 0 when the counts can't be read. */
 export async function loadNewActivityCount(city: string, uid: string, blocked: ReadonlySet<string>): Promise<number> {
   try {
     const counts = await loadCategoryCounts(city, uid, await readSeen(), blocked);
-    return POST_TEMPLATE_KEYS.reduce((sum, template) => sum + counts.byTemplate[template].newCount, 0);
+    return gridNewTotal(counts);
   } catch {
     return 0;
   }
