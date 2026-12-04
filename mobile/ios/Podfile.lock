@@ -5,6 +5,8 @@ PODS:
   - AppAuth/Core (1.7.6)
   - AppAuth/ExternalUserAgent (1.7.6):
     - AppAuth/Core
+  - ApplePlaceSearch (1.0.0):
+    - ExpoModulesCore
   - EXApplication (7.0.8):
     - ExpoModulesCore
   - EXConstants (18.0.13):
@@ -2378,6 +2380,7 @@ PODS:
   - Yoga (0.0.0)
 
 DEPENDENCIES:
+  - ApplePlaceSearch (from `../modules/apple-place-search/ios`)
   - EXApplication (from `../node_modules/expo-application/ios`)
   - EXConstants (from `../node_modules/expo-constants/ios`)
   - EXImageLoader (from `../node_modules/expo-image-loader/ios`)
@@ -2504,6 +2507,8 @@ SPEC REPOS:
     - StripeUICore
 
 EXTERNAL SOURCES:
+  ApplePlaceSearch:
+    :path: "../modules/apple-place-search/ios"
   EXApplication:
     :path: "../node_modules/expo-application/ios"
   EXConstants:
@@ -2724,6 +2729,7 @@ EXTERNAL SOURCES:
 
 SPEC CHECKSUMS:
   AppAuth: d4f13a8fe0baf391b2108511793e4b479691fb73
+  ApplePlaceSearch: c75d3388f3b7a30fcdb2fb677501e17cece1b0f1
   EXApplication: 1e98d4b1dccdf30627f92917f4b2c5a53c330e5f
   EXConstants: fce59a631a06c4151602843667f7cfe35f81e271
   EXImageLoader: 189e3476581efe3ad4d1d3fb4735b7179eb26f05
