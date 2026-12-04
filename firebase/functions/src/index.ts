@@ -1617,6 +1617,7 @@ export const onReportCreated = functions
       chatId?: string;
       placeId?: string;
       lostAlertId?: string;
+      voteId?: string;
       reason?: string;
       source?: string;
     };
@@ -1626,6 +1627,7 @@ export const onReportCreated = functions
     const postId = isSafeDocId(report.postId) ? report.postId : null;
     const chatId = isSafeDocId(report.chatId) ? report.chatId : null;
     const lostAlertId = isSafeDocId(report.lostAlertId) ? report.lostAlertId : null;
+    const voteId = isSafeDocId(report.voteId) ? report.voteId : null;
     // Never a document path here. Older builds sent the place id as targetUserId.
     const placeId = report.source === 'place' ? String(report.placeId ?? report.targetUserId ?? '').slice(0, 300) : null;
 
@@ -1663,6 +1665,7 @@ export const onReportCreated = functions
         chatId,
         placeId,
         lostAlertId,
+        voteId,
         reason: shorten(report.reason),
         source: shorten(report.source),
         alert: alertDecision,
@@ -1759,6 +1762,20 @@ export const onReportCreated = functions
       }
     }
 
+    if (voteId) {
+      try {
+        const voteSnap = await db.doc(`spotVotes/${voteId}`).get();
+        evidence.spotVote = voteSnap.exists ? { id: voteSnap.id, ...voteSnap.data() } : null;
+        // A single reply under the howl being reported.
+        if (isSafeDocId(report.messageId)) {
+          const replySnap = await voteSnap.ref.collection('replies').doc(report.messageId).get();
+          evidence.howlReply = replySnap.exists ? { id: replySnap.id, ...replySnap.data() } : null;
+        }
+      } catch (error) {
+        console.error('onReportCreated: howl snapshot failed', { reportId, voteId, error });
+      }
+    }
+
     let evidenceSaved = false;
     if (Object.keys(evidence).length > 0) {
       try {
@@ -1779,6 +1796,7 @@ export const onReportCreated = functions
         : chatId ? `private chat ${chatId}`
         : placeId ? `place ${placeId}`
         : lostAlertId ? `lost alert ${lostAlertId}`
+        : voteId ? `howl ${voteId}`
           : `match ${matchId ?? 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless
@@ -2534,4 +2552,18 @@ export const { correctOldAppReminderDone } = makeReminderFunctions({ db });
 
 // Lost dog alert (free): alert pushes, thank-yous and sighting pushes, see ./lostDog.ts
 export const { onDogCoverFocus } = (require('./coverFocus') as typeof import('./coverFocus')).makeCoverFocusFunction({ db, photoUrlPolicy });
+// Sniff Spots: suggestions, wags, growls and howls. See ./spots.ts
+const appleMapsPrivateKey = defineSecret('APPLE_MAPS_PRIVATE_KEY');
+const appleMapsKeyId = defineSecret('APPLE_MAPS_KEY_ID');
+const appleMapsTeamId = defineSecret('APPLE_MAPS_TEAM_ID');
+const appleMaps = (require('./appleMaps') as typeof import('./appleMaps')).makeAppleMaps({
+  credentials: () => ({ teamId: appleMapsTeamId.value(), keyId: appleMapsKeyId.value(), privateKey: appleMapsPrivateKey.value() }),
+});
+export const {
+  suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl,
+} = (require('./spots') as typeof import('./spots')).makeSpotFunctions({
+  db, apple: appleMaps, isBlockedEitherWay, photoUrlPolicy, sendOpsAlert,
+  appleSecrets: [appleMapsPrivateKey, appleMapsKeyId, appleMapsTeamId], opsSecrets: [opsAlertWebhookUrl],
+});
+
 export const { onLostAlertCreated, onLostAlertUpdated, onLostSightingCreated } = (require('./lostDog') as typeof import('./lostDog')).makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, photoUrlPolicy });

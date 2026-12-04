@@ -564,6 +564,50 @@ describe('reports', () => {
   });
 });
 
+describe('sniff spots (spots, spotAliases, spotVotes, spotDisputes)', () => {
+  const readable = [
+    'spots/s1', 'spotAliases/vet__I1', 'spotVotes/a__s1', 'spotVotes/a__s1/replies/r1', 'spotVotes/a__s1/upvotes/b',
+  ];
+  const seedAll = () => seed(async (db) => {
+    for (const path of [...readable, 'spotDisputes/d1']) await setDoc(doc(db, path), { uid: 'a', spotId: 's1', wags: 0 });
+  });
+
+  it('members read spots, aliases, votes, replies and upvotes; nobody writes them', async () => {
+    await seedAll();
+    for (const path of readable) {
+      await assertSucceeds(getDoc(doc(google('b'), path)));
+      await assertFails(getDoc(doc(signedOut(), path)));
+      // Not even the member the doc is about.
+      await assertFails(updateDoc(doc(google('a'), path), { wags: 99 }));
+      await assertFails(deleteDoc(doc(google('a'), path)));
+      await assertFails(setDoc(doc(google('a'), `${path}x`), { uid: 'a' }));
+    }
+  });
+
+  it('the app queries work: a city poll, a spot’s howls and their replies', async () => {
+    await seedAll();
+    await assertSucceeds(getDocs(query(collection(google('b'), 'spots'), where('category', '==', 'vet'), where('cityKeys', 'array-contains', 'austin-tx'), orderBy('score', 'desc'))));
+    await assertSucceeds(getDocs(query(collection(google('b'), 'spotVotes'), where('spotId', '==', 's1'))));
+    await assertSucceeds(getDocs(collection(google('b'), 'spotVotes/a__s1/replies')));
+  });
+
+  it('disputes are unreadable and unwritable, even to the filer', async () => {
+    await seedAll();
+    await assertFails(getDoc(doc(google('a'), 'spotDisputes/d1')));
+    await assertFails(updateDoc(doc(google('a'), 'spotDisputes/d1'), { status: 'x' }));
+    await assertFails(deleteDoc(doc(google('a'), 'spotDisputes/d1')));
+    await assertFails(getDocs(query(collection(google('a'), 'spotDisputes'), where('uid', '==', 'a'))));
+    await assertFails(setDoc(doc(google('a'), 'spotDisputes/d2'), { uid: 'a' }));
+  });
+
+  it('howls and replies are reported through reports/, with a capped vote id', async () => {
+    const report = (over) => ({ reporterId: 'a', targetUserId: 'b', reason: 'spam', source: 'howlReply', voteId: 'b__s1', messageId: 'r1', createdAt: new Date(), ...over });
+    await assertSucceeds(setDoc(doc(google('a'), 'reports/h1'), report()));
+    await assertFails(setDoc(doc(google('a'), 'reports/h2'), report({ voteId: text(129) })));
+    await assertFails(setDoc(doc(google('a'), 'reports/h3'), report({ voteId: 7 })));
+  });
+});
+
 describe('where we go (placeTags, places, newSpots, placeAsks)', () => {
   const tag = { ownerId: 'a', placeId: 'austin-tx__vet__dr-patel', category: 'vet', name: 'Dr. Patel', cityKey: 'austin-tx' };
 
