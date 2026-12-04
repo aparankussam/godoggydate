@@ -4,5 +4,5 @@
 import { Redirect } from 'expo-router';
 
 export default function UpdatesScreen() {
-  return <Redirect href="/pack/mine" />;
+  return <Redirect href="/(tabs)/pack?view=feed&filter=mine" />;
 }
