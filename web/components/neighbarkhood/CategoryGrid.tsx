@@ -16,6 +16,7 @@ interface GridProps {
   counts: CategoryCounts | null;
   /** The number on the My Barks tile. */
   barksNew: number;
+  selected: FeedFilter;
   onPress: (type: FeedFilter) => void;
 }
 
@@ -42,8 +43,8 @@ function tileFor(type: FeedFilter, counts: CategoryCounts | null, barksNew: numb
   return { label, newCount, empty: !!c && isTileEmpty(type, c.count), spoken: tileLabel(label, c?.count, detail, newCount) };
 }
 
-/** The eight tiles. All is drawn selected: the posts below already show everything. */
-export default function CategoryGrid({ counts, barksNew, onPress }: GridProps) {
+/** The eight tiles; the one whose posts are below is ringed. */
+export default function CategoryGrid({ counts, barksNew, selected, onPress }: GridProps) {
   return (
     <ul className="mx-auto grid w-full max-w-md grid-cols-4 gap-2">
       {GRID_ORDER.map((type) => {
@@ -51,8 +52,8 @@ export default function CategoryGrid({ counts, barksNew, onPress }: GridProps) {
         return (
           <li key={type} className="min-w-0">
             <button
-              type="button" aria-current={type === 'all' ? 'true' : undefined} aria-label={tile.spoken}
-              onClick={() => onPress(type)} className={TILE} style={tileColors(type)}
+              type="button" aria-pressed={selected === type} aria-label={tile.spoken} onClick={() => onPress(type)}
+              className={`${TILE} ${selected === type ? 'ring-[3px] ring-brown ring-offset-2 ring-offset-cream' : ''}`} style={tileColors(type)}
             >
               <span className={tile.empty ? 'opacity-[0.45]' : ''}>
                 <TemplateArt type={type} color={tileColors(type).color} />

@@ -281,28 +281,6 @@ export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
   return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
 }
 
-/** Neighbors' live posts in the city (one category, or all but `skip`), for "See all N". */
-export async function loadNeighborCount(
-  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate, skip: readonly PostTemplate[] = [],
-): Promise<number> {
-  const now = Date.now();
-  const only = template ? [where('template', '==', template)] : [];
-  // Count queries can't exclude authors, so fetch these members' posts (30 per `in`) and subtract.
-  const excluded = [uid, ...Array.from(blocked)];
-  const chunks: string[][] = [];
-  for (let i = 0; i < excluded.length; i += 30) chunks.push(excluded.slice(i, i + 30));
-  const live = where('expiresAtMs', '>', now);
-  const [all, skipped, hidden] = await Promise.all([
-    getCountFromServer(postsQuery(city, ...only, live)),
-    Promise.all(skip.map((t) => getCountFromServer(postsQuery(city, where('template', '==', t), live)))),
-    Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk))))),
-  ]);
-  const mineOrBlocked = hidden.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())))
-    .filter((p) => isPostLive(p, now) && (!template || p.template === template) && !skip.includes(p.template));
-  const elsewhere = skipped.reduce((n, c) => n + c.data().count, 0);
-  return Math.max(0, all.data().count - elsewhere - mineOrBlocked.length);
-}
-
 /** This member's live posts, and other members' open posts they answered (cheers
  *  aside) or replied to, latest activity first; and their private chats, latest
  *  message first. */

@@ -23,7 +23,8 @@ import Composer from '../../../components/neighbarkhood/Composer';
 import { useNewCount } from '../../../components/neighbarkhood/MyBarksButton';
 import SpotsView from '../../../components/neighbarkhood/SpotsView';
 import type { PackDay } from '../../../../shared/packDay';
-import type { PostTemplate } from '../../../../shared/cityFeed';
+import { GRID_ORDER } from '../../../../shared/cityFeed';
+import type { FeedFilter, PostTemplate } from '../../../../shared/cityFeed';
 import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
 import LostDogButton from '../../../components/LostDogButton';
@@ -74,8 +75,10 @@ function PackTab() {
   const params = useSearchParams();
   const asked = params.get('view');
   const view: View = asked === 'feed' || asked === 'spots' ? asked : 'days';
+  const filter: FeedFilter = GRID_ORDER.find((f) => f === params.get('filter')) ?? 'all';
   useEffect(() => setBarking(null), [view]);
   const pickView = (v: View) => window.history.replaceState(null, '', v === 'days' ? '/app/pack' : `/app/pack?view=${v}`);
+  const pickFilter = (f: FeedFilter) => window.history.replaceState(null, '', `/app/pack?view=feed&filter=${f}`);
 
   useEffect(() => {
     const { auth } = getFirebase();
@@ -215,7 +218,7 @@ function PackTab() {
               )
               : (
                 <FrontScreen
-                  uid={authUser.uid} city={myCity} barks={barks}
+                  uid={authUser.uid} city={myCity} barks={barks} filter={filter} onFilter={pickFilter}
                   onPost={canHost ? setBarking : undefined}
                   siren={profile?.memorialSince ? undefined : <LostDogButton uid={authUser.uid} dogName={dogName} compact round />}
                 />
@@ -348,7 +351,7 @@ function PackTab() {
         // Sits above the phone tab bar; the desktop rail leaves the bottom free.
         <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 mx-auto w-full px-4 py-2 lg:bottom-0 lg:max-w-2xl lg:px-8">
           {canHost
-            ? <button type="button" onClick={() => setBarking('choose')} className="btn-primary min-h-[52px] w-full">Bark to your neighbors</button>
+            ? <button type="button" onClick={() => setBarking(filter === 'all' || filter === 'mine' ? 'choose' : filter)} className="btn-primary min-h-[52px] w-full">Bark to your neighbors</button>
             : <p className="card px-4 py-2 text-[15px] font-extrabold text-brown-mid">Finish your dog&apos;s profile to post to your neighbors.</p>}
         </div>
       )}
