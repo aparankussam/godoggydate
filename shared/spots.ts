@@ -63,6 +63,8 @@ export const HOWL_MAX = 500;
 export const REPLY_MAX = 300;
 /** Edits one vote may carry, so its document can't grow without end. */
 export const SPOT_MAX_EDITS = 50;
+/** Cities one business may be listed in, so its document can't grow without end. */
+export const SPOT_MAX_CITIES = 50;
 /** Businesses in a poll before "See all". */
 export const SPOT_TOP = 5;
 /** Per member, per UTC day. `lookups` caps Apple calls, which share one team quota. */
@@ -73,6 +75,11 @@ export const SPOT_CONTACT_MESSAGE = 'Leave links and contact details out.';
 
 export function isVote(value: unknown): value is Vote {
   return value === 'wag' || value === 'growl';
+}
+
+/** Whether a suggestion or vote from `cityKey` adds that city to a business. */
+export function addsCity(cityKeys: string[], cityKey: string): boolean {
+  return !cityKeys.includes(cityKey) && cityKeys.length < SPOT_MAX_CITIES;
 }
 
 export function spotVoteId(uid: string, spotId: string): string {

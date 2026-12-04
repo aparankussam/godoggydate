@@ -1,5 +1,5 @@
-// Removing Sniff Spots content, shared by the callables, account deletion and
-// scripts/spot-dispute.cjs. Like ./accountCleanup it never imports
+// Removing Sniff Spots content, shared by the callables, account deletion,
+// scripts/spot-dispute.cjs and scripts/spot-remove.cjs. Like ./accountCleanup it never imports
 // firebase-admin or uses FieldValue sentinels, so scripts can run it with their
 // own copy of the library.
 
@@ -37,6 +37,19 @@ export async function removeSpotVote(db: Db, voteId: string): Promise<void> {
       tx.update(spot.ref, tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, vote.get('vote'), null));
     }
   });
+}
+
+/** A takedown: the business and every vote on it go, and its ids stay marked so
+ *  it can't be suggested again. Safe to run again if interrupted. */
+export async function removeSpot(db: Db, spotId: string): Promise<void> {
+  // The business first, so no vote lands while the others go.
+  await db.runTransaction(async (tx) => {
+    const aliases = await tx.get(db.collection('spotAliases').where('spotId', '==', spotId));
+    aliases.docs.forEach((d) => tx.set(d.ref, { removed: true }));
+    tx.delete(db.doc(`spots/${spotId}`));
+  });
+  const votes = await db.collection('spotVotes').where('spotId', '==', spotId).get();
+  for (const vote of votes.docs) await removeSpotVote(db, vote.id);
 }
 
 /** Only the words: howl, edits, replies and their upvotes. The vote still counts. */

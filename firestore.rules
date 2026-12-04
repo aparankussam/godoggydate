@@ -829,7 +829,7 @@ service cloud.firestore {
     }
 
     // ── Sniff Spots (see firebase/functions/src/spots.ts) ────────────────────
-    // Members read spots, their Apple id aliases, votes, replies and upvotes;
+    // Members read spots, their Apple id aliases, votes, replies and their own upvotes;
     // only the callables write. spotDisputes holds a business contact's details
     // and has no rule at all, so no client can read or write it.
     match /spots/{spotId} {
@@ -847,8 +847,9 @@ service cloud.firestore {
         allow read:  if isSignedIn();
         allow write: if false;
       }
+      // Only your own: apps ask "did I upvote this?", and the count is on the vote.
       match /upvotes/{uid} {
-        allow read:  if isSignedIn();
+        allow read:  if isSignedIn() && request.auth.uid == uid;
         allow write: if false;
       }
     }

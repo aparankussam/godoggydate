@@ -41,7 +41,7 @@ export function withEmulatorFake(
   // Checked per call: secret values can only be read inside a running function.
   const pick = () => (env.FUNCTIONS_EMULATOR === 'true' && !Object.values(credentials()).some(Boolean) ? fakeApple : real);
   return {
-    lookupBusiness: (request) => pick().lookupBusiness(request),
-    placeDetails: (placeId) => pick().placeDetails(placeId),
+    lookupBusiness: (request, beforeCall) => pick().lookupBusiness(request, beforeCall),
+    placeDetails: (placeId, beforeCall) => pick().placeDetails(placeId, beforeCall),
   };
 }

@@ -2,14 +2,16 @@
 // Every write is here; firestore.rules lets members read and never write.
 //
 //   spots/{spotId}                     Apple Place IDs, type, cities, totals
-//   spotAliases/{category}__{placeId}  → {spotId}: one business per id and type
+//   spotAliases/{category}__{placeId}  → {spotId}: one business per id and type,
+//                                      or {removed: true} once taken down
 //   spotVotes/{uid}__{spotId}          one member's vote, howl and edits
 //     replies/{id}, upvotes/{uid}
 //   spotDisputes/{id}                  a business's complaint; no client reads
 //
 // Apple's license bars storing map data: nothing here saves, logs or alerts a
 // business's name, address or coordinates (see ./appleMaps.ts). Daily limits are
-// counted in cityQuotas/{uid}_{day}, which cleanupCityFeed already sweeps.
+// counted in cityQuotas/{uid}_{day}, and the team's Apple calls in
+// cityQuotas/appleCalls_{day}, both of which cleanupCityFeed already sweeps.
 
 import * as functions from 'firebase-functions';
 import type { AppleMaps, BusinessQuery, PlaceDetails, VerifiedPlace } from './appleMaps';
@@ -22,7 +24,7 @@ import { isPlaceCategory, placeCityKey } from './placeKeys';
 import type { PlaceCategory } from './placeKeys';
 import { removeFromHowl, removeSpotVote } from './spotData';
 import {
-  HOWL_MAX, isVote, REPLY_MAX, SPOT_DAILY_LIMITS, SPOT_DETAILS_MAX, SPOT_MAX_EDITS, spotVoteId, tally, validateHowl,
+  addsCity, HOWL_MAX, isVote, REPLY_MAX, SPOT_DAILY_LIMITS, SPOT_DETAILS_MAX, SPOT_MAX_EDITS, spotVoteId, tally, validateHowl,
 } from './spotRules';
 import type { Vote } from './spotRules';
 
@@ -31,6 +33,9 @@ const HttpsError = functions.https.HttpsError;
 const APPLE_DOWN = 'Apple Maps isn’t answering right now. Try again in a little while.';
 const NOT_A_BUSINESS = 'Pick a business listing from Apple Maps. A plain address can’t be added.';
 const HOWL_GONE = 'That howl is gone.';
+const REMOVED = 'That business was removed from Sniff Spots, so it can’t be added again.';
+/** Apple allows the whole team 25,000 service calls a day; we stop short of it. */
+export const APPLE_DAILY_CALLS = 20_000;
 const LIMIT_MESSAGE = 'You’ve reached today’s limit for that. Try again tomorrow.';
 const DETAILS_KEPT_MS = 10 * 60 * 1000;
 const DETAILS_KEPT_MAX = 500;
@@ -52,6 +57,11 @@ function requireUid(context: functions.https.CallableContext): string {
   const uid = context.auth?.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
   return uid;
+}
+
+/** A taken-down business leaves its ids behind (scripts/spot-remove.cjs). */
+function assertNotRemoved(alias: FirebaseFirestore.DocumentSnapshot) {
+  if (alias.get('removed')) throw new HttpsError('failed-precondition', REMOVED);
 }
 
 function requireId(value: unknown): string {
@@ -97,18 +107,23 @@ function parsePick(data: { placeId?: unknown; query?: unknown } | undefined): { 
 export function makeSpotFunctions(deps: SpotDeps) {
   const { db, apple, isBlockedEitherWay, photoUrlPolicy, sendOpsAlert } = deps;
 
+  /** The city of a dog profile, which must name one and its state. */
+  function homeCity(dog: FirebaseFirestore.DocumentData | undefined): string {
+    const city = typeof dog?.city === 'string' ? dog.city.trim() : '';
+    const state = typeof dog?.state === 'string' ? dog.state.trim() : '';
+    if (!city || !state) throw new HttpsError('failed-precondition', 'Add your city to your dog’s profile first.');
+    return placeCityKey(city, state);
+  }
+
   /** The caller as a voter: a finished dog profile with a city. */
   async function member(uid: string) {
     const dog = (await db.doc(`dogs/${uid}`).get()).data();
     if (!isCompleteDog(dog)) throw new HttpsError('failed-precondition', 'Finish your dog’s profile first.');
     const text = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-    const city = text(dog?.city);
-    const state = text(dog?.state);
-    if (!city || !state) throw new HttpsError('failed-precondition', 'Add your city to your dog’s profile first.');
     const photos: unknown[] = Array.isArray(dog?.photos) ? dog.photos : [];
     const policy = photoUrlPolicy();
     return {
-      cityKey: placeCityKey(city, state),
+      cityKey: homeCity(dog),
       dogName: text(dog?.name) || 'A dog',
       photoUrl: (photos.find((p) => isOwnStoragePhotoUrl(p, uid, policy)) as string | undefined) ?? '',
     };
@@ -128,6 +143,23 @@ export function makeSpotFunctions(deps: SpotDeps) {
   const claim = (uid: string, field: Quota, limit: number, n = 1) =>
     db.runTransaction(async (tx) => spend(tx, await tx.get(quotaRef(uid)), uid, field, limit, n));
 
+  // One at a time in this instance, so a batch of lookups doesn't fight itself over the counter.
+  let counting: Promise<unknown> = Promise.resolve();
+
+  /** Counts one request to Apple against the team's day, or throws once it's used up. */
+  function countAppleCall(): Promise<void> {
+    // shortcut: one counter document, written per call; shard it if calls near one a second.
+    const next = counting.then(() => db.runTransaction(async (tx) => {
+      const day = pushDayKey(Date.now());
+      const ref = db.doc(`cityQuotas/appleCalls_${day}`);
+      const used = Number((await tx.get(ref)).get('calls') ?? 0);
+      if (used >= APPLE_DAILY_CALLS) throw new Error('The team’s daily Apple Maps cap is reached');
+      tx.set(ref, { day, calls: used + 1 });
+    }));
+    counting = next.catch(() => undefined);
+    return next;
+  }
+
   /** Apple's errors carry no request data (see ./appleMaps.ts), so their message is safe to log. */
   async function askApple<T>(what: string, ask: () => Promise<T>): Promise<T> {
     try {
@@ -140,25 +172,32 @@ export function makeSpotFunctions(deps: SpotDeps) {
 
   const aliasRef = (category: PlaceCategory, placeId: string) => db.doc(`spotAliases/${category}__${encodeURIComponent(placeId)}`);
 
-  /** Adds the member's city, and any ids not seen before, to a spot already read in `tx`. */
-  function joinSpot(tx: FirebaseFirestore.Transaction, spot: FirebaseFirestore.DocumentSnapshot, cityKey: string, ids: string[] = []) {
+  /** Adds the member's city, which spends a suggestion, and any ids not seen before,
+   *  to a spot read in `tx` along with their quota. */
+  function joinSpot(
+    tx: FirebaseFirestore.Transaction, spot: FirebaseFirestore.DocumentSnapshot, quota: FirebaseFirestore.DocumentSnapshot,
+    uid: string, cityKey: string, ids: string[] = [],
+  ) {
     const cityKeys: string[] = spot.get('cityKeys') ?? [];
     const placeIds: string[] = spot.get('placeIds') ?? [];
     const added = ids.filter((id) => !placeIds.includes(id));
-    if (!cityKeys.includes(cityKey) || added.length) {
-      tx.update(spot.ref, { cityKeys: [...new Set([...cityKeys, cityKey])], placeIds: [...placeIds, ...added] });
+    const newCity = addsCity(cityKeys, cityKey);
+    if (newCity) spend(tx, quota, uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
+    if (newCity || added.length) {
+      tx.update(spot.ref, { cityKeys: newCity ? [...cityKeys, cityKey] : cityKeys, placeIds: [...placeIds, ...added] });
     }
   }
 
   async function saveSpot(uid: string, category: PlaceCategory, cityKey: string, found: VerifiedPlace) {
     return db.runTransaction(async (tx) => {
       const aliases = await tx.getAll(...found.ids.map((id) => aliasRef(category, id)));
+      aliases.forEach(assertNotRemoved);
       const knownId = aliases.find((a) => a.exists)?.get('spotId') as string | undefined;
       const known = knownId ? await tx.get(db.doc(`spots/${knownId}`)) : null;
       const quota = await tx.get(quotaRef(uid));
       const spotRef = known?.exists ? known.ref : db.collection('spots').doc();
       if (known?.exists) {
-        joinSpot(tx, known, cityKey, found.ids);
+        joinSpot(tx, known, quota, uid, cityKey, found.ids);
       } else {
         spend(tx, quota, uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
         tx.set(spotRef, {
@@ -179,15 +218,16 @@ export function makeSpotFunctions(deps: SpotDeps) {
     // A listing already here needs no Apple call.
     if (pick.placeId) {
       const alias = await aliasRef(category, pick.placeId).get();
+      assertNotRemoved(alias);
       const spotId = alias.get('spotId') as string | undefined;
       if (spotId && await db.runTransaction(async (tx) => {
-        const spot = await tx.get(db.doc(`spots/${spotId}`));
-        if (spot.exists) joinSpot(tx, spot, cityKey);
+        const [spot, quota] = await tx.getAll(db.doc(`spots/${spotId}`), quotaRef(uid));
+        if (spot.exists) joinSpot(tx, spot, quota, uid, cityKey);
         return spot.exists;
       })) return { spotId, exists: true };
     }
     await claim(uid, 'spotLookups', SPOT_DAILY_LIMITS.lookups);
-    const found = await askApple('suggestSpot', () => apple.lookupBusiness(pick));
+    const found = await askApple('suggestSpot', () => apple.lookupBusiness(pick, countAppleCall));
     if (!found) throw new HttpsError('failed-precondition', NOT_A_BUSINESS);
     return saveSpot(uid, category, cityKey, found);
   });
@@ -203,6 +243,8 @@ export function makeSpotFunctions(deps: SpotDeps) {
       throw new HttpsError('invalid-argument', 'Invalid request.');
     }
     const spotIds = [...new Set(asked.map(requireId))];
+    // Looking needs a city, not a finished profile.
+    homeCity((await db.doc(`dogs/${uid}`).get()).data());
     const now = Date.now();
     for (const [id, kept] of details) if (kept.untilMs <= now) details.delete(id);
     const found = new Map(spotIds.flatMap((id) => (details.has(id) ? [[id, details.get(id)!.value] as const] : [])));
@@ -213,7 +255,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
       await askApple('spotDetails', () => Promise.all(spots.map(async (spot) => {
         let value: PlaceDetails | null = null;
         for (const placeId of (spot.get('placeIds') ?? []) as string[]) {
-          value = await apple.placeDetails(placeId);
+          value = await apple.placeDetails(placeId, countAppleCall);
           if (value) break;
         }
         if (details.size >= DETAILS_KEPT_MAX) details.clear();
@@ -245,7 +287,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
       const cityKeys: string[] = spot.get('cityKeys') ?? [];
       tx.update(spot.ref, {
         ...tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, null, vote),
-        cityKeys: [...new Set([...cityKeys, me.cityKey])],
+        ...(addsCity(cityKeys, me.cityKey) ? { cityKeys: [...cityKeys, me.cityKey] } : {}),
       });
     });
     return { voteId };
@@ -340,6 +382,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
     const upvotes = await db.runTransaction(async (tx) => {
       const [vote, mine, quota] = await tx.getAll(db.doc(`spotVotes/${voteId}`), db.doc(`spotVotes/${voteId}/upvotes/${uid}`), quotaRef(uid));
       requireHowl(vote);
+      if (vote.get('uid') === uid) throw new HttpsError('failed-precondition', 'You can’t upvote your own howl.');
       const count = Number(vote.get('upvotes') ?? 0);
       if (mine.exists) return count;
       spend(tx, quota, uid, 'spotUpvotes', SPOT_DAILY_LIMITS.upvotes);
