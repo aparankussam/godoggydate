@@ -4,5 +4,5 @@
 import { redirect } from 'next/navigation';
 
 export default function UpdatesPage() {
-  redirect('/app/pack/mine');
+  redirect('/app/pack?view=feed&filter=mine');
 }

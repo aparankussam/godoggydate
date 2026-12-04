@@ -125,7 +125,7 @@ export default function PickPage({ params }: { params: { id: string } }) {
   if (data === null) {
     body = (
       <Gate heading="This post doesn’t take a pick right now.">
-        <Link href="/app/pack/mine" className={BUTTON}>Back</Link>
+        <Link href="/app/pack?view=feed&filter=mine" className={BUTTON}>Back</Link>
       </Gate>
     );
   } else if (data) {

@@ -108,6 +108,19 @@ Tapping the My Barks tile shows four tabs above the feed:
 - **(call)** Old app builds keep working against the old data until they are retired.
 - Account deletion must remove the member's votes, howls, edits, replies, upvotes and disputes, and correct the totals.
 
+## 4a. Storage rule (owner's decision, supersedes anything below that conflicts)
+
+Apple's license (Developer Program License Agreement, Attachment 6, 2.5) bars storing map data without written permission; Place IDs are exempt.
+
+- Stored per business: Apple Place ID and known alternate IDs, type, the cities of the members who suggested or voted, totals, and members' own content. **Never** the name, address, coordinates or anything derived from them.
+- Names and addresses are fetched from Apple by Place ID when shown, kept only in short-lived memory. Any screen showing them also shows an Apple map (2.4).
+- A business shows in the poll of every city where a member has suggested or voted for it. This replaces the address-city rule.
+- The server confirms the Place ID is a business before saving.
+- On iPhones below iOS 18 the server finds the Place ID and supplies the details.
+- **(call)** Parks Apple doesn't list can't be added for now: map pins are dropped.
+- **(call)** Ranking ties: more wags, then the earlier suggestion.
+- Lookups count against Apple's shared web quota (25,000 service calls a day). If Apple can't be reached, the poll shows an error with retry.
+
 ## Approaches
 
 **Address lookup (owner chose Apple Maps).**

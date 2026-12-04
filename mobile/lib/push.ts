@@ -280,7 +280,7 @@ export function routeForNotification(data: Record<string, unknown> | null | unde
     case 'cityPost':
       return postId ? `/pack/post/${encodeURIComponent(postId)}` : '/(tabs)/pack?view=feed';
     case 'cityChat':
-      return chatId ? `/pack/chats/${encodeURIComponent(chatId)}` : '/pack/mine';
+      return chatId ? `/pack/chats/${encodeURIComponent(chatId)}` : '/(tabs)/pack?view=feed&filter=mine&tab=private';
     case 'cityfeed':
       return '/(tabs)/pack';
     case 'place_ask':

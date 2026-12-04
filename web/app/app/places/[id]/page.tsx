@@ -72,7 +72,7 @@ function PlaceInner() {
   return (
     <div className="min-h-screen">
       <header className="flex h-14 items-center gap-3 px-4">
-        <Link href="/app/pack/city/recommend" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
+        <Link href="/app/pack?view=spots" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
         <h1 className="font-display text-[26px] leading-none text-brown">{category ? PLACE_CATEGORIES[category].label : 'Place'}</h1>
       </header>
       <div className="space-y-4 p-4 lg:mx-auto lg:max-w-2xl lg:px-8 lg:py-8">
