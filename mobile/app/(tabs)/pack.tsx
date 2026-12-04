@@ -307,7 +307,7 @@ export default function PackDaysTab() {
           )
         )}
 
-        {view === 'spots' && <SpotsView reloadToken={reloadToken} loadMoreRef={loadMore} />}
+        {view === 'spots' && <SpotsView reloadToken={reloadToken} />}
 
         {view === 'days' && !canHost && events && (
           <Paper style={styles.setupCard}>

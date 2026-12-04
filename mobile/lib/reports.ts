@@ -16,7 +16,7 @@ import { trackEvent } from './analytics';
 import { humanName } from '../../shared/safetyWording';
 
 export type ReportReason = 'block' | 'spam' | 'inappropriate';
-export type ReportSource = 'profile' | 'chat' | 'packday' | 'cityfeed' | 'place' | 'lost';
+export type ReportSource = 'profile' | 'chat' | 'packday' | 'cityfeed' | 'place' | 'lost' | 'howl' | 'howlReply';
 
 export interface ReportTarget {
   reporterId: string;
@@ -26,7 +26,7 @@ export interface ReportTarget {
   matchId?: string;
   /** Set when reporting from a Pack Day event, so a moderator can see which one. */
   eventId?: string;
-  /** One Pack Day chat message (with eventId), city reply (with postId) or sighting (with lostAlertId). */
+  /** One Pack Day chat message (with eventId), city reply (with postId), sighting (with lostAlertId) or howl reply (with voteId). */
   messageId?: string;
   /** Set when reporting a city feed post, so a moderator can see which one. */
   postId?: string;
@@ -34,6 +34,8 @@ export interface ReportTarget {
   chatId?: string;
   /** Set when reporting a place; targetUserId is then 'place'. */
   placeId?: string;
+  /** Set when reporting a Sniff Spots howl or a reply under it. */
+  voteId?: string;
   /** Set when reporting from a lost-dog alert. */
   lostAlertId?: string;
 }
@@ -66,6 +68,7 @@ export async function submitReport(target: ReportTarget, reason: ReportReason): 
       ...(target.postId ? { postId: target.postId } : {}),
       ...(target.chatId ? { chatId: target.chatId } : {}),
       ...(target.placeId ? { placeId: target.placeId } : {}),
+      ...(target.voteId ? { voteId: target.voteId } : {}),
       ...(target.lostAlertId ? { lostAlertId: target.lostAlertId } : {}),
       reason,
       source: target.source,

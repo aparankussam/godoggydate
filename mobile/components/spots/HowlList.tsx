@@ -1,0 +1,261 @@
+// "Howls for <business>": what voters wrote, most upvoted first, each with an
+// upvote, one level of replies, report, dispute, and the author's edit and delete.
+
+import { useEffect, useRef, useState } from 'react';
+import { Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { colors } from '../../constants/theme';
+import { Heading, Paper, PaperButton, PinkButton, Slip, Tag, type } from '../pack/kit';
+import { formStyles } from '../neighbarkhood/templates';
+import Sheet from './Sheet';
+import { confirmDeleteVote } from './VoteSheet';
+import {
+  deleteHowlReply, disputeHowl, hasUpvoted, listHowls, listReplies, replyToHowl, upvoteHowl, type Howl, type HowlReply,
+} from '../../lib/spots';
+import { placeErrorMessage } from '../../lib/places';
+import { openReportSheet } from '../../lib/reports';
+import { EDIT_PREFIX, REPLY_MAX, validateHowl, type Vote } from '../../../shared/spots';
+
+export type HowlFilter = 'all' | Vote;
+
+interface Shared {
+  uid: string;
+  blocked: ReadonlySet<string>;
+  /** A finished dog profile: may upvote and reply. */
+  canTalk: boolean;
+  onEdit: () => void;
+  /** A vote was deleted: the poll has changed. */
+  onChanged: () => void;
+}
+
+interface Props extends Shared {
+  spotId: string;
+  name: string;
+  filter: HowlFilter;
+  /** A new one reads the howls again. */
+  version: number;
+}
+
+export default function HowlList({ spotId, name, filter, version, ...shared }: Props) {
+  const { blocked } = shared;
+  const [howls, setHowls] = useState<Howl[] | null>(null);
+  const [error, setError] = useState(false);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    setError(false);
+    listHowls(spotId, blocked)
+      .then((found) => { if (active) setHowls(found); })
+      .catch((e) => { console.warn('Failed to load howls:', e); if (active) setError(true); });
+    return () => { active = false; };
+  }, [spotId, blocked, version, retry]);
+
+  const shown = (howls ?? []).filter((h) => filter === 'all' || h.vote === filter);
+  if (!error && (!howls || howls.length === 0)) return null;
+  return (
+    <View style={styles.list}>
+      <Heading size={20}>Howls for {name}</Heading>
+      {error && (
+        <>
+          <Slip tone="error">We couldn’t load these howls.</Slip>
+          <PaperButton small label="Try again" icon="refresh" onPress={() => setRetry((n) => n + 1)} />
+        </>
+      )}
+      {!error && shown.length === 0 && <Text style={type.soft}>No {filter} howls yet.</Text>}
+      {shown.map((h) => <HowlCard key={`${h.id}.${version}`} howl={h} {...shared} />)}
+    </View>
+  );
+}
+
+function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & { howl: Howl }) {
+  const own = howl.uid === uid;
+  const [upvoted, setUpvoted] = useState<boolean | null>(null); // null until read
+  const [upvotes, setUpvotes] = useState(howl.upvotes);
+  const [replies, setReplies] = useState<HowlReply[] | null>(null); // null while shut
+  const [replyCount, setReplyCount] = useState(howl.replyCount);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [disputing, setDisputing] = useState(false);
+  const busyRef = useRef(false); // state alone lets a same-frame double tap through
+
+  useEffect(() => {
+    let active = true;
+    hasUpvoted(howl.id, uid)
+      .then((on) => { if (active) setUpvoted(on); })
+      .catch((e) => console.warn('Failed to read an upvote:', e));
+    return () => { active = false; };
+  }, [howl.id, uid]);
+
+  async function run(action: () => Promise<void>) {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
+    try {
+      await action();
+    } catch (e) {
+      Alert.alert('That didn’t go through', placeErrorMessage(e, 'Please try again.'));
+    }
+    busyRef.current = false;
+    setBusy(false);
+  }
+
+  const toggleUpvote = () => run(async () => {
+    const result = await upvoteHowl({ voteId: howl.id, on: !upvoted });
+    setUpvoted(!upvoted);
+    setUpvotes(result.upvotes);
+  });
+
+  const openReplies = () => run(async () => setReplies(await listReplies(howl.id, blocked)));
+
+  const sendReply = () => run(async () => {
+    const checked = validateHowl(text, REPLY_MAX);
+    if (!checked.ok) { Alert.alert('That didn’t go through', checked.message); return; }
+    await replyToHowl({ voteId: howl.id, text: checked.value });
+    setText('');
+    setReplyCount((n) => n + 1);
+    setReplies(await listReplies(howl.id, blocked));
+  });
+
+  const removeReply = (replyId: string) => Alert.alert('Delete your reply?', undefined, [
+    { text: 'Keep it', style: 'cancel' },
+    {
+      text: 'Delete', style: 'destructive',
+      onPress: () => void run(async () => {
+        await deleteHowlReply({ voteId: howl.id, replyId });
+        setReplyCount((n) => Math.max(0, n - 1));
+        setReplies((list) => list && list.filter((r) => r.id !== replyId));
+      }),
+    },
+  ]);
+
+  // The count includes blocked members' replies, so with any block it isn't shown.
+  const repliesLabel = replyCount > 0 && blocked.size === 0 ? `Replies · ${replyCount}` : 'Reply';
+
+  return (
+    <Paper style={styles.card}>
+      <View style={styles.head}>
+        {!!howl.photoUrl && <Image source={{ uri: howl.photoUrl }} style={styles.photo} />}
+        <Text style={[type.strong, styles.grow]}>{howl.dogName}</Text>
+        <Tag label={howl.vote === 'wag' ? 'Wag' : 'Growl'} icon={howl.vote === 'wag' ? 'thumb-up-outline' : 'thumb-down-outline'} />
+      </View>
+      {!!howl.howl && <Text style={type.body}>{howl.howl}</Text>}
+      {howl.edits.map((e, i) => (
+        <View key={i}>
+          <Text style={type.body}>{EDIT_PREFIX} {e.text}</Text>
+          <Text style={type.small}>{new Date(e.atMs).toLocaleDateString()}</Text>
+        </View>
+      ))}
+      <View style={styles.buttons}>
+        <PaperButton
+          small label={`Upvote · ${upvotes}`} icon="arrow-up-bold-outline" selected={!!upvoted}
+          disabled={upvoted === null || busy || (!canTalk && !upvoted)} onPress={() => void toggleUpvote()}
+        />
+        <PaperButton small label={repliesLabel} icon="comment-outline" expanded={!!replies} disabled={busy} onPress={() => (replies ? setReplies(null) : void openReplies())} />
+        {own ? (
+          <>
+            <PaperButton small label="Edit" icon="pencil-outline" onPress={onEdit} />
+            <PaperButton small label="Delete" icon="trash-can-outline" onPress={() => confirmDeleteVote(howl.spotId, onChanged)} />
+          </>
+        ) : (
+          <>
+            <PaperButton
+              small label="Report" icon="flag-outline" accessibilityLabel={`Report or block ${howl.dogName}’s human`}
+              onPress={() => openReportSheet({ reporterId: uid, targetUserId: howl.uid, source: 'howl', voteId: howl.id }, { name: howl.dogName })}
+            />
+            <PaperButton small label="Dispute" onPress={() => setDisputing(true)} />
+          </>
+        )}
+      </View>
+      {replies && (
+        <View style={styles.replies}>
+          {replies.map((r) => (
+            <View key={r.id} style={styles.reply}>
+              <Text style={type.strong}>{r.dogName}</Text>
+              <Text style={type.body}>{r.text}</Text>
+              {r.uid === uid ? (
+                <PaperButton small label="Delete reply" disabled={busy} onPress={() => removeReply(r.id)} />
+              ) : (
+                <PaperButton
+                  small label="Report" icon="flag-outline" accessibilityLabel={`Report or block ${r.dogName}’s human`}
+                  onPress={() => openReportSheet({ reporterId: uid, targetUserId: r.uid, source: 'howlReply', voteId: howl.id, messageId: r.id }, { name: r.dogName })}
+                />
+              )}
+            </View>
+          ))}
+          {canTalk ? (
+            <>
+              <Text style={type.small}>Replies are public, with your dog’s name and photo.</Text>
+              <TextInput
+                style={formStyles.input} value={text} onChangeText={setText} maxLength={REPLY_MAX} multiline
+                placeholder="Write a reply" placeholderTextColor={colors.brownMid} accessibilityLabel={`Reply to ${howl.dogName}`}
+              />
+              <PaperButton small label="Send reply" busy={busy} disabled={!text.trim()} onPress={() => void sendReply()} />
+            </>
+          ) : <Text style={type.small}>Finish your dog’s profile to reply.</Text>}
+        </View>
+      )}
+      <Sheet visible={disputing} onClose={() => setDisputing(false)}>
+        <DisputeForm voteId={howl.id} onClose={() => setDisputing(false)} />
+      </Sheet>
+    </Paper>
+  );
+}
+
+const DISPUTE_FIELDS = [
+  { key: 'name', label: 'Your name', max: 80 },
+  { key: 'role', label: 'Your role at the business', max: 80 },
+  { key: 'email', label: 'Contact email', max: 200 },
+  { key: 'reason', label: 'Reason', max: 1000 },
+] as const;
+
+function DisputeForm({ voteId, onClose }: { voteId: string; onClose: () => void }) {
+  const [form, setForm] = useState({ name: '', role: '', email: '', reason: '' });
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function send() {
+    setSending(true);
+    setError(null);
+    try {
+      await disputeHowl({ voteId, ...form });
+      setSent(true);
+    } catch (e) {
+      setError(placeErrorMessage(e, 'We couldn’t send that. Check your connection and try again.'));
+    }
+    setSending(false);
+  }
+
+  return (
+    <>
+      <Heading size={24}>Dispute this howl</Heading>
+      {sent ? <Slip tone="ok">Sent. The howl stays up while we review it.</Slip> : (
+        <>
+          <Text style={type.soft}>For the business it’s about. Only our team sees this, and the howl stays up while we review it.</Text>
+          {DISPUTE_FIELDS.map((f) => (
+            <TextInput
+              key={f.key} style={[formStyles.input, f.key === 'reason' && formStyles.multiline]} maxLength={f.max}
+              value={form[f.key]} onChangeText={(v) => setForm((old) => ({ ...old, [f.key]: v }))}
+              multiline={f.key === 'reason'} placeholder={f.label} placeholderTextColor={colors.brownMid} accessibilityLabel={f.label}
+              keyboardType={f.key === 'email' ? 'email-address' : 'default'} autoCapitalize={f.key === 'email' ? 'none' : 'sentences'}
+            />
+          ))}
+          {error && <Slip tone="error">{error}</Slip>}
+          <PinkButton label="Send dispute" busy={sending} disabled={Object.values(form).some((v) => !v.trim())} onPress={() => void send()} />
+        </>
+      )}
+      <PaperButton small label="Close" onPress={onClose} />
+    </>
+  );
+}
+
+const styles = StyleSheet.create({
+  list: { gap: 10 },
+  card: { gap: 8 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  photo: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.ink },
+  grow: { flex: 1 },
+  buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
+  replies: { gap: 10, paddingLeft: 12, borderLeftWidth: 2, borderColor: colors.ink },
+  reply: { gap: 4, alignItems: 'flex-start' },
+});
