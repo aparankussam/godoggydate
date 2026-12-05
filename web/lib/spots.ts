@@ -6,7 +6,7 @@
 // when shown and kept in this tab's memory for a few minutes. Never put them in
 // storage, analytics, logs or URLs.
 
-import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, onSnapshot, orderBy, query, where } from 'firebase/firestore';
 import type { Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
@@ -64,6 +64,16 @@ export function watchSpotVotes(spotId: string, next: (votes: SpotVote[]) => void
 }
 
 export type HowlReply = SpotReply & { id: string };
+
+/** The most upvoted howl on a business, skipping blocked members; one read without blocks. */
+export async function topHowl(spotId: string, blocked: ReadonlySet<string>): Promise<SpotVote | null> {
+  // shortcut: with blocks, looks only at the top 10; page further if one member blocks that many howlers.
+  const snap = await getDocs(query(
+    collection(db(), 'spotVotes'), where('spotId', '==', spotId), where('howl', '>', ''),
+    orderBy('upvotes', 'desc'), orderBy('createdAtMs', 'desc'), orderBy('howl', 'desc'), limit(blocked.size ? 10 : 1),
+  ));
+  return snap.docs.map((d) => d.data() as SpotVote).find((v) => !blocked.has(v.uid)) ?? null;
+}
 
 export function watchReplies(voteId: string, next: (replies: HowlReply[]) => void, fail: Fail): Unsubscribe {
   return onSnapshot(query(collection(db(), 'spotVotes', voteId, 'replies'), orderBy('createdAtMs', 'asc'), limit(100)),
