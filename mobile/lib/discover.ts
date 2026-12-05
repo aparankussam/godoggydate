@@ -14,6 +14,8 @@ export interface DiscoverDog {
   id: string;
   ownerId: string;
   createdAt?: number;
+  /** The stored creation date; `createdAt` defaults to now when a profile has none. */
+  joinedAt?: number;
   name: string;
   breed: string;
   age: 'puppy' | 'adult' | 'senior';
@@ -180,6 +182,7 @@ function toDiscoverDog(baseDog: DogProfile, id: string, saved: SavedDogProfile):
     id: dog.id,
     ownerId: dog.ownerId,
     createdAt: dog.createdAt,
+    joinedAt: saved.createdAt,
     name: dog.name,
     breed: dog.breed,
     age: dog.age,

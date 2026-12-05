@@ -5,18 +5,20 @@
 // toys. Mirrors mobile/components/discover/Landing.tsx.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useRouter } from 'next/navigation';
 import './discover.css';
 import AnimatedLogo from '../AnimatedLogo';
 import TodayPanel from '../TodayPanel';
 import { Icon } from '../icons';
 import { PawIcon, Tape } from '../DiscoverBits';
-import Radar from './Radar';
+import Radar, { type RadarDog } from './Radar';
 import { FreshBarks, NewToys } from './Strips';
 import {
   countLine, greeting, landingButton, radiusText, usesKm, waitingLine,
 } from '../../../shared/discoverLanding';
 import type { CityPost } from '../../../shared/cityFeed';
-import { DISCOVER_RADIUS_OPTIONS, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
+import { DISCOVER_RADIUS_OPTIONS, milesBetween, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
+import { fetchMatchedDogs, type MatchedDog } from '../../lib/matchedDogs';
 import { deviceLocale, loadFreshBarks, takeFirstOpenToday } from '../../lib/discoverLanding';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
@@ -81,7 +83,29 @@ export default function Landing({
     return () => { active = false; };
   }, [uid, city]);
 
+  // Matched dogs aren't in the deck; the radar shows the ones in range wagging.
+  const [matches, setMatches] = useState<MatchedDog[]>([]);
+  useEffect(() => {
+    let active = true;
+    void fetchMatchedDogs(uid).then((list) => { if (active) setMatches(list); });
+    return () => { active = false; };
+  }, [uid]);
+
+  const router = useRouter();
   const measured = deck?.scope === 'radius';
+  const walkers = new Set(barks.filter((p) => p.template === 'walk_buddy').map((p) => p.authorUid));
+  const radarDog = (d: { id: string; name: string; size?: string; distanceMiles: number; joinedAt?: number; photos?: string[]; coverPhotoIndex?: number | null; coverFocusX?: number | null; coverFocusY?: number | null; ai?: SavedDogProfile['ai'] }): RadarDog => ({
+    id: d.id, name: d.name, size: d.size, distanceMiles: d.distanceMiles, joinedAt: d.joinedAt,
+    photo: getHeroPhoto(d.photos, resolveHeroIndex(d)), focus: getHeroFocus(d), walking: walkers.has(d.id),
+  });
+  const nearbyMatches = measured ? matches.flatMap(({ dogId, name, profile: other }) => {
+    if (!other || other.memorialSince || dogs.some((d) => d.id === dogId)) return [];
+    const distanceMiles = milesBetween(profile, other);
+    if (distanceMiles < 0 || distanceMiles > radiusMiles) return [];
+    return [{ ...radarDog({ ...other, id: dogId, name, distanceMiles, joinedAt: other.createdAt }), matched: true }];
+  }) : [];
+  // A dog with no measured distance (-1) is never placed; it counts towards "+N".
+  const radar = [...dogs.map((d) => ({ ...radarDog(d), distanceMiles: measured ? d.distanceMiles : -1 })), ...nearbyMatches];
   const within = measured ? dogs.filter((d) => d.distanceMiles >= 0).length : 0;
   const others = measured ? dogs.filter((d) => d.distanceMiles < 0) : dogs;
   const place = others.length && others.every((d) => d.locality === 'city')
@@ -129,7 +153,12 @@ export default function Landing({
       {deck && (
         <section aria-labelledby="whos-nearby" className="mt-4 rounded-[18px] border-2 border-brown bg-cream px-3 pb-2 pt-3 shadow-[0_5px_0_rgba(42,31,74,0.15)]">
           <h2 id="whos-nearby" className="mb-2 font-display text-[22px] leading-none">Who’s nearby</h2>
-          <Radar dogs={dogs} km={km} onDog={onSniff} onMore={() => onSniff()} />
+          <Radar
+            dogs={radar}
+            km={km}
+            onDog={(dog) => (dog.matched ? router.push(`/app/pack/dog/${dog.id}`) : onSniff(dogs.find((d) => d.id === dog.id)))}
+            onMore={() => onSniff()}
+          />
           {line && <p data-testid="radar-count" className="mt-1 text-center text-[15px] font-black">{line}</p>}
           {measured && (
             <div className="text-center">

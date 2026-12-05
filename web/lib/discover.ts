@@ -18,6 +18,8 @@ export interface DiscoverFeedDog {
   firestoreId: string;
   ownerId: string;
   createdAt?: number;
+  /** The stored creation date; `createdAt` defaults to now when a profile has none. */
+  joinedAt?: number;
   name: string;
   breed: string;
   age: string;
@@ -123,6 +125,7 @@ function toFeedDog(
     firestoreId: candidate.id,
     ownerId: candidate.ownerId,
     createdAt: candidate.createdAt,
+    joinedAt: (candidate as { joinedAt?: number }).joinedAt,
     name: candidate.name,
     breed: candidate.breed,
     age: candidate.age,
@@ -171,7 +174,7 @@ const BAND_QUERY_LIMIT = 60;
 const BAND_MILES = 100;
 const MILES_PER_DEGREE_LAT = 69;
 
-type Candidate = DogProfile & { city?: string; state?: string };
+type Candidate = DogProfile & { city?: string; state?: string; joinedAt?: number };
 
 interface CandidateCache {
   key: string;
@@ -335,6 +338,7 @@ function withArrays(data: SavedDogProfile): SavedDogProfile {
 function asCandidate(id: string, saved: SavedDogProfile): Candidate {
   return {
     ...toFullProfile(saved, id),
+    joinedAt: saved.createdAt,
     city: saved.city?.trim() || undefined,
     state: saved.state?.trim().toUpperCase() || undefined,
   };

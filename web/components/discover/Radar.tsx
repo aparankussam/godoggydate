@@ -1,33 +1,61 @@
 'use client';
 // web/components/discover/Radar.tsx
 // "Who's nearby": a blue half circle with three dashed rings, a pink inner zone
-// and a pulse. Dogs sit at their real distance and a random bearing, so it never
-// hints where anyone lives. Mirrors mobile/components/discover/Radar.tsx.
+// and a pulse. Cartoon dogs with a photo-and-name badge sit at their real
+// distance and a random bearing, so it never hints where anyone lives. Mirrors
+// mobile/components/discover/Radar.tsx.
 
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { countLabel, inUnit, radarAngles, radarDogs, radarPoint, radarRings, RING_AT } from '../../../shared/discoverLanding';
-import type { DiscoverFeedDog } from '../../lib/discover';
-import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
+import { isNewDog } from '../../../shared/cartoonDog';
 import { PawIcon } from '../DiscoverBits';
+import CartoonDog from './CartoonDog';
+
+export interface RadarDog {
+  id: string;
+  name: string;
+  size?: string;
+  distanceMiles: number;
+  joinedAt?: number;
+  photo: string | null;
+  focus?: string;
+  /** Already matched: not one of the dogs to meet. */
+  matched?: boolean;
+  /** Has a live Walkies bark. */
+  walking?: boolean;
+}
 
 // Bearings last for the visit: a dog doesn't jump about between renders.
 let bearings: Record<string, number> = {};
 
 export default function Radar({ dogs, km, onDog, onMore }: {
-  dogs: DiscoverFeedDog[];
+  /** The dogs to meet, and any matched dogs in range. */
+  dogs: RadarDog[];
   km: boolean;
-  onDog: (dog: DiscoverFeedDog) => void;
+  onDog: (dog: RadarDog) => void;
   onMore: () => void;
 }) {
-  const { shown, extra } = radarDogs(dogs.map((dog) => ({ id: dog.id, distanceMiles: dog.distanceMiles, createdAt: dog.createdAt, dog })));
-  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles!, km) : null);
+  const { shown } = radarDogs(dogs);
+  const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
+  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
   bearings = radarAngles(shown.map((d) => d.id), bearings);
   const unit = km ? 'km' : 'mi';
+  const now = Date.now();
+
+  // The dogs move only while the radar is on screen.
+  const box = useRef<HTMLDivElement>(null);
+  const [moving, setMoving] = useState(false);
+  useEffect(() => {
+    if (!box.current) return;
+    const watch = new IntersectionObserver(([entry]) => setMoving(entry.isIntersecting));
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, []);
 
   return (
-    <div className="relative mx-auto w-full max-w-sm">
-      {/* The box is the half circle (2:1); the padding keeps low tokens whole. */}
-      <div className="relative pb-5">
+    <div ref={box} data-moving={moving} className="relative mx-auto w-full max-w-sm">
+      {/* The box is the half circle (2:1); the padding keeps tokens whole. */}
+      <div className="relative pb-7 pt-5">
         <div className="relative aspect-[2/1] w-full">
           <svg aria-hidden="true" viewBox="0 0 200 100" className="absolute inset-0 h-full w-full overflow-visible">
             <path d="M0 100A100 100 0 0 1 200 100Z" fill="#8FC9F2" stroke="#2A1F4A" strokeWidth="1.2" />
@@ -40,24 +68,30 @@ export default function Radar({ dogs, km, onDog, onMore }: {
           </svg>
           {/* Ring distances, along the base. */}
           {rings.map((ring, i) => (
-            <span key={ring} aria-hidden="true" className="absolute top-full mt-0.5 -translate-x-1/2 text-[10px] font-black text-brown-mid" style={{ left: `${50 + RING_AT[i] * 50}%` }}>
+            <span key={ring} aria-hidden="true" className="absolute top-full mt-3 -translate-x-1/2 text-[10px] font-black text-brown-mid" style={{ left: `${50 + RING_AT[i] * 50}%` }}>
               {ring}{i === 2 ? ` ${unit}` : ''}
             </span>
           ))}
           <ul>
-            {shown.map(({ id, dog, distanceMiles }) => {
-              const at = radarPoint(inUnit(distanceMiles!, km), rings, bearings[id]);
-              const away = Math.round(inUnit(distanceMiles!, km));
+            {shown.map((dog) => {
+              const at = radarPoint(inUnit(dog.distanceMiles, km), rings, bearings[dog.id]);
+              const away = Math.round(inUnit(dog.distanceMiles, km));
+              const sparkling = isNewDog(dog.joinedAt, now);
+              const notes = [dog.matched ? 'matched' : '', dog.walking ? 'out for walkies' : '', sparkling ? 'new here' : ''].filter(Boolean);
               return (
-                <li key={id} className="absolute -translate-x-1/2 translate-y-1/2" style={{ left: `${50 + at.x * 50}%`, bottom: `${at.y * 100}%` }}>
+                // Closer to the base draws on top.
+                <li key={dog.id} className="absolute -translate-x-1/2 translate-y-1/2" style={{ left: `${50 + at.x * 50}%`, bottom: `${at.y * 100}%`, zIndex: Math.round((1 - at.y) * 100) }}>
                   <button
                     type="button"
                     onClick={() => onDog(dog)}
-                    aria-label={`${dog.name}, ${away < 1 ? `under 1 ${unit}` : `${away} ${unit}`} away. Open their card`}
-                    title={dog.name}
-                    className="flex h-11 w-11 items-center justify-center"
+                    aria-label={`${[dog.name, ...notes].join(', ')}, ${away < 1 ? `under 1 ${unit}` : `${away} ${unit}`} away. Open their ${dog.matched ? 'page' : 'card'}`}
+                    className="flex min-h-11 min-w-11 flex-col items-center"
                   >
-                    <TokenFace dog={dog} />
+                    {/* Dogs face the middle. */}
+                    <span className={`flex h-[40px] items-end ${at.x > 0 ? '-scale-x-100' : ''}`}>
+                      <CartoonDog id={dog.id} size={dog.size} matched={dog.matched} walking={dog.walking} sparkling={sparkling} moving={moving} />
+                    </span>
+                    <Badge dog={dog} />
                   </button>
                 </li>
               );
@@ -79,17 +113,19 @@ export default function Radar({ dogs, km, onDog, onMore }: {
   );
 }
 
-function TokenFace({ dog }: { dog: DiscoverFeedDog }) {
+function Badge({ dog }: { dog: RadarDog }) {
   const [broken, setBroken] = useState(false);
-  const photo = getHeroPhoto(dog.photos, resolveHeroIndex(dog));
   return (
-    <span className="flex h-10 w-10 items-center justify-center overflow-hidden rounded-full border-[3px] border-white bg-cream text-brown shadow-[0_0_0_1.5px_#2A1F4A]">
-      {photo && !broken ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={photo} alt="" onError={() => setBroken(true)} className="h-full w-full object-cover" style={{ objectPosition: getHeroFocus(dog) ?? '50% 30%' }} />
-      ) : (
-        <PawIcon size={20} />
-      )}
+    <span className="-mt-0.5 flex max-w-[76px] items-center gap-1 rounded-full border-[1.5px] border-brown bg-cream py-px pl-px pr-1.5 text-brown">
+      <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-note">
+        {dog.photo && !broken ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={dog.photo} alt="" onError={() => setBroken(true)} className="h-full w-full object-cover" style={{ objectPosition: dog.focus }} />
+        ) : (
+          <PawIcon size={11} />
+        )}
+      </span>
+      <span className="truncate text-[10px] font-black leading-4">{dog.name}</span>
     </span>
   );
 }

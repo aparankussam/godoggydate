@@ -48,7 +48,7 @@ test('rings zoom to fit', () => {
 test('six closest measured dogs, newer on ties, the rest are +N', () => {
   const dogs = [9, 8, 7, 6, 5, 4, 3].map((d) => ({ id: String(d), distanceMiles: d }));
   const { shown, extra } = radarDogs([
-    ...dogs, { id: 'new', distanceMiles: 3, createdAt: 5 }, { id: 'unmeasured' }, { id: 'sentinel', distanceMiles: -1 },
+    ...dogs, { id: 'new', distanceMiles: 3, joinedAt: 5 }, { id: 'unmeasured' }, { id: 'sentinel', distanceMiles: -1 },
   ]);
   assert.deepEqual(shown.map((d) => d.id), ['new', '3', '4', '5', '6', '7']);
   assert.equal(extra, 4);

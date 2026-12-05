@@ -36,7 +36,8 @@ export function radarRings(farthest: number | null): readonly [number, number, n
 
 export const RADAR_MAX_DOGS = 6;
 
-export interface RadarCandidate { id: string; distanceMiles?: number; createdAt?: number }
+/** `joinedAt` is the stored creation date; unset when the profile has none. */
+export interface RadarCandidate { id: string; distanceMiles?: number; joinedAt?: number }
 
 const measured = (dog: RadarCandidate) => typeof dog.distanceMiles === 'number' && dog.distanceMiles >= 0;
 
@@ -44,7 +45,7 @@ const measured = (dog: RadarCandidate) => typeof dog.distanceMiles === 'number' 
 export function radarDogs<T extends RadarCandidate>(dogs: readonly T[]): { shown: T[]; extra: number } {
   const shown = dogs
     .filter(measured)
-    .sort((a, b) => a.distanceMiles! - b.distanceMiles! || (b.createdAt ?? 0) - (a.createdAt ?? 0))
+    .sort((a, b) => a.distanceMiles! - b.distanceMiles! || (b.joinedAt ?? 0) - (a.joinedAt ?? 0))
     .slice(0, RADAR_MAX_DOGS);
   return { shown, extra: dogs.length - shown.length };
 }
