@@ -71,6 +71,18 @@ test('bearings are random, kept, kept apart and inside the half circle', () => {
   assert.ok(Object.keys(crowd).length >= 2 && Object.keys(crowd).length < 6);
 });
 
+test('a bad early pick never leaves later dogs overlapping', () => {
+  const rings = [10, 25, 50] as const;
+  const dogs = ['a', 'b', 'c'].map((id) => ({ id, distance: 20 }));
+  for (let run = 0; run < 2000; run++) {
+    const angles = radarAngles(dogs, rings, {});
+    const at = dogs.map((d) => radarPoint(d.distance, rings, angles[d.id]));
+    for (let i = 0; i < at.length; i++) {
+      for (let j = i + 1; j < at.length; j++) assert.ok(Math.abs(at[i].x - at[j].x) >= 0.46 || Math.abs(at[i].y - at[j].y) >= 0.37, `run ${run}`);
+    }
+  }
+});
+
 test('a dog sits between the rings its real distance falls between', () => {
   const at = (d: number) => radarPoint(d, [10, 25, 50], 90).y;
   const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);

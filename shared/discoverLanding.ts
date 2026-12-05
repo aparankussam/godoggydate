@@ -71,19 +71,39 @@ const TOKEN = { w: 0.46, h: 0.37 };
 /** Below this much room a token would be mostly covered. */
 const MIN_ROOM = 0.5;
 
+/** Tries at a layout before settling for one where tokens overlap. */
+const LAYOUTS = 25;
+
 /** A bearing per dog, kept for as long as `previous` is. Tried in random order,
- *  the first that doesn't cover another dog wins; a dog with no usable spot gets
- *  none and counts towards "+N". It comes from `random` and the
- *  drawn distances alone, never from coordinates, so the radar can't point at a
- *  home. */
+ *  the first that doesn't cover another dog wins; a layout that leaves any dog
+ *  covered is drawn again. A dog with no usable spot gets none and counts towards
+ *  "+N". It comes from `random` and the drawn distances alone, never from
+ *  coordinates, so the radar can't point at a home. */
 export function radarAngles(
   dogs: readonly { id: string; distance: number }[],
   rings: readonly [number, number, number],
   previous: Readonly<Record<string, number>>,
   random: () => number = Math.random,
 ): Record<string, number> {
+  let kept = layout(dogs, rings, previous, random);
+  for (let i = 1; i < LAYOUTS && !kept.clear; i++) {
+    const next = layout(dogs, rings, previous, random);
+    const more = Object.keys(next.angles).length - Object.keys(kept.angles).length;
+    if (next.clear || more > 0 || (more === 0 && next.tightest > kept.tightest)) kept = next;
+  }
+  return kept.angles;
+}
+
+function layout(
+  dogs: readonly { id: string; distance: number }[],
+  rings: readonly [number, number, number],
+  previous: Readonly<Record<string, number>>,
+  random: () => number,
+): { angles: Record<string, number>; tightest: number; clear: boolean } {
   const out: Record<string, number> = { ...previous };
   const placed = dogs.filter((d) => d.id in out).map((d) => radarPoint(d.distance, rings, out[d.id]));
+  let tightest = 2;
+  let left = 0;
   for (const dog of dogs) {
     if (dog.id in out) continue;
     const choices = Array.from({ length: 25 }, (_, i) => ({ angle: 18 + i * 6, order: random() })).sort((a, b) => a.order - b.order);
@@ -95,11 +115,12 @@ export function radarAngles(
       if (room > best.room) best = { angle, room };
       if (room >= 1) break;
     }
-    if (best.room < MIN_ROOM) continue;
+    if (best.room < MIN_ROOM) { left += 1; continue; }
+    tightest = Math.min(tightest, best.room);
     out[dog.id] = best.angle;
     placed.push(radarPoint(dog.distance, rings, best.angle));
   }
-  return out;
+  return { angles: out, tightest, clear: !left && tightest >= 1 };
 }
 
 export function greeting(hour: number): string {
