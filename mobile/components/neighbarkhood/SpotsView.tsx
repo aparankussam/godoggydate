@@ -14,6 +14,7 @@ import SpotPoll, { type PollRow } from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
 import VoteSheet from '../spots/VoteSheet';
 import { listMyVotes, listSpots, spotPlaces, type Howl, type PlaceDetails } from '../../lib/spots';
+import { getBlockedUserIds } from '../../lib/blocks';
 import { placeErrorMessage } from '../../lib/places';
 import { useSession } from '../../lib/session';
 import { placeCityKey, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, type PlaceCategory } from '../../../shared/places';
@@ -26,7 +27,7 @@ const FILTERS = [
 ];
 
 interface Loaded {
-  filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>;
+  filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>; hasBlocks: boolean;
   /** Some listings couldn't be looked up. */
   lookupError: string | null;
 }
@@ -53,8 +54,9 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
     const run = ++latest.current;
     setFailed(null);
     try {
-      const [mine, lists] = await Promise.all([
+      const [mine, blocked, lists] = await Promise.all([
         listMyVotes(uid),
+        getBlockedUserIds(uid),
         // All: each type's top business; types with none drop out.
         filter ? listSpots(filter, cityKey).then((list) => [list])
           : Promise.all(PLACE_CATEGORY_KEYS.map((c) => listSpots(c, cityKey, 20).then((list) => list.slice(0, 1)))),
@@ -64,7 +66,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
       const { found, error } = await spotPlaces(shown);
       const rows = shown.map((spot) => ({ spot, place: found.get(spot.id) }));
       const lookupError = error ? placeErrorMessage(error, 'We couldn’t get these listings from Apple Maps. Try again.') : null;
-      if (run === latest.current) setData({ filter, rows, total: all.length, mine, lookupError });
+      if (run === latest.current) setData({ filter, rows, total: all.length, mine, hasBlocks: blocked.size > 0, lookupError });
     } catch (error) {
       // Without the error itself: nothing about a business is logged.
       console.warn('Failed to load Sniff Spots');
@@ -132,7 +134,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
           {current.rows.length === 0 && !failed && (
             <Slip tone="info">{filter ? 'Nobody has suggested one here yet. Be the first.' : 'No spots here yet. Pick a type to suggest one.'}</Slip>
           )}
-          <SpotPoll rows={current.rows} mine={current.mine} showType={!filter} onVote={profileComplete ? vote : undefined} />
+          <SpotPoll rows={current.rows} mine={current.mine} showType={!filter} hasBlocks={current.hasBlocks} onVote={profileComplete ? vote : undefined} />
           {filter && !expanded && current.total > SPOT_TOP && (
             <PaperButton small label={`See all ${current.total}`} onPress={() => setExpanded(true)} />
           )}

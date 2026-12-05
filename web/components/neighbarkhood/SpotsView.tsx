@@ -12,7 +12,7 @@ import { CREAM, INK, PLACE_COLORS, PlaceArt } from './TileArt';
 import SpotMap from '../spots/SpotMap';
 import SpotRow from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
-import { useSpotDetails, useWatch } from '../spots/hooks';
+import { useSpotDetails, useWatch, useBlocked } from '../spots/hooks';
 import { watchCitySpots } from '../../lib/spots';
 import { placeErrorMessage } from '../../lib/places';
 import { SPOT_TOP, type Spot } from '../../../shared/spots';
@@ -77,6 +77,7 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
   // All shows the top business of each type that has one.
   const ranked = category ? value?.[0] ?? [] : (value ?? []).flatMap((spots) => spots.slice(0, 1));
   const shown = category && !seeAll ? ranked.slice(0, SPOT_TOP) : ranked;
+  const blocked = useBlocked(uid);
   const details = useSpotDetails(shown);
   const max = Math.max(0, ...shown.flatMap((s) => [s.wags, s.growls]));
   // Nothing is listed until Apple has been asked about it.
@@ -109,7 +110,7 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
       {known.length > 0 && <SpotMap points={points} />}
       {known.length < shown.length && !details.error && <p role="status" className={`text-center ${NOTE}`}>Looking up listings…</p>}
       <ul className="space-y-2">
-        {known.map((s) => <SpotRow key={s.id} uid={uid} spot={s} info={details.found.get(s.id) ?? null} max={max} showType={!category} />)}
+        {known.map((s) => <SpotRow key={s.id} uid={uid} spot={s} info={details.found.get(s.id) ?? null} max={max} showType={!category} hasBlocks={!blocked || blocked.size > 0} />)}
       </ul>
       {category && !seeAll && ranked.length > SPOT_TOP && (
         <button type="button" className="chip min-h-[44px] px-4" onClick={() => setSeeAll(true)}>See all {ranked.length}</button>

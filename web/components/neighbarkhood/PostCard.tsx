@@ -291,7 +291,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
       className={BAR_PINK}
     >
       {mine === kind && <Icon name="check" />}
-      {responseLabel(post, kind)}
+      {responseLabel(post, kind) || 'Remove my answer'}
     </button>
   );
   const pink = offered.pink ? answerButton(offered.pink)

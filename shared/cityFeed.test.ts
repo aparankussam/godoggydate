@@ -714,7 +714,7 @@ test('card answers: one in the bar, Heads Up on its own row, Cheer once closed',
   assert.deepEqual(cardAnswers({ ...other, post: picked }), { row: [], pink: null });
   assert.deepEqual(cardAnswers({ ...other, mine: 'want', post: picked }), { row: [], pink: 'want' });
   // A stored 'seen' on Found a Dog, from before it was dropped.
-  assert.deepEqual(cardAnswers({ ...other, mine: 'seen', post: { ...live, template: 'found_dog' } }), { row: [], pink: 'mine' });
+  assert.deepEqual(cardAnswers({ ...other, mine: 'seen', post: { ...live, template: 'found_dog' } }), { row: [], pink: 'seen' });
   assert.equal(responseLabel({ template: 'found_dog' }, 'seen'), '');
   assert.equal(responseLabel({ template: 'ask' }, 'same'), 'Me too');
   assert.equal(responseLabel({ template: 'heads_up' }, 'seen'), 'Saw it too');

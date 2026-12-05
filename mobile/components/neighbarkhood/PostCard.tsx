@@ -259,7 +259,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
 
   const answerButton = (kind: ResponseKind) => (
     <PinkButton
-      key={kind} {...barButton} label={responseLabel(post, kind)} selected={mine === kind}
+      key={kind} {...barButton} label={responseLabel(post, kind) || 'Remove my answer'} selected={mine === kind}
       icon={mine === kind ? 'check' : undefined} style={styles.barHalf}
       disabled={!answers || saving} onPress={() => void answer(kind)}
     />

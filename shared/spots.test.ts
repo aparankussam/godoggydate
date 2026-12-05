@@ -49,6 +49,7 @@ test('a vote has words once it carries a howl or an edit', () => {
 });
 
 test('the list’s howl line, with and without a stored count', () => {
+  assert.deepEqual(howlLine({ howls: 3, wags: 3, growls: 0 }, true), { text: 'See howls', link: true });
   const line = (howls: number | undefined, wags = 1) => howlLine({ howls, wags, growls: 0 });
   assert.deepEqual(line(0), { text: 'No howls yet', link: false });
   assert.deepEqual(line(1), { text: '1 howl · See all', link: true });

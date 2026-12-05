@@ -26,13 +26,13 @@ function Bar({ one, many, count, max, color }: { one: string; many: string; coun
 }
 
 /** `max`: the poll's largest count, which a full bar stands for. */
-export default function SpotRow({ uid, spot, info, max, showType, linked = true }: {
-  uid: string; spot: Spot; info: PlaceInfo | null; max: number; showType?: boolean; linked?: boolean;
+export default function SpotRow({ uid, spot, info, max, showType, hasBlocks, linked = true }: {
+  uid: string; spot: Spot; info: PlaceInfo | null; max: number; showType?: boolean; hasBlocks?: boolean; linked?: boolean;
 }) {
   const mine = useMyVote(uid, spot.id);
   const [voting, setVoting] = useState<{ vote?: Vote } | null>(null);
   const name = info?.name ?? 'Listing unavailable';
-  const howls = howlLine(spot);
+  const howls = howlLine(spot, hasBlocks);
   const heading = (
     <>
       <span className="block break-words text-[16px] font-black text-brown">{name}</span>

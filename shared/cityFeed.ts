@@ -399,6 +399,9 @@ export function cardAnswers(input: {
   if (own) return { row: [], pink: null };
   if (post.closedAtMs > 0) return { row: [], pink: 'cheer' };
   const all = past ? [] : POST_RESPONSES[post.template] ?? [];
+  // An answer this kind of post no longer takes (Found a Dog's 'seen'): only offer to remove it,
+  // so the tap meant for it can't turn into a different claim.
+  if (!past && mine && mine !== 'cheer' && !all.some((o) => o.kind === mine)) return { row: [], pink: mine };
   // Where new answers are refused, yours can still be removed.
   const kinds = all.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => o.kind);
   return all.length > 1 ? { row: kinds, pink: null } : { row: [], pink: kinds[0] ?? null };

@@ -17,6 +17,8 @@ interface Props {
   mine: ReadonlyMap<string, Howl>;
   /** Names each row's type, for the All view. */
   showType?: boolean;
+  /** With any block, no howl count is named. */
+  hasBlocks?: boolean;
   /** Without it (an unfinished profile) the poll is read only. */
   onVote?: (row: PollRow, vote?: Vote) => void;
 }
@@ -31,7 +33,7 @@ function Bar({ count, most, word, color }: { count: number; most: number; word: 
   );
 }
 
-export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
+export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Props) {
   const most = Math.max(1, ...rows.flatMap((r) => [r.spot.wags, r.spot.growls]));
   return (
     <>
@@ -39,7 +41,7 @@ export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
         const { spot, place } = row;
         const voted = mine.get(spot.id)?.vote;
         const name = place?.name ?? 'this listing';
-        const howls = howlLine(spot);
+        const howls = howlLine(spot, hasBlocks);
         const openPlace = () => router.push({ pathname: '/places/[id]', params: { id: spot.id } });
         return (
           <Paper key={spot.id} style={styles.card}>

@@ -79,7 +79,7 @@ export default function PlaceScreen() {
         {!!user && data === undefined && !error && <ActivityIndicator color={colors.ink} />}
         {error && (
           <>
-            <Slip tone="error">We couldn’t load this place. Check your connection and try again.</Slip>
+            <Slip tone="error">{data ? 'We couldn’t get this listing from Apple Maps. Try again.' : 'We couldn’t load this place. Check your connection and try again.'}</Slip>
             <PaperButton small label="Try again" icon="refresh" onPress={() => void load()} />
           </>
         )}
