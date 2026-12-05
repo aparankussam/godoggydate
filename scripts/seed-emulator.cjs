@@ -8,8 +8,14 @@
 //   FIREBASE_STORAGE_EMULATOR_HOST=127.0.0.1:9199 GCLOUD_PROJECT=demo-godoggydate \
 //     node scripts/seed-emulator.cjs
 //
+// Sniff Spots gets made-up businesses (firebase/functions/src/emulatorApple.ts)
+// with votes, howls, replies and upvotes. Without an Apple key the Functions
+// emulator answers their names; on the web without NEXT_PUBLIC_MAPKIT_TOKEN,
+// suggest one by typing its name, e.g. "FAKE Test Vet Unsuggested".
+//
 // It WIPES the emulators' Auth accounts and Firestore documents first, so every
-// run starts from the same state. It refuses to run unless all three emulator
+// run starts from the same state. SEED_MANY_WALKS=1 adds walks until Austin has
+// 35, more than one page, for checking the Walkies tab counts. It refuses to run unless all three emulator
 // hosts are set and the project is demo-godoggydate (a "demo-" project can't
 // reach real Google services) and every host is loopback, so it can never write
 // to the live project.
@@ -36,6 +42,8 @@ const admin = require('firebase-admin');
 // The server's own copies of the shared rules (built by `cd firebase/functions && npm run build`).
 const { postExpiresAtMs, localDateOf } = require('../firebase/functions/lib/cityFeedRules.js');
 const { placeCityKey, placeIdFor } = require('../firebase/functions/lib/placeKeys.js');
+const { FAKE_BUSINESSES } = require('../firebase/functions/lib/emulatorApple.js');
+const { hasWords, spotVoteId, tally } = require('../firebase/functions/lib/spotRules.js');
 
 admin.initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
 const db = admin.firestore();
@@ -68,7 +76,7 @@ function walkStart(now, daysAhead, hour) {
 // [template, author, text, place, extra fields]. At most 3 counted posts each (maxLivePerAuthor).
 const POSTS = (now) => [
   ['ask', 'test_biscuit', 'Any vets nearby open on Sundays?', ''],
-  // Sniff Spots posts are place requests, made by askPlaceRec.
+  // Place requests from older builds (askPlaceRec); new builds hide them.
   ['recommend', 'test_maple', 'Looking for a good groomer in Austin — anyone have a rec?', '', { category: 'groomer', fromAsk: true }],
   ['recommend', 'test_biscuit', 'Looking for a good park in Austin — anyone have a rec? Somewhere with water.', '', { category: 'park', fromAsk: true }],
   ['free_lend', 'test_maple', 'Spare crate, medium size, free to a good home.', ''],
@@ -81,6 +89,12 @@ const POSTS = (now) => [
   ['sitter_swap', 'test_biscuit', 'Can watch a small dog on weekday evenings.', '', { swap: 'offer' }],
 ];
 
+// More walks than one page holds (POSTS_PAGE_SIZE). Their author has no account,
+// so the test members stay under maxLivePerAuthor.
+const MANY_WALKS = (now, already) => Array.from({ length: 35 - already }, (_, i) => [
+  'walk_buddy', 'test_walker', `Seeded walk ${i + 1}`, 'Zilker Park', walkStart(now, i % 5, 8 + (i % 12)),
+]);
+
 // [owner, category, name]: Zilker Park has 3 owners (a count); the others are New spots.
 const PLACE_TAGS = [
   ['test_maple', 'park', 'Zilker Park'], ['test_biscuit', 'park', 'Zilker Park'], ['test_pepper', 'park', 'Zilker Park'],
@@ -88,6 +102,49 @@ const PLACE_TAGS = [
   ['test_biscuit', 'groomer', 'Wag Wash South Lamar'],
   ['test_pepper', 'vet', 'Barton Vet Clinic'],
 ];
+
+// [fake business, votes]; a vote is [member, wag|growl, howl, extra]. Six vets, so
+// the poll has a "See all"; the "Unsuggested" fakes are left for suggesting.
+const SPOT_VOTES = [
+  ['FAKE Test Vet One', [
+    ['test_biscuit', 'wag', 'Very patient with a wiggly puppy.', { repliers: [['test_pepper', 'Same for our senior girl.']], upvoters: ['test_pepper', 'test_maple'] }],
+    ['test_pepper', 'wag', 'Short waits.', { edit: 'Waited an hour this time.' }],
+  ]],
+  ['FAKE Test Vet Two', [['test_biscuit', 'wag', 'Open on Sundays.'], ['test_pepper', 'growl', 'Pricey for a nail trim.']]],
+  ['FAKE Test Vet Three', [['test_pepper', 'wag', '']]],
+  ['FAKE Test Vet Four', [['test_biscuit', 'growl', 'Hard to get an appointment.']]],
+  ['FAKE Test Vet Five', [['test_maple', 'wag', 'Gentle with nervous dogs.']]],
+  ['FAKE Test Vet Six', []],
+  ['FAKE Test Groomer', [['test_maple', 'wag', 'Great bath, no fuss.'], ['test_biscuit', 'wag', '']]],
+  ['FAKE Test Park', [['test_pepper', 'wag', 'Shady paths and water bowls.']]],
+  ['FAKE Test Trainer', [['test_biscuit', 'growl', 'Class was too crowded.']]],
+];
+
+/** Spots, aliases, votes, replies and upvotes shaped as the callables in functions/src/spots.ts write them. */
+function seedSpots(batch, cityKey, photosByUid, dogName, now) {
+  const voter = (uid) => ({ uid, dogName: dogName(uid), photoUrl: photosByUid[uid][0] });
+  SPOT_VOTES.forEach(([name, votes], i) => {
+    const { category, ids } = FAKE_BUSINESSES.find((b) => b.name === name);
+    const spotId = `seed_spot_${String(i + 1).padStart(2, '0')}`;
+    const createdAtMs = now - (SPOT_VOTES.length - i) * DAY_MS;
+    let totals = { wags: 0, growls: 0, score: 0 };
+    votes.forEach(([uid, vote, howl, { edit, repliers = [], upvoters = [] } = {}], j) => {
+      totals = tally(totals, null, vote);
+      const ref = db.doc(`spotVotes/${spotVoteId(uid, spotId)}`);
+      const atMs = createdAtMs + (j + 1) * HOUR_MS;
+      batch.set(ref, {
+        ...voter(uid), spotId, vote, howl, edits: edit ? [{ text: edit, vote, atMs: atMs + HOUR_MS }] : [],
+        upvotes: upvoters.length, replyCount: repliers.length, createdAtMs: atMs,
+      });
+      repliers.forEach(([by, text], k) => batch.set(ref.collection('replies').doc(`seed_reply_${k + 1}`), { ...voter(by), text, createdAtMs: atMs + HOUR_MS }));
+      upvoters.forEach((by) => batch.set(ref.collection('upvotes').doc(by), { uid: by, createdAtMs: atMs }));
+    });
+    batch.set(db.doc(`spots/${spotId}`), { id: spotId, category, placeIds: ids, cityKeys: [cityKey], ...totals,
+      howls: votes.filter(([, , howl, more]) => hasWords({ howl, edits: more?.edit ? [more.edit] : [] })).length, createdAtMs,
+    });
+    ids.forEach((id) => batch.set(db.doc(`spotAliases/${category}__${encodeURIComponent(id)}`), { spotId }));
+  });
+}
 
 function emulatorUrl(host, pathname) {
   return `http://${host}${pathname}`;
@@ -152,7 +209,7 @@ async function main() {
   await wipe();
   const photosByUid = {};
   for (const m of MEMBERS) photosByUid[m.uid] = await seedMember(m, now);
-  const dogName = (uid) => MEMBERS.find((m) => m.uid === uid).name;
+  const dogName = (uid) => MEMBERS.find((m) => m.uid === uid)?.name ?? 'Walker';
 
   const created = new Date(now - 10 * DAY_MS).toUTCString();
   const newbie = await admin.auth().importUsers([{
@@ -164,6 +221,7 @@ async function main() {
   const batch = db.batch();
   batch.set(db.doc(`users/${NEWBIE.uid}`), { termsAcceptedAt: Timestamp.fromMillis(now - 10 * DAY_MS), termsVersion: TERMS_VERSION, ageConfirmed18: true });
   const posts = POSTS(now);
+  if (process.env.SEED_MANY_WALKS === '1') posts.push(...MANY_WALKS(now, posts.filter(([template]) => template === 'walk_buddy').length));
   posts.forEach(([template, uid, text, place, extra = {}], i) => {
     const createdAtMs = now - (i + 1) * HOUR_MS;
     batch.set(db.doc(`cityPosts/seed_${String(i + 1).padStart(2, '0')}_${template}`), {
@@ -181,6 +239,8 @@ async function main() {
     });
   });
 
+  seedSpots(batch, cityKey, photosByUid, dogName, now);
+
   // A Pack Day tomorrow at 9:00, hosted by Maple; Biscuit is going.
   const start = new Date(now + DAY_MS);
   start.setHours(9, 0, 0, 0);
@@ -195,7 +255,7 @@ async function main() {
   await batch.commit();
 
   // Pepper's lost alert (same fields the app writes; onLostAlertCreated fills in the rest).
-  const alertRef = db.collection('lostAlerts').doc('seed_lost_pepper');
+  const alertRef = db.collection('lostAlerts').doc('seedLostPepper');
   await db.batch()
     .set(alertRef, {
       ownerId: 'test_pepper', dogId: 'test_pepper', dogName: 'Pepper', breed: 'Mini Schnauzer', size: 'S',
@@ -205,7 +265,7 @@ async function main() {
     .set(db.doc('lostActive/test_pepper'), { alertId: alertRef.id })
     .commit();
 
-  console.log(`Seeded ${MEMBERS.length} members (+ ${NEWBIE.email} with no dog), ${posts.length} cityPosts, ${PLACE_TAGS.length} place tags, 1 Pack Day and 1 lost alert in ${CITY}, ${STATE}.`);
+  console.log(`Seeded ${MEMBERS.length} members (+ ${NEWBIE.email} with no dog), ${posts.length} cityPosts, ${PLACE_TAGS.length} place tags, ${SPOT_VOTES.length} Sniff Spots, 1 Pack Day and 1 lost alert in ${CITY}, ${STATE}.`);
   for (const m of [...MEMBERS, NEWBIE]) console.log(`  ${m.email} / ${m.password}`);
 }
 

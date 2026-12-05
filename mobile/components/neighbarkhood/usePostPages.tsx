@@ -1,5 +1,5 @@
-// The paged list of one category's posts (or all of them), shared by the category
-// screen and the Neighbarkhood home. The screen decides when to call load().
+// The paged list of one category's posts (or all of them), for the filtered feed
+// and Sniff Spots' requests. The screen decides when to call load().
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, StyleSheet } from 'react-native';
@@ -7,7 +7,7 @@ import { useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { PaperButton, Slip } from '../pack/kit';
 import { useSession } from '../../lib/session';
-import { loadPostsPage, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
+import { loadAllOfType, loadPostsPage, onPostChanged, trackPostChanges } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { applyPostChanges } from '../../../shared/cityFeed';
@@ -15,8 +15,8 @@ import type { CityPost, PostTemplate } from '../../../shared/cityFeed';
 
 interface List { posts: CityPost[]; cursor: unknown | null; blocked: Set<string>; dogs: PackDayAttendee[] }
 
-/** With `excludeOwn`, neighbors' posts only: the member's own are listed apart. */
-export function usePostPages(template: PostTemplate | 'all', excludeOwn = false) {
+/** With `everything`, one category's every page at once, so tab counts are complete. */
+export function usePostPages(template: PostTemplate | 'all', everything = false) {
   const { user, profile } = useSession();
   const uid = user?.uid;
   const city = profile?.city?.trim();
@@ -41,8 +41,9 @@ export function usePostPages(template: PostTemplate | 'all', excludeOwn = false)
     const saved = trackPostChanges();
     try {
       const blocked = await getBlockedUserIds(uid);
-      const leftOut = excludeOwn ? new Set([...blocked, uid]) : blocked;
-      const page = await loadPostsPage({ city, template: only, blocked: leftOut });
+      const page = everything && only
+        ? { posts: await loadAllOfType(city, only, blocked), cursor: null }
+        : await loadPostsPage({ city, template: only, blocked });
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))]);
       if (run === latest.current) {
         paged.current = false;
@@ -59,7 +60,7 @@ export function usePostPages(template: PostTemplate | 'all', excludeOwn = false)
         setRefreshing(false);
       }
     }
-  }, [uid, city, only, excludeOwn]);
+  }, [uid, city, only, everything]);
 
   // A post changed here or on its own screen.
   useEffect(() => onPostChanged((id, post) => {
@@ -84,8 +85,7 @@ export function usePostPages(template: PostTemplate | 'all', excludeOwn = false)
     setMoreFailed(false);
     const saved = trackPostChanges();
     try {
-      const leftOut = excludeOwn && uid ? new Set([...list.blocked, uid]) : list.blocked;
-      const page = await loadPostsPage({ city, template: only, blocked: leftOut, cursor: list.cursor });
+      const page = await loadPostsPage({ city, template: only, blocked: list.blocked, cursor: list.cursor });
       const known = new Set(list.dogs.map((d) => d.uid));
       const dogs = await loadDogCards([...new Set(page.posts.map((p) => p.authorUid))].filter((id) => !known.has(id)));
       if (run === latest.current) {

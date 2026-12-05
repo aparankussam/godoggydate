@@ -79,6 +79,20 @@ export function packGroupScheduleLabel(
   return `${when} · ${time}`;
 }
 
+/** The Pack list's standing groups: yours first, then active ones in your city
+ *  (any city when yours is unknown). A blocked host's group shows in neither. */
+export function listedPackGroups<G extends Pick<PackGroup, 'hostUid' | 'city'>>(
+  groups: { mine: readonly G[]; discover: readonly G[] },
+  blocked: ReadonlySet<string>,
+  city: string | undefined,
+): G[] {
+  const near = city?.trim().toLowerCase();
+  return [
+    ...groups.mine,
+    ...groups.discover.filter((g) => !near || g.city.trim().toLowerCase() === near),
+  ].filter((g) => !blocked.has(g.hostUid));
+}
+
 /** "4 small, 2 large, 1 puppy". Medium dogs are counted too ("3 medium") so the
  *  numbers add up; puppies are counted on top of their size, since a small
  *  puppy is both. Empty string for no dogs. */

@@ -38,3 +38,11 @@ test('firebase/functions/src/packDayChatRules.ts matches shared/packDayChat.ts',
     'Copy shared/packDayChat.ts (from its first export line down) into firebase/functions/src/packDayChatRules.ts',
   );
 });
+
+test('firebase/functions/src/spotRules.ts matches shared/spots.ts', () => {
+  assert.equal(
+    body('../firebase/functions/src/spotRules.ts'),
+    body('./spots.ts'),
+    'Copy shared/spots.ts (from its first export line down) into firebase/functions/src/spotRules.ts',
+  );
+});

@@ -59,7 +59,7 @@ const WALK_MAX_AHEAD_MS = 8 * 24 * 60 * 60 * 1000;
 export const PHOTO_TEMPLATES: readonly PostTemplate[] = ['free_lend', 'found_dog'];
 
 export type SitterSwap = 'need' | 'offer';
-export const SITTER_SWAP_LABELS: Record<SitterSwap, string> = { need: 'Need a sitter', offer: 'Can help' };
+export const SITTER_SWAP_LABELS: Record<SitterSwap, string> = { need: 'In need', offer: 'Can help' };
 
 function isSitterSwap(value: unknown): value is SitterSwap {
   return value === 'need' || value === 'offer';
@@ -244,13 +244,13 @@ export function moreEndings(template: PostTemplate): EndingAction[] {
 
 /** Button and confirm-dialog copy; the dialog's other button is "Not now". */
 export const ENDINGS: Record<EndingAction, { label: string; title: string; body: string; confirm: string }> = {
-  answered: { label: 'Got my answer', title: 'Got your answer?', body: 'The post closes and shows as Answered for a day.', confirm: 'Close it' },
-  all_clear: { label: 'All clear', title: 'All clear?', body: 'The post closes and shows as All clear for a day.', confirm: 'Close it' },
-  close: { label: 'Close', title: 'Close this post?', body: 'It shows as Closed for a day. Then only you can see it, in Past, for 30 days.', confirm: 'Close it' },
-  cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'Everyone who’s in will be told.', confirm: 'Cancel walk' },
-  gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It shows as gifted to their dog for a day. Your chat turns read-only.', confirm: 'Close it' },
-  sorted: { label: 'Sorted', title: 'All sorted?', body: 'It shows as Sorted for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
-  reunited: { label: 'Reunited', title: 'Reunited?', body: 'It shows as Reunited for a day, with no names. Your chat turns read-only.', confirm: 'Close it' },
+  answered: { label: 'Got my answer', title: 'Got your answer?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  all_clear: { label: 'All clear', title: 'All clear?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  close: { label: 'Close', title: 'Close this post?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days.', confirm: 'Close it' },
+  cancel: { label: 'Cancel walk', title: 'Cancel this walk?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Everyone who’s in will be told.', confirm: 'Cancel walk' },
+  gifted: { label: 'Mark as gifted', title: 'Mark as gifted?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
+  sorted: { label: 'Sorted', title: 'All sorted?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
+  reunited: { label: 'Reunited', title: 'Reunited?', body: 'It leaves the Neighbarkhood. You’ll find it in Past Barks for 30 days. Your chat turns read-only.', confirm: 'Close it' },
   delete: { label: 'Delete', title: 'Delete this post?', body: 'Its replies and any private chat go with it. This can’t be undone.', confirm: 'Delete' },
 };
 
@@ -286,6 +286,12 @@ export function pastPostData(data: Record<string, unknown>): Record<string, unkn
   return { ...rest, place: '', ...(timeOnly ? { text: '' } : {}), past: true };
 }
 
+/** How a post looks in Past Barks, from the moment it ends: as it will be once it
+ *  has moved to cityPastPosts/. `past` stays as read, since it says where replies live. */
+export function asPastView(post: CityPost): CityPost {
+  return { ...(pastPostData({ ...post }) as unknown as CityPost), past: post.past };
+}
+
 /** Live, or closed less than a day ago. */
 export function isPostShown(post: { expiresAtMs: number; closedAtMs?: number }, nowMs: number): boolean {
   return post.closedAtMs ? nowMs - post.closedAtMs < CLOSED_SHOWN_MS : isPostLive(post, nowMs);
@@ -316,11 +322,11 @@ export function replyGate(input: {
   return { ok: true };
 }
 
-/** The tap target under a post that opens all its replies. The stored count
- *  includes replies hidden by a block, so with blocks no number is named. */
-export function seeRepliesLabel(count: number, hasBlocks: boolean): string {
-  if (hasBlocks) return 'See replies ›';
-  return count === 1 ? 'See reply ›' : `See all ${count} replies ›`;
+/** A card's button that opens a post's replies. The stored count includes replies
+ *  hidden by a block, so with blocks no number is named. */
+export function replyButtonLabel(count: number, hasBlocks: boolean, ended: boolean): string {
+  if (count > 0 && !hasBlocks) return `${count} ${count === 1 ? 'reply' : 'replies'}`;
+  return ended ? 'See replies' : 'Reply';
 }
 
 // ── One-tap answers ────────────────────────────────────────────────────────────
@@ -331,16 +337,14 @@ export type ResponseVisibility = 'everyone' | 'author' | 'none';
 export type ResponseCounts = Partial<Record<ResponseKind, number>>;
 
 export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: ResponseKind; label: string; visibility: ResponseVisibility }>> = {
-  ask: [{ kind: 'same', label: 'Same question', visibility: 'none' }],
+  ask: [{ kind: 'same', label: 'Me too', visibility: 'none' }],
   recommend: [],
   free_lend: [{ kind: 'want', label: 'I\'d like it', visibility: 'author' }],
   walk_buddy: [{ kind: 'in', label: 'I\'m in', visibility: 'everyone' }],
-  found_dog: [
-    { kind: 'mine', label: 'Might be mine', visibility: 'author' },
-    { kind: 'seen', label: 'Saw them too', visibility: 'author' },
-  ],
+  // Older posts may still hold 'seen' answers; with no entry here they show nowhere.
+  found_dog: [{ kind: 'mine', label: 'Might be mine', visibility: 'author' }],
   heads_up: [
-    { kind: 'seen', label: 'Seen it too', visibility: 'none' },
+    { kind: 'seen', label: 'Saw it too', visibility: 'none' },
     { kind: 'all_clear', label: 'All clear now', visibility: 'none' },
   ],
   sitter_swap: [{ kind: 'help', label: 'I can help', visibility: 'author' }],
@@ -385,8 +389,28 @@ export function applyResponse(counts: ResponseCounts, previous: ResponseKind | n
   return out;
 }
 
-/** A one-tap button's label: "Yes please" answers a Sitter Swap offer. */
+/** The answers a card offers: `pink` sits in the button bar; a post with two kinds
+ *  of answer (Heads Up) puts them on a `row` of their own above it. */
+export function cardAnswers(input: {
+  post: { template: PostTemplate; claimed: boolean; pickedAtMs: number; closedAtMs: number };
+  own: boolean; past: boolean; mine: ResponseKind | null;
+}): { row: ResponseKind[]; pink: ResponseKind | null } {
+  const { post, own, past, mine } = input;
+  if (own) return { row: [], pink: null };
+  if (post.closedAtMs > 0) return { row: [], pink: 'cheer' };
+  const all = past ? [] : POST_RESPONSES[post.template] ?? [];
+  // An answer this kind of post no longer takes (Found a Dog's 'seen'): only offer to remove it,
+  // so the tap meant for it can't turn into a different claim.
+  if (!past && mine && mine !== 'cheer' && !all.some((o) => o.kind === mine)) return { row: [], pink: mine };
+  // Where new answers are refused, yours can still be removed.
+  const kinds = all.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => o.kind);
+  return all.length > 1 ? { row: kinds, pink: null } : { row: [], pink: kinds[0] ?? null };
+}
+
+/** A one-tap button's label: "Yes please" answers a Sitter Swap offer. Empty for
+ *  an answer this kind of post no longer takes. */
 export function responseLabel(post: Pick<CityPost, 'template' | 'swap'>, kind: ResponseKind): string {
+  if (kind === 'cheer') return 'Cheer';
   if (post.template === 'sitter_swap' && post.swap === 'offer' && kind === 'help') return 'Yes please';
   return POST_RESPONSES[post.template]?.find((r) => r.kind === kind)?.label ?? '';
 }
@@ -550,6 +574,11 @@ export function walkWhen(post: CityPost, nowMs: number): string {
   return walkDayTime(date, post.localTime ?? '');
 }
 
+/** A compact card's line: "Today 5:00 PM · Zilker Park — bring water". Either half may be missing. */
+export function briefLine(when: string, place: string, note: string): string {
+  return [when && place ? `${when} · ${place}` : when, note].filter(Boolean).join(' — ');
+}
+
 /** The heading a walk lists under; one already started (an earlier day) is Today. */
 export function walkGroup(post: CityPost, nowMs: number): 'Today' | 'Tomorrow' | 'This week' {
   const date = post.startsAtMs && post.localDate && LOCAL_DATE.test(post.localDate) ? post.localDate : localDateOf(walkStartMs(post));
@@ -557,8 +586,13 @@ export function walkGroup(post: CityPost, nowMs: number): 'Today' | 'Tomorrow' |
   return date === nextLocalDate(nowMs) ? 'Tomorrow' : 'This week';
 }
 
+/** Recommendation requests belonged to Sniff Spots; the Neighbarkhood no longer shows them. */
+export function isNeighbarkhoodPost(post: { template: PostTemplate }): boolean {
+  return post.template !== 'recommend';
+}
+
 export function visiblePosts(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
-  return posts.filter((p) => isPostShown(p, nowMs) && !blocked.has(p.authorUid));
+  return posts.filter((p) => isNeighbarkhoodPost(p) && isPostShown(p, nowMs) && !blocked.has(p.authorUid));
 }
 
 export function visibleAnswers<T extends { uid: string }>(answers: T[], blocked: ReadonlySet<string>): T[] {
@@ -658,11 +692,11 @@ export function pickWaiting(post: CityPost, nowMs: number): boolean {
 export const PINNED_TEMPLATES: readonly PostTemplate[] = ['heads_up', 'found_dog'];
 export const PINNED_SHOWN = 3;
 
-/** The neighbors' safety posts that top the home list: the newest live ones. */
-export function pinnedSafety(posts: CityPost[], uid: string, blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
+/** The safety posts that top All, your own included: the newest live ones. */
+export function pinnedSafety(posts: CityPost[], blocked: ReadonlySet<string>, nowMs: number): CityPost[] {
   return posts
     .filter((p) => PINNED_TEMPLATES.includes(p.template) && p.closedAtMs === 0 && isPostLive(p, nowMs)
-      && p.authorUid !== uid && !blocked.has(p.authorUid))
+      && !blocked.has(p.authorUid))
     .sort((a, b) => b.createdAtMs - a.createdAtMs)
     .slice(0, PINNED_SHOWN);
 }
@@ -1004,4 +1038,72 @@ export function timeLeft(expiresAtMs: number, nowMs: number): string {
   if (hours < 24) return `${hours}h left`;
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? 'day' : 'days'} left`;
+}
+
+// ── Grid filters ───────────────────────────────────────────────────────────────
+
+export type FeedFilter = 'all' | 'mine' | Exclude<PostTemplate, 'recommend'>;
+
+/** The Neighbarkhood tiles, four to a row. */
+export const GRID_ORDER: readonly FeedFilter[] = ['all', 'walk_buddy', 'free_lend', 'sitter_swap', 'mine', 'ask', 'heads_up', 'found_dog'];
+
+/** All's badge: only types that still have a tile, so every counted post can be cleared. */
+export function gridNewTotal(counts: CategoryCounts | null): number {
+  if (!counts) return 0;
+  return GRID_ORDER.reduce((n, f) => (f === 'all' || f === 'mine' ? n : n + counts.byTemplate[f].newCount), 0);
+}
+
+export function filterTitle(filter: FeedFilter): string {
+  if (filter === 'all') return 'All barks';
+  return filter === 'mine' ? 'My Barks' : POST_TEMPLATES[filter].label;
+}
+
+export function isOpenPost(post: CityPost, nowMs: number): boolean {
+  return post.closedAtMs === 0 && isPostLive(post, nowMs);
+}
+
+const newestPosted = (a: CityPost, b: CityPost) => b.createdAtMs - a.createdAtMs;
+
+/** All: pinned safety posts, then every other open post, newest posted first. */
+export function allFeed(posts: CityPost[], safety: CityPost[], blocked: ReadonlySet<string>, nowMs: number):
+{ pinned: CityPost[]; rest: CityPost[] } {
+  const pinned = pinnedSafety(safety, blocked, nowMs);
+  const rest = posts
+    .filter((p) => isOpenPost(p, nowMs) && !blocked.has(p.authorUid) && !pinned.some((q) => q.id === p.id))
+    .sort(newestPosted);
+  return { pinned, rest };
+}
+
+export interface FeedTab { id: string; label: string; posts: CityPost[] }
+
+/** The tabs of Walkies (by day, soonest walk first) and Sitter Swap (newest first). Pass visible posts. */
+export function feedTabs(template: 'walk_buddy' | 'sitter_swap', posts: CityPost[], nowMs: number): FeedTab[] {
+  const open = posts.filter((p) => p.template === template && isOpenPost(p, nowMs));
+  if (template === 'walk_buddy') {
+    const sorted = [...open].sort((a, b) => walkStartMs(a) - walkStartMs(b));
+    return (['Today', 'Tomorrow', 'This week'] as const).map((label) => ({
+      id: label, label, posts: sorted.filter((p) => walkGroup(p, nowMs) === label),
+    }));
+  }
+  const sorted = [...open].sort(newestPosted);
+  // Posts from before the choice existed list as needing a sitter.
+  return (['need', 'offer'] as const).map((id) => ({
+    id, label: SITTER_SWAP_LABELS[id], posts: sorted.filter((p) => (p.swap === 'offer' ? 'offer' : 'need') === id),
+  }));
+}
+
+/** The tab to open on: the first with anything in it, else the first. */
+export function openingTab(tabs: ReadonlyArray<{ id: string; posts: unknown[] }>): string {
+  return (tabs.find((t) => t.posts.length > 0) ?? tabs[0])?.id ?? '';
+}
+
+/** New lines (from newLines) per My Barks tab; Past Barks never has any. */
+export function newByTab(lines: UpdateRow[]): { mine: number; rebarks: number; private: number } {
+  const out = { mine: 0, rebarks: 0, private: 0 };
+  for (const { kind } of lines) {
+    if (kind === 'reply_yours' || kind === 'answers') out.mine += 1;
+    else if (kind === 'reply_joined') out.rebarks += 1;
+    else out.private += 1;
+  }
+  return out;
 }

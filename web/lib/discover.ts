@@ -214,6 +214,13 @@ export function hasSwiped(uid: string, dogId: string): boolean {
   return !!swipe && !isExpiredSkip(swipe.action, swipe.at);
 }
 
+/** Dogs this deck counted that have been blocked since it loaded; they no longer count as seen. */
+export function blockedSinceLoad(uid: string, deck: DiscoverDeck): number {
+  if (swipedCache?.uid !== uid) return 0;
+  const { swipes } = swipedCache;
+  return deck.dogs.filter((dog) => swipes.get(dog.id)?.action === 'block').length;
+}
+
 /** The dogs "Sniff again" would bring back: in range for this deck, and skipped
  *  recently enough to be hidden (including skips made since it loaded). */
 export function skippedInRange(uid: string, deck: DiscoverDeck): string[] {

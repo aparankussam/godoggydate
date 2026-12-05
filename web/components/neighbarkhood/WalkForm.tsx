@@ -4,11 +4,9 @@
 // how it will list. Rules live in shared/cityFeed.ts.
 // Mirrors mobile/components/neighbarkhood/WalkForm.tsx.
 
-import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../icons';
+import { useRef, useState } from 'react';
 import { FormError, FormTitle, INPUT, LABEL, RadioChips } from './formParts';
 import { createCityPost } from '../../lib/cityFeed';
-import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
 import { CITY_FEED_LIMITS, localDateOf, walkStartProblem, walkWhen } from '../../../shared/cityFeed';
 import type { CityPost } from '../../../shared/cityFeed';
 import { packDayStartTimes } from '../../../shared/packDay';
@@ -27,25 +25,15 @@ function walkDays(): Array<{ value: string; label: string }> {
   });
 }
 
-export default function WalkForm({ uid, onPosted, onCancel }: { uid: string; onPosted: () => void; onCancel: () => void }) {
+export default function WalkForm({ onPosted, onCancel }: { onPosted: () => void; onCancel: () => void }) {
   const [days] = useState(walkDays);
   const [date, setDate] = useState('');
   const [time, setTime] = useState('');
   const [place, setPlace] = useState('');
   const [note, setNote] = useState('');
-  const [parks, setParks] = useState<MyPlaceTag[]>([]);
   const [posting, setPosting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const postingRef = useRef(false); // state alone lets a same-frame double tap through
-
-  useEffect(() => {
-    let active = true;
-    // The chips are a shortcut; without them the field still works.
-    void listMyPlaceTags(uid)
-      .then((tags) => { if (active) setParks(tags.filter((t) => t.category === 'park')); })
-      .catch((e) => console.warn('Failed to load parks:', e));
-    return () => { active = false; };
-  }, [uid]);
 
   // The poster's own zone, as Pack Days are.
   const startsAtMs = date && time ? new Date(`${date}T${time}`).getTime() : null;
@@ -79,19 +67,6 @@ export default function WalkForm({ uid, onPosted, onCancel }: { uid: string; onP
       <p className={LABEL}>Time</p>
       <RadioChips label="Time" options={TIMES} value={time || null} onChange={setTime} sideways />
       <p className={LABEL}>Where</p>
-      {parks.length > 0 && (
-        <div className="flex flex-wrap gap-1.5" role="group" aria-label="Your parks">
-          {parks.map((p) => (
-            <button
-              key={p.placeId} type="button" aria-pressed={place === p.name} onClick={() => setPlace(p.name)}
-              className={`chip min-h-[44px] ${place === p.name ? 'chip-active' : ''}`}
-            >
-              <Icon name="tree" />
-              {p.name}
-            </button>
-          ))}
-        </div>
-      )}
       <input
         value={place} onChange={(e) => setPlace(e.target.value)} maxLength={CITY_FEED_LIMITS.maxPlaceLength}
         placeholder="Park or meeting spot" aria-label="Where" className={`${INPUT} min-h-[44px]`}

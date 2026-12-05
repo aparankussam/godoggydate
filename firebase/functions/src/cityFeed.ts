@@ -109,7 +109,7 @@ export async function keepPostPhotoEvidence(
   return evidencePath;
 }
 
-function isCompleteDog(dog: FirebaseFirestore.DocumentData | undefined): boolean {
+export function isCompleteDog(dog: FirebaseFirestore.DocumentData | undefined): boolean {
   if (!dog) return false;
   const filled = (v: unknown) => typeof v === 'string' && v.trim().length > 0;
   const count = (v: unknown) => (Array.isArray(v) ? v.length : 0);

@@ -1,12 +1,13 @@
-// How the seven post types are ordered and drawn in the Neighbarkhood screens,
-// and the field styles their forms share.
+// How the post types are ordered and drawn in the Neighbarkhood screens, and the
+// field styles their forms share. 'recommend' is old data: it keeps a glyph but
+// isn't offered.
 
 import { StyleSheet } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import type { GlyphName } from '../pack/kit';
 import type { PostTemplate } from '../../../shared/cityFeed';
 
-export const TEMPLATE_ORDER: PostTemplate[] = ['walk_buddy', 'free_lend', 'recommend', 'sitter_swap', 'ask', 'heads_up', 'found_dog'];
+export const TEMPLATE_ORDER: PostTemplate[] = ['walk_buddy', 'free_lend', 'sitter_swap', 'ask', 'heads_up', 'found_dog'];
 
 export const TEMPLATE_GLYPHS: Record<PostTemplate, GlyphName> = {
   walk_buddy: 'dog-side',

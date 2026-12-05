@@ -167,7 +167,7 @@ export function makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay 
     // Reuses every Pack Day check (name as title, place, note, format, capacity, duration, rules).
     const base = validatePackDayInput(
       {
-        title: input.name, format: smallDogsOnly ? 'small-dog' : input.format, startsAtMs, durationMinutes: input.durationMinutes,
+        title: input.name, format: smallDogsOnly ? 'small-dog' : input.format ?? 'pack-walk', startsAtMs, durationMinutes: input.durationMinutes,
         localDate: firstLocalDate, localTime, placeName: input.placeName, note: input.note,
         capacity: input.capacity, acceptedRules: input.acceptedRules,
       },

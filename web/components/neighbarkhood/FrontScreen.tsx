@@ -1,25 +1,25 @@
 'use client';
 // web/components/neighbarkhood/FrontScreen.tsx
-// The Neighbarkhood front screen: lost dogs, a tile per kind of post with its new
-// count, then the Neigh-barks. My Barks sits in the header; the lost-dog bar and the
-// pinned "Bark" button belong to the page (app/app/pack/page.tsx).
+// The Neighbarkhood front screen: lost dogs, the tile grid with its new counts,
+// and the feed under the selected tile. The lost-dog bar and the pinned "Bark"
+// button belong to the page (app/app/pack/page.tsx).
 // Mirrors mobile/components/neighbarkhood/FrontScreen.tsx.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import LostAlertCard from '../LostAlertCard';
-import PostGroups from './PostGroups';
-import { usePostPages } from './usePostPages';
-import CategoryGrid, { CategorySheet, CollapsedBar, type Tile } from './CategoryGrid';
-import { TEMPLATE_ORDER } from './templates';
-import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
+import FilterFeed from './FilterFeed';
+import MyBarks from './MyBarks';
+import CategoryGrid, { CategorySheet, CollapsedBar } from './CategoryGrid';
+import { loadCategoryCounts, loadLostAlerts, markCategorySeen, onTabVisible, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
-import { isTileEmpty, POST_TEMPLATES, tileDetail } from '../../../shared/cityFeed';
-import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
-import { placeCityKey } from '../../../shared/places';
+import { filterTitle, gridNewTotal } from '../../../shared/cityFeed';
+import type { CategoryCounts, FeedFilter, PostTemplate } from '../../../shared/cityFeed';
 
 interface Props {
-  uid: string; city: string | undefined; state?: string;
+  uid: string; city: string | undefined;
+  filter: FeedFilter;
+  onFilter: (filter: FeedFilter) => void;
   /** The number on My Barks. */
   barks: number;
   /** Opens the post form on a type; without it (an unfinished profile) none is offered. */
@@ -28,10 +28,10 @@ interface Props {
   siren?: ReactNode;
 }
 
-const QUIET: PostTemplate[] = ['walk_buddy', 'ask', 'free_lend'];
-
 export default function FrontScreen({ city, ...rest }: Props) {
   if (!city) {
+    // Your own posts and chats don't need a city.
+    if (rest.filter === 'mine') return <div className="space-y-3"><MyBarks key={rest.uid} uid={rest.uid} reloadToken={0} /></div>;
     return (
       <div className="card space-y-3 p-4">
         <p className="text-[15px] font-extrabold text-brown-mid">Add your city to your dog’s profile to see what’s happening nearby.</p>
@@ -42,40 +42,49 @@ export default function FrontScreen({ city, ...rest }: Props) {
   return <Home key={city} city={city} {...rest} />;
 }
 
-function Home({ uid, city, state, barks, onPost, siren }: Props & { city: string }) {
-  const [all, setAll] = useState(false); // "See all" was tapped
-  // For the Sniff Spots tile's number of places.
-  const cityKey = state?.trim() ? placeCityKey(city, state.trim()) : undefined;
+/** The counts with one type's tile read: no badge. */
+function withRead(counts: CategoryCounts, type: FeedFilter): CategoryCounts {
+  if (type === 'all' || type === 'mine') return counts;
+  return { ...counts, byTemplate: { ...counts.byTemplate, [type]: { ...counts.byTemplate[type], newCount: 0 } } };
+}
+
+function Home({ uid, city, filter, onFilter, barks, onPost, siren }: Props & { city: string }) {
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
+  // The filter on screen when a slower counts read lands.
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const [version, setVersion] = useState(0);
+  const reload = () => setVersion((v) => v + 1);
   const [collapsed, setCollapsed] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
   const grid = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLElement>(null);
-  const pages = usePostPages({
-    template: 'all',
-    uid,
-    loadCity: async () => city,
-    // Answers and replies arrive while the tab is in the background.
-    reloadOnReturn: true,
-    excludeOwn: true,
-    paused: !all,
-  });
-  const { failed, version, reload } = pages;
+
+  /** Opening a type's tile reads it: its badge goes. */
+  function clearBadge(type: FeedFilter) {
+    if (type === 'all' || type === 'mine') return;
+    markCategorySeen(type);
+    setCounts((c) => c && withRead(c, type));
+  }
+  // A link can land on a filter without a tap. Declared before the counts are read.
+  useEffect(() => clearBadge(filter), [filter]);
+
+  useEffect(() => onTabVisible(reload), []);
 
   // A block, or its Undo, changes what may be shown: clear first, so a failed
-  // reload can't leave a blocked member on screen. The post list clears itself.
+  // reload can't leave a blocked member on screen. The feed clears itself.
   useEffect(() => {
     const onBlocks = () => {
       setLost([]);
       setCounts(null);
+      reload();
     };
     window.addEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
     return () => window.removeEventListener(BLOCKS_CHANGED_EVENT, onBlocks);
   }, []);
 
-  // The post list's version moves on a retry, a return to the tab and a block.
   useEffect(() => {
     let active = true;
     setCountsFailed(false);
@@ -84,15 +93,15 @@ function Home({ uid, city, state, barks, onPost, siren }: Props & { city: string
         const blocked = await getBlockedUserIds(uid);
         // On its own, so a failed count never hides a lost dog.
         void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
-        const next = await loadCategoryCounts(city, uid, await readSeen(), blocked, cityKey);
-        if (active) setCounts(next);
+        const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
+        if (active) setCounts(withRead(next, filterRef.current));
       } catch (error) {
         console.warn('Failed to load Neighbarkhood:', error);
         if (active) setCountsFailed(true);
       }
     })();
     return () => { active = false; };
-  }, [uid, city, cityKey, version]);
+  }, [uid, city, version]);
 
   useEffect(() => {
     if (!grid.current) return undefined;
@@ -113,56 +122,44 @@ function Home({ uid, city, state, barks, onPost, siren }: Props & { city: string
     feed.current?.focus({ preventScroll: true });
   }
 
-  const newTotal = counts ? TEMPLATE_ORDER.reduce((n, k) => n + counts.byTemplate[k].newCount, 0) : 0;
-  const tiles: Tile[] = [
-    {
-      type: 'all', label: 'All', count: counts?.all, newCount: newTotal, empty: counts?.all === 0,
-      detail: !counts ? '' : counts.all === 0 ? 'Nothing yet' : newTotal > 0 ? `${newTotal} new` : 'Nothing new',
-    },
-    ...TEMPLATE_ORDER.map((k) => {
-      const c = counts?.byTemplate[k];
-      return {
-        type: k, label: POST_TEMPLATES[k].label, count: c?.count, newCount: c?.newCount ?? 0,
-        empty: !!c && isTileEmpty(k, c.count, c.places),
-        detail: c ? tileDetail(k, c.count, c.newCount, c.newest, Date.now(), c.places) : '',
-      };
-    }),
-  ];
+  function press(type: FeedFilter) {
+    clearBadge(type);
+    onFilter(type);
+  }
 
   return (
     <div>
-      {collapsed && <CollapsedBar newTotal={newTotal} barks={barks} siren={siren} onOpen={() => setSheetOpen(true)} />}
+      {collapsed && (
+        <CollapsedBar
+          newTotal={gridNewTotal(counts)} barks={barks} siren={siren} onOpen={() => setSheetOpen(true)}
+          onBarks={() => { press('mine'); setTimeout(showList); }}
+        />
+      )}
       {sheetOpen && (
         <CategorySheet
-          tiles={tiles}
+          counts={counts} barksNew={barks} selected={filter}
           onClose={() => setSheetOpen(false)}
           // After the sheet has closed and handed focus back.
-          onAll={() => { setSheetOpen(false); setTimeout(showList); }}
+          onPress={(type) => { setSheetOpen(false); setTimeout(() => { press(type); showList(); }); }}
         />
       )}
       <div className="space-y-3.5">
-        {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact />)}
+        {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact={filter !== 'found_dog'} />)}
         <div ref={grid}>
-          <CategoryGrid tiles={tiles} onAll={showList} />
+          <CategoryGrid counts={counts} barksNew={barks} selected={filter} onPress={press} />
         </div>
         {/* scroll-mt clears the collapsed bar. */}
-        <section ref={feed} tabIndex={-1} aria-label="Neigh-barks" className="scroll-mt-20 space-y-3">
-          {countsFailed && !failed && (
+        <section ref={feed} tabIndex={-1} aria-label={filterTitle(filter)} className="scroll-mt-20 space-y-3">
+          <h2 className="font-display text-[24px] leading-tight text-brown">{filterTitle(filter)}</h2>
+          {countsFailed && (
             <div className="card space-y-2 p-4">
               <p role="alert" className="text-[15px] font-black text-brown">We couldn’t load your neighbors’ posts.</p>
               <button type="button" className="chip min-h-[44px] px-4" onClick={reload}>Try again</button>
             </div>
           )}
-          <PostGroups
-            home uid={uid} city={city} pages={pages} all={all} onAll={() => setAll(true)}
-            quiet={onPost ? (
-              <div className="flex flex-wrap gap-2">
-                {QUIET.map((t) => (
-                  <button key={t} type="button" className="chip min-h-[44px] px-4" onClick={() => onPost(t)}>{POST_TEMPLATES[t].label}</button>
-                ))}
-              </div>
-            ) : <p className="text-[15px] font-extrabold text-brown-mid">Finish your dog’s profile to post to your neighbors.</p>}
-          />
+          {filter === 'mine'
+            ? <MyBarks key={uid} uid={uid} reloadToken={version} />
+            : <FilterFeed key={filter} filter={filter} uid={uid} city={city} onPost={onPost} onReload={reload} />}
         </section>
       </div>
     </div>

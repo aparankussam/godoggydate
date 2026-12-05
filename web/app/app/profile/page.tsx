@@ -16,6 +16,7 @@ import {
   setMemorial,
 } from '../../../lib/auth';
 import { collection, doc, getDoc, onSnapshot, updateDoc } from 'firebase/firestore';
+import { listenerError } from '../../../lib/listenerError';
 import { getFirebase } from '../../../shared/utils/firebase';
 import type { User, SavedDogProfile } from '../../../lib/auth';
 import DogProfileForm from '../../../components/DogProfileForm';
@@ -311,7 +312,7 @@ export default function ProfilePage() {
         bestFriendMatchId: data.bestFriendMatchId,
         publicPage: typeof data.publicPage === 'boolean' ? data.publicPage : undefined,
       } : prev));
-    });
+    }, listenerError('dog profile'));
   }, [authUser]);
 
   // Household member NAMES now live in a private subcollection (moved off the
@@ -327,7 +328,7 @@ export default function ProfilePage() {
         if (typeof name === 'string') map[d.id] = name;
       });
       setSavedProfile((prev) => (prev ? { ...prev, householdMemberNames: map } : prev));
-    });
+    }, listenerError('household names'));
   }, [authUser]);
 
   // Best Friend name lookup — the field only stores a matchId (set from the

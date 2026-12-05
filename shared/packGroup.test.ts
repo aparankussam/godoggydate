@@ -20,7 +20,7 @@ export async function resolve(specifier, context, nextResolve) {
 }`),
 );
 
-const { dogMixLine, dogMixSummary, packGroupScheduleLabel } = await import('./packGroup.ts');
+const { dogMixLine, dogMixSummary, listedPackGroups, packGroupScheduleLabel } = await import('./packGroup.ts');
 // The server's schedule math (the functions package can't import shared/).
 const { isRealDate, nextOccurrenceDate, ordinalOf, weekdayOf, wallClockToUtcMs, isValidTimeZone } =
   await import('../firebase/functions/src/packGroupSchedule.ts');
@@ -80,4 +80,11 @@ test('packGroupScheduleLabel', () => {
   assert.equal(packGroupScheduleLabel({ frequency: 'weekly', weekday: 0, localTime: '09:00' }), 'Every Sunday · 9:00 AM');
   assert.equal(packGroupScheduleLabel({ frequency: 'biweekly', weekday: 6, localTime: '17:30' }), 'Every other Saturday · 5:30 PM');
   assert.equal(packGroupScheduleLabel({ frequency: 'monthly', weekday: 2, localTime: '12:00' }), 'Monthly on Tuesdays · 12:00 PM');
+});
+
+test('listedPackGroups hides a blocked host, followed or nearby', () => {
+  const g = (hostUid: string, city: string) => ({ hostUid, city });
+  const groups = { mine: [g('me', 'Austin'), g('bad', 'Austin')], discover: [g('ok', ' austin '), g('far', 'Dallas'), g('bad', 'Austin')] };
+  assert.deepEqual(listedPackGroups(groups, new Set(['bad']), 'Austin').map((x) => x.hostUid), ['me', 'ok']);
+  assert.deepEqual(listedPackGroups(groups, new Set(['bad']), undefined).map((x) => x.hostUid), ['me', 'ok', 'far']);
 });

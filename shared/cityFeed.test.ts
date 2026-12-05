@@ -1,3 +1,4 @@
+import type { UpdateRow } from './cityFeed.ts';
 // shared/cityFeed.test.ts
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -28,7 +29,8 @@ import {
   PAST_KEPT_MS,
   pastPostData,
   splitOwnPosts,
-  seeRepliesLabel,
+  replyButtonLabel,
+  cardAnswers,
   validateReply,
   replyGate,
   latestActivity,
@@ -53,6 +55,7 @@ import {
   walkStartProblem,
   walkStartMs,
   walkWhen,
+  briefLine,
   walkGroup,
   clockLabel,
   responseLabel,
@@ -67,6 +70,15 @@ import {
   readUpTo,
   newLines,
   pinnedSafety,
+  asPastView,
+  isNeighbarkhoodPost,
+  GRID_ORDER,
+  gridNewTotal,
+  filterTitle,
+  allFeed,
+  feedTabs,
+  openingTab,
+  newByTab,
   orderOwnPosts,
   cardActions,
 } from './cityFeed.ts';
@@ -126,7 +138,7 @@ test('who sees each answer (privacy contract)', () => {
       sitter_swap: [['help', 'author']],
       ask: [['same', 'none']],
       heads_up: [['seen', 'none'], ['all_clear', 'none']],
-      found_dog: [['mine', 'author'], ['seen', 'author']],
+      found_dog: [['mine', 'author']],
       recommend: [],
     },
   );
@@ -435,10 +447,8 @@ test('a standing pick stops new answers, except on Found a Dog', () => {
   const taken = { ok: false, message: 'This one is already taken care of.' };
   assert.deepEqual(responseGate({ ...g, template: 'free_lend', kind: 'want' }), taken);
   assert.deepEqual(responseGate({ ...g, template: 'sitter_swap', kind: 'help' }), taken);
-  for (const kind of ['mine', 'seen'] as const) {
-    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind }), { ok: true, visibility: 'author' });
-    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind, claimed: true }), taken);
-  }
+  assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind: 'mine' }), { ok: true, visibility: 'author' });
+  assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind: 'mine', claimed: true }), taken);
 });
 
 test('the pick button is named for the post', () => {
@@ -647,7 +657,7 @@ test('tileLabel: says the new count when the detail line replaces it', () => {
 });
 
 test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
-  const [row] = uRows({
+  const rows = uRows({
     posts: [uPost('p', { template: 'found_dog', responseCounts: { mine: 1, seen: 1 } })],
     answers: new Map([['p', [
       { uid: 'blocked', kind: 'mine', createdAtMs: 5 },
@@ -656,8 +666,8 @@ test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
     blocked: new Set(['blocked']),
     seenAtMs: U_NOW,
   });
-  assert.doesNotMatch(row.text, /Pick waiting/);
-  assert.equal(row.unread, false);
+  // The stored 'seen' answer is from before that answer was dropped: no row at all.
+  assert.deepEqual(rows, []);
 });
 
 
@@ -683,10 +693,31 @@ test('past posts: author keeps them 30 days, without place or walk time', () => 
   assert.deepEqual([own.posts.map((p) => p.id), own.past.map((p) => p.id)], [['live'], ['newer', 'old']]);
 });
 
-test('the see-replies tap target', () => {
-  assert.equal(seeRepliesLabel(1, false), 'See reply ›');
-  assert.equal(seeRepliesLabel(3, false), 'See all 3 replies ›');
-  assert.equal(seeRepliesLabel(3, true), 'See replies ›');
+test('the reply button names a count only when no block could skew it', () => {
+  assert.equal(replyButtonLabel(0, false, false), 'Reply');
+  assert.equal(replyButtonLabel(1, false, false), '1 reply');
+  assert.equal(replyButtonLabel(3, false, true), '3 replies');
+  assert.equal(replyButtonLabel(3, true, false), 'Reply');
+  assert.equal(replyButtonLabel(0, false, true), 'See replies');
+});
+
+test('card answers: one in the bar, Heads Up on its own row, Cheer once closed', () => {
+  const live = { claimed: false, pickedAtMs: 0, closedAtMs: 0 };
+  const other = { own: false, past: false, mine: null };
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'ask' } }), { row: [], pink: 'same' });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'found_dog' } }), { row: [], pink: 'mine' });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'heads_up' } }), { row: ['seen', 'all_clear'], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'recommend' } }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, own: true, post: { ...live, template: 'heads_up' } }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'recommend', closedAtMs: 5 } }), { row: [], pink: 'cheer' });
+  const picked = { ...live, template: 'free_lend' as const, pickedAtMs: 3 };
+  assert.deepEqual(cardAnswers({ ...other, post: picked }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, mine: 'want', post: picked }), { row: [], pink: 'want' });
+  // A stored 'seen' on Found a Dog, from before it was dropped.
+  assert.deepEqual(cardAnswers({ ...other, mine: 'seen', post: { ...live, template: 'found_dog' } }), { row: [], pink: 'seen' });
+  assert.equal(responseLabel({ template: 'found_dog' }, 'seen'), '');
+  assert.equal(responseLabel({ template: 'ask' }, 'same'), 'Me too');
+  assert.equal(responseLabel({ template: 'heads_up' }, 'seen'), 'Saw it too');
 });
 
 test('updateRows: a row clears once its own post is opened, others stay', () => {
@@ -729,7 +760,7 @@ test('markSeen sets the id and drops entries older than 60 days', () => {
 
 const live = (id: string, over: Partial<CityPost> = {}) => uPost(id, { authorUid: 'dev', ...over });
 
-test('pinnedSafety: the 3 newest live safety posts that are not yours, blocked or closed', () => {
+test('pinnedSafety: the 3 newest live safety posts that are not blocked or closed, yours included', () => {
   const posts = [
     ...[1, 2, 3, 4].map((n) => live(`h${n}`, { template: n % 2 ? 'heads_up' : 'found_dog', createdAtMs: n })),
     live('mine', { template: 'heads_up', authorUid: 'me', createdAtMs: 9 }),
@@ -737,7 +768,7 @@ test('pinnedSafety: the 3 newest live safety posts that are not yours, blocked o
     live('shut', { template: 'heads_up', closedAtMs: 5, createdAtMs: 9 }),
     live('chat', { template: 'ask', createdAtMs: 9 }),
   ];
-  assert.deepEqual(pinnedSafety(posts, 'me', new Set(['x']), U_NOW).map((p) => p.id), ['h4', 'h3', 'h2']);
+  assert.deepEqual(pinnedSafety(posts, new Set(['x']), U_NOW).map((p) => p.id), ['mine', 'h4', 'h3']);
 });
 
 test('orderOwnPosts: waiting for a pick, then unseen, then newest', () => {
@@ -773,4 +804,61 @@ test('a reply that was shown counts as read even if this clock runs behind', () 
 
 test('markSeen never moves a read time back', () => {
   assert.deepEqual(markSeen({ a: 200 }, 'a', 100), { a: 200 });
+});
+
+test('briefLine keeps a walk’s time and place beside its note', () => {
+  assert.equal(briefLine('Today 5:00 PM', 'Zilker Park', 'Bring water'), 'Today 5:00 PM · Zilker Park — Bring water');
+  assert.equal(briefLine('Today 5:00 PM', 'Zilker Park', ''), 'Today 5:00 PM · Zilker Park');
+  assert.equal(briefLine('Today 5:00 PM', '', ''), 'Today 5:00 PM');
+  assert.equal(briefLine('', 'Zilker Park', 'Loose dog'), 'Loose dog');
+});
+
+test('grid order and its new total', () => {
+  assert.deepEqual(GRID_ORDER, ['all', 'walk_buddy', 'free_lend', 'sitter_swap', 'mine', 'ask', 'heads_up', 'found_dog']);
+  const tile = (newCount: number) => ({ count: newCount, newCount });
+  const byTemplate = { walk_buddy: tile(1), free_lend: tile(0), sitter_swap: tile(2), ask: tile(0), heads_up: tile(0), found_dog: tile(0), recommend: tile(5) };
+  assert.equal(gridNewTotal({ all: 8, byTemplate }), 3);
+  assert.equal(gridNewTotal(null), 0);
+});
+
+test('All: three pins including own, none repeated, newest first, nothing closed', () => {
+  const safety = [1, 2, 3, 4].map((n) => live(`s${n}`, { template: 'heads_up', authorUid: n === 4 ? 'me' : 'a', createdAtMs: n * 10 }));
+  const rest = [live('old', { createdAtMs: 1 }), live('shut', { closedAtMs: 5, createdAtMs: 99 }), live('fresh', { createdAtMs: 35 })];
+  const got = allFeed([...rest, ...safety], safety, new Set(), U_NOW);
+  assert.deepEqual(got.pinned.map((p) => p.id), ['s4', 's3', 's2']);
+  assert.deepEqual(got.rest.map((p) => p.id), ['fresh', 's1', 'old']);
+});
+
+test('walk tabs sort soonest first and open on the first non-empty', () => {
+  const tomorrow = U_NOW + DAY;
+  const walk = (id: string, startsAtMs: number) => live(id, { template: 'walk_buddy', startsAtMs, expiresAtMs: startsAtMs + DAY });
+  const tabs = feedTabs('walk_buddy', [walk('late', tomorrow + 1000), walk('early', tomorrow)], U_NOW);
+  assert.deepEqual(tabs.map((t) => t.label), ['Today', 'Tomorrow', 'This week']);
+  assert.deepEqual(tabs[1].posts.map((p) => p.id), ['early', 'late']);
+  assert.equal(openingTab(tabs), 'Tomorrow');
+  assert.equal(openingTab(feedTabs('walk_buddy', [], U_NOW)), 'Today');
+});
+
+test('sitter tabs: no choice counts as in need', () => {
+  const tabs = feedTabs('sitter_swap', [live('x', { template: 'sitter_swap' }), live('y', { template: 'sitter_swap', swap: 'offer' })], U_NOW);
+  assert.deepEqual(tabs.map((t) => [t.label, t.posts.map((p) => p.id)]), [['In need', ['x']], ['Can help', ['y']]]);
+});
+
+test('new lines are counted per My Barks tab', () => {
+  const kinds = ['reply_yours', 'answers', 'reply_joined', 'message', 'picked'] as const;
+  assert.deepEqual(newByTab(kinds.map((kind) => ({ kind }) as UpdateRow)), { mine: 2, rebarks: 1, private: 2 });
+  assert.equal(filterTitle('all'), 'All barks');
+  assert.equal(filterTitle('free_lend'), 'Up for Grabs');
+});
+
+test('recommendation posts are not Neighbarkhood posts', () => {
+  assert.equal(isNeighbarkhoodPost({ template: 'recommend' }), false);
+  assert.equal(POST_TEMPLATE_KEYS.filter((template) => isNeighbarkhoodPost({ template })).length, POST_TEMPLATE_KEYS.length - 1);
+  assert.deepEqual(visiblePosts([live('r', { template: 'recommend' }), live('a', { template: 'ask' })], new Set(), U_NOW).map((p) => p.id), ['a']);
+});
+
+test('Past Barks shows a just-closed walk without its time or meeting place', () => {
+  const walk = live('w', { template: 'walk_buddy', place: 'Zilker Park', startsAtMs: U_NOW, localDate: '2026-01-02', localTime: '19:00', text: 'Slow pace', closedAtMs: U_NOW });
+  const view = asPastView(walk);
+  assert.deepEqual([view.place, view.startsAtMs, view.localDate, view.localTime, view.text, view.past], ['', undefined, undefined, undefined, 'Slow pace', undefined]);
 });

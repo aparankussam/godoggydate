@@ -60,7 +60,8 @@ function TabIcon({
           </View>
         )}
       </View>
-      <Text style={styles.label} numberOfLines={1}>
+      {/* The bar is a fixed height, so its labels grow only a little (UIKit's don't grow at all). */}
+      <Text style={styles.label} numberOfLines={1} maxFontSizeMultiplier={1.15}>
         {label}
       </Text>
     </View>

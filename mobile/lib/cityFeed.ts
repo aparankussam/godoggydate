@@ -1,6 +1,6 @@
 // mobile/lib/cityFeed.ts
 // Client wiring for the city feed. Reads come straight from Firestore (page
-// queries order by createdAtMs (All: activityAtMs) and filter expiry on the client; counts filter
+// queries order by createdAtMs and filter expiry on the client; counts filter
 // expiry in the query); posting, replying and closing go through callables, which
 // run the content filter and the new-account check
 // (firebase/functions/src/cityFeed.ts). Rules: shared/cityFeed.ts.
@@ -11,7 +11,7 @@ import type { QueryConstraint, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { checkContent, CONTENT_FILTER_MESSAGE } from '../../shared/contentFilter';
 import {
-  applyPostChanges, chatOther, fillPage, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
+  applyPostChanges, chatOther, fillPage, gridNewTotal, isNeighbarkhoodPost, isPostLive, joinedActivity, markSeen, PICK_KINDS, POST_RESPONSES, POST_TEMPLATE_KEYS, POST_TEMPLATES,
   POSTS_PAGE_SIZE, subtractBlocked, subtractOwnUnseen, toChatMessage, toCityChat, toCityPost, toCityReply, updateRows, validateChatMessage,
   validatePostFields, validateReply, visibleAnswers, walkStartProblem,
 } from '../../shared/cityFeed';
@@ -22,7 +22,6 @@ import type {
 import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
 import { milesBetween } from './discover';
-import { countCityPlaces } from './places';
 import { uploadCleanJpegAt } from './storage';
 
 function callable<Req, Res>(name: string) {
@@ -109,17 +108,6 @@ export async function replyCityPost(postId: string, text: string): Promise<strin
   }
 }
 
-/** "We go to [place]": one of the member's own tagged places, as a public reply on
- *  a Sniff Spots request. Returns an error message to show, or null when posted. */
-export async function replyWithSpot(postId: string, placeId: string): Promise<string | null> {
-  try {
-    await callable<{ postId: string; placeId: string }, unknown>('replyCityPost')({ postId, placeId });
-    return null;
-  } catch (error) {
-    return packDayErrorMessage(error, 'We couldn’t send your answer. Check your connection and try again.');
-  }
-}
-
 /** Poster only. Returns an error message to show, or null on success. */
 export async function removeCityReply(postId: string, replyId: string): Promise<string | null> {
   try {
@@ -148,21 +136,22 @@ async function loadNextWalk(city: string, blocked: ReadonlySet<string>): Promise
     .find((p) => !p.closedAtMs && isPostLive(p, now) && !blocked.has(p.authorUid));
 }
 
-/** Live and unseen post counts for the category tiles, without blocked authors.
- *  With `cityKey`, Sniff Spots also counts the city's places and new spots. */
+/** Live and unseen post counts for the category tiles, without blocked authors. */
 export async function loadCategoryCounts(
   city: string,
   uid: string,
   seen: Partial<Record<PostTemplate, number>>,
   blocked: ReadonlySet<string>,
-  cityKey?: string,
 ): Promise<CategoryCounts> {
   const count = async (...rest: QueryConstraint[]) => (await getCountFromServer(postsQuery(city, ...rest))).data().count;
   const live = where('expiresAtMs', '>', Date.now());
-  const [all, own, rows] = await Promise.all([
+  const [all, hiddenLive, own, rows] = await Promise.all([
     count(live),
+    // Old recommendation requests are in `all` but nowhere in the Neighbarkhood.
+    count(where('template', '==', 'recommend'), live),
     getDocs(postsQuery(city, where('authorUid', '==', uid))),
     Promise.all(POST_TEMPLATE_KEYS.map(async (template) => {
+      if (!isNeighbarkhoodPost({ template })) return [template, { count: 0, newCount: 0, newest: undefined }] as const;
       const mine = where('template', '==', template);
       const [liveCount, unseen] = await Promise.all([
         count(mine, live),
@@ -173,14 +162,13 @@ export async function loadCategoryCounts(
       const newest = showsNewest
         ? (await loadPostsPage({ city, template, blocked })).posts.find((p) => isPostLive(p, Date.now()) && !p.closedAtMs)
         : template === 'walk_buddy' && liveCount > 0 ? await loadNextWalk(city, blocked) : undefined;
-      const places = template === 'recommend' && cityKey ? await countCityPlaces(cityKey) : undefined;
       // The unseen query includes expired posts, so cap it at what is live.
-      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest, ...(places === undefined ? {} : { places }) }] as const;
+      return [template, { count: liveCount, newCount: Math.min(unseen, liveCount), newest }] as const;
     })),
   ]);
   const counts = subtractOwnUnseen(
-    { all, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
-    own.docs.map((d) => toCityPost(d.id, d.data())), seen, Date.now(),
+    { all: all - hiddenLive, byTemplate: Object.fromEntries(rows) as CategoryCounts['byTemplate'] },
+    own.docs.map((d) => toCityPost(d.id, d.data())).filter(isNeighbarkhoodPost), seen, Date.now(),
   );
   if (blocked.size === 0) return counts;
   // Count queries can't exclude authors, so fetch blocked members' posts (30 per `in`) and subtract.
@@ -188,23 +176,22 @@ export async function loadCategoryCounts(
   const chunks: string[][] = [];
   for (let i = 0; i < ids.length; i += 30) chunks.push(ids.slice(i, i + 30));
   const snaps = await Promise.all(chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))));
-  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())));
+  const hidden = snaps.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data()))).filter(isNeighbarkhoodPost);
   return subtractBlocked(counts, hidden, seen, Date.now());
 }
 
-/** New posts across every category since each was last opened (the Pack Days
+/** New posts across every tile since each was last opened (the Pack Days
  *  link to the Neighbarkhood); 0 when the counts can't be read. */
 export async function loadNewActivityCount(city: string, uid: string, blocked: ReadonlySet<string>): Promise<number> {
   try {
     const counts = await loadCategoryCounts(city, uid, await readSeen(), blocked);
-    return POST_TEMPLATE_KEYS.reduce((sum, template) => sum + counts.byTemplate[template].newCount, 0);
+    return gridNewTotal(counts);
   } catch {
     return 0;
   }
 }
 
-/** One page of a city's shown posts: a category newest first, all of them by
- *  latest activity. Pass `cursor` back for the next page; null means there is none. */
+/** One page of a city's shown posts (one category, or all), newest posted first. Pass `cursor` back for the next page; null means there is none. */
 export async function loadPostsPage(input: {
   city: string; template?: PostTemplate; blocked: ReadonlySet<string>; cursor?: unknown;
 }): Promise<{ posts: CityPost[]; cursor: unknown | null }> {
@@ -213,7 +200,7 @@ export async function loadPostsPage(input: {
       const snap = await getDocs(postsQuery(
         input.city,
         ...(input.template ? [where('template', '==', input.template)] : []),
-        orderBy(input.template ? 'createdAtMs' : 'activityAtMs', 'desc'),
+        orderBy('createdAtMs', 'desc'),
         ...(after ? [startAfter(after)] : []),
         limit(POSTS_PAGE_SIZE),
       ));
@@ -226,6 +213,19 @@ export async function loadPostsPage(input: {
     Date.now(),
     input.cursor ?? null,
   );
+}
+
+/** Every shown post of one category, for the tabs that need complete counts. */
+export async function loadAllOfType(city: string, template: PostTemplate, blocked: ReadonlySet<string>): Promise<CityPost[]> {
+  const posts: CityPost[] = [];
+  let cursor: unknown | null = null;
+  // shortcut: reads every page, fine while walks expire daily and swaps weekly.
+  do {
+    const page: { posts: CityPost[]; cursor: unknown | null } = await loadPostsPage({ city, template, blocked, cursor });
+    posts.push(...page.posts);
+    cursor = page.cursor;
+  } while (cursor);
+  return posts;
 }
 
 /** One post by id (expired or not; past ones for their author only), or null
@@ -263,26 +263,7 @@ export async function loadOwnPosts(uid: string): Promise<CityPost[]> {
       return [];
     }),
   ]);
-  return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data()));
-}
-
-/** Neighbors' live posts in the city (one category, or all), for that heading. */
-export async function loadNeighborCount(
-  city: string, uid: string, blocked: ReadonlySet<string>, template?: PostTemplate,
-): Promise<number> {
-  const now = Date.now();
-  const only = template ? [where('template', '==', template)] : [];
-  // Count queries can't exclude authors, so fetch these members' posts (30 per `in`) and subtract.
-  const left = [uid, ...Array.from(blocked)];
-  const chunks: string[][] = [];
-  for (let i = 0; i < left.length; i += 30) chunks.push(left.slice(i, i + 30));
-  const [all, ...hidden] = await Promise.all([
-    getCountFromServer(postsQuery(city, ...only, where('expiresAtMs', '>', now))),
-    ...chunks.map((chunk) => getDocs(postsQuery(city, where('authorUid', 'in', chunk)))),
-  ]);
-  const mineOrBlocked = hidden.flatMap((snap) => snap.docs.map((d) => toCityPost(d.id, d.data())))
-    .filter((p) => isPostLive(p, now) && (!template || p.template === template));
-  return Math.max(0, all.data().count - mineOrBlocked.length);
+  return [...current.docs, ...past].map((d) => toCityPost(d.id, d.data())).filter(isNeighbarkhoodPost);
 }
 
 /** This member's live posts, and other members' open posts they answered
@@ -314,16 +295,16 @@ export async function loadMine(
     .filter(([postId]) => !ownIds.has(postId))
     .map(async ([postId, activity]) => {
       const post = await loadPost(postId);
-      const open = post && POST_TEMPLATES[post.template] && isPostLive(post, Date.now()) && !post.closedAtMs;
+      const open = post && POST_TEMPLATES[post.template] && isNeighbarkhoodPost(post) && isPostLive(post, Date.now()) && !post.closedAtMs;
       return open && !blocked.has(post.authorUid) ? { ...activity, post } : null;
     }));
   return {
     posts: own.docs.map((d) => toCityPost(d.id, d.data()))
-      .filter((p) => POST_TEMPLATES[p.template] && isPostLive(p, Date.now()) && !p.closedAtMs)
+      .filter((p) => POST_TEMPLATES[p.template] && isNeighbarkhoodPost(p) && isPostLive(p, Date.now()) && !p.closedAtMs)
       .sort((a, b) => b.activityAtMs - a.activityAtMs),
     joined: joined.filter((j) => j !== null).sort((a, b) => b.post.activityAtMs - a.post.activityAtMs),
     chats: chats.docs.map((d) => toCityChat(d.id, d.data()))
-      .filter((c) => POST_TEMPLATES[c.template] && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
+      .filter((c) => POST_TEMPLATES[c.template] && isNeighbarkhoodPost(c) && c.expiresAtMs > Date.now() && !blocked.has(chatOther(c, uid).uid))
       .sort((a, b) => (b.lastMessage?.createdAtMs ?? b.pickedAtMs) - (a.lastMessage?.createdAtMs ?? a.pickedAtMs)),
   };
 }
@@ -412,7 +393,7 @@ export async function respondCityPost(postId: string, kind: ResponseKind | null)
 // When this device last opened each category, for the tiles' "new" counts.
 const SEEN_KEY = 'neighbarkhood.seen';
 
-export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>> {
+async function storedSeen(): Promise<Partial<Record<PostTemplate, number>>> {
   try {
     return JSON.parse((await AsyncStorage.getItem(SEEN_KEY)) ?? '{}') ?? {};
   } catch {
@@ -420,13 +401,18 @@ export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>>
   }
 }
 
-// One write at a time: "All" marks every template at once, and parallel
-// read-then-write calls would keep only the last one.
+// One write at a time, as parallel read-then-write calls would keep only the
+// last one; reads wait, so a count never misses a tile just tapped.
 let seenWrite: Promise<void> = Promise.resolve();
+
+export async function readSeen(): Promise<Partial<Record<PostTemplate, number>>> {
+  await seenWrite;
+  return storedSeen();
+}
 
 export function markCategorySeen(template: PostTemplate): void {
   seenWrite = seenWrite
-    .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await readSeen()), [template]: Date.now() })))
+    .then(async () => AsyncStorage.setItem(SEEN_KEY, JSON.stringify({ ...(await storedSeen()), [template]: Date.now() })))
     .catch(() => {});
 }
 

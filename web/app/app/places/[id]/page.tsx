@@ -1,7 +1,8 @@
 'use client';
 // web/app/app/places/[id]/page.tsx
-// One place: its count line (once 3+ owners use it), a map link, and, for a
-// park, how many Pack Days happened there with links to the upcoming ones.
+// One place. A Sniff Spots business is components/spots/SpotPlace. An older
+// place: its count line (once 3+ owners use it), a map link, and, for a park,
+// how many Pack Days happened there with links to the upcoming ones.
 // Every Pack Day location has a page, even before anyone tags it.
 // Mirrors mobile/app/places/[id].tsx.
 
@@ -13,10 +14,11 @@ import { onAuthStateChanged } from '../../../../lib/auth';
 import type { User } from '../../../../lib/auth';
 import { getPublicPlace, listCityPackDays, reportPlace } from '../../../../lib/places';
 import type { CityPackDay, PublicPlace } from '../../../../lib/places';
-import { formatPackDayWhen } from '../../../../../shared/packDay';
 import { isPlaceCategory, nearbyLine, packDayParks, PLACE_CATEGORIES } from '../../../../../shared/places';
 import type { PackDayPark } from '../../../../../shared/places';
 import SignInGate from '../../../../components/SignInGate';
+import PackDaysHere from '../../../../components/spots/PackDaysHere';
+import SpotPlace from '../../../../components/spots/SpotPlace';
 
 function PlaceInner() {
   const rawId = useParams<{ id: string }>().id;
@@ -39,7 +41,7 @@ function PlaceInner() {
   }, []);
 
   useEffect(() => {
-    if (!user) return undefined;
+    if (!user || !id.includes('__')) return undefined;
     let active = true;
     (async () => {
       try {
@@ -61,6 +63,19 @@ function PlaceInner() {
   if (authLoading) return <p role="status" className="py-24 text-center font-extrabold text-brown-mid">Loading…</p>;
   if (!user) return <SignInGate title="Sign in to see this place" />;
 
+  // Sniff Spots ids are plain; "city__category__name" ids are older tagged and Pack Day places.
+  if (!id.includes('__')) {
+    return (
+      <div className="min-h-screen">
+        <header className="flex h-14 items-center gap-3 px-4">
+          <Link href="/app/pack?view=spots" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
+          <h1 className="font-display text-[26px] leading-none text-brown">Place</h1>
+        </header>
+        <div className="space-y-4 p-4 lg:mx-auto lg:max-w-2xl lg:px-8 lg:py-8"><SpotPlace uid={user.uid} spotId={id} /></div>
+      </div>
+    );
+  }
+
   const name = place?.name ?? search.get('name') ?? '';
   const line = place ? nearbyLine(place.ownerCount, name) : null;
 
@@ -72,7 +87,7 @@ function PlaceInner() {
   return (
     <div className="min-h-screen">
       <header className="flex h-14 items-center gap-3 px-4">
-        <Link href="/app/pack/city/recommend" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
+        <Link href="/app/pack?view=spots" className="min-h-[44px] inline-flex items-center text-[15px] font-black text-brown underline underline-offset-2">← Sniff Spots</Link>
         <h1 className="font-display text-[26px] leading-none text-brown">{category ? PLACE_CATEGORIES[category].label : 'Place'}</h1>
       </header>
       <div className="space-y-4 p-4 lg:mx-auto lg:max-w-2xl lg:px-8 lg:py-8">
@@ -89,20 +104,7 @@ function PlaceInner() {
               )}
             </div>
 
-            {category === 'park' && (
-              <div className="card space-y-2 p-5">
-                <h3 className="font-display text-[20px] leading-none text-brown">Pack Days here</h3>
-                <p className="text-[15px] font-bold text-brown">
-                  {park && park.held > 0 ? `${park.held} Pack Day${park.held === 1 ? '' : 's'} held here so far.` : 'No Pack Days held here yet.'}
-                </p>
-                {park?.upcoming.map((e) => (
-                  <Link key={e.id} href={`/app/pack/${e.id}`} className="block min-h-[44px] py-2 text-[15px] font-black text-brown underline underline-offset-2">
-                    {formatPackDayWhen(e)} · {e.title}
-                  </Link>
-                ))}
-                {park && park.upcoming.length === 0 && <p className="text-[13px] font-extrabold text-brown-mid">Nothing coming up. Host one from the Pack tab.</p>}
-              </div>
-            )}
+            {category === 'park' && <PackDaysHere park={park} />}
 
             {/* Any named place, so a New spot's name can be reported too. */}
             <button type="button" onClick={() => void handleReport()} className="btn-secondary min-h-[44px] px-4 py-1.5 text-[15px]">Report this place</button>
