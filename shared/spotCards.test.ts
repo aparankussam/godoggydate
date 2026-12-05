@@ -30,8 +30,9 @@ test('nearest pin', () => {
   assert.equal(nearestIndex([], { x: 0, y: 0 }), -1);
 });
 
-test('directions carry the Place ID only', () => {
-  assert.equal(directionsUrl('I1 &2'), 'https://maps.apple.com/directions?destination-place-id=I1%20%262');
+test('directions: the Place ID, with a placeholder unless a destination is given', () => {
+  assert.equal(directionsUrl('I1 &2'), 'https://maps.apple.com/directions?destination=place&destination-place-id=I1%20%262');
+  assert.equal(directionsUrl('I1', '30.1,-97.7'), 'https://maps.apple.com/directions?destination=30.1%2C-97.7&destination-place-id=I1');
 });
 
 test('send button words', () => assert.deepEqual([sendVoteLabel('wag'), sendVoteLabel('growl'), sendVoteLabel(null)], ['Send wag', 'Send growl', 'Send vote']));

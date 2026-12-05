@@ -15,7 +15,7 @@
 - Order stays `rankSpots`. The percent is shown, never sorted on. Rank numbers and pins follow that order.
 - Percent = wags ÷ (wags + growls), rounded; under 3 votes it reads "New".
 - All: no map. A type: locked map (no drag, zoom or rotate), numbered pins; tapping the map or a pin opens a place. Place page: movable map plus Directions. Suggest and vote sheets: locked map.
-- Never store or log Apple map names, addresses or coordinates; none in URLs we build (Directions carries the Place ID only).
+- Never store or log Apple map names, addresses or coordinates; none in web URLs (web Directions carries the Place ID and a placeholder; Maps ignores the ID without a `destination`; the app hands Maps the coordinates).
 - With any block, no howl count is named, and a blocked member's howl is never quoted.
 - 44px touch targets; accessible names; `aria-pressed` / `accessibilityState.selected` on toggles.
 - Web icons only through `web/scripts/make-icons.cjs`.

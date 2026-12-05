@@ -50,9 +50,11 @@ export function nearestIndex(points: Point[], at: Point): number {
   return best;
 }
 
-/** Apple Maps directions by Place ID alone: no name, address or coordinates in the link. */
-export function directionsUrl(placeId: string): string {
-  return `https://maps.apple.com/directions?destination-place-id=${encodeURIComponent(placeId)}`;
+/** Apple Maps directions to a Place ID. Maps ignores the ID without a `destination`,
+ *  so the website sends a placeholder: no name, address or coordinates in browser
+ *  history. The app, handing the link to Maps itself, sends the coordinates. */
+export function directionsUrl(placeId: string, destination = 'place'): string {
+  return `https://maps.apple.com/directions?destination=${encodeURIComponent(destination)}&destination-place-id=${encodeURIComponent(placeId)}`;
 }
 
 export function sendVoteLabel(vote: Vote | null): string {

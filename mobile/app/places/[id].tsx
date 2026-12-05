@@ -105,10 +105,10 @@ export default function PlaceScreen() {
                 : <Slip tone="amber">Finish your dog’s profile to vote and reply.</Slip>}
             </Paper>
             {place && <SpotMap movable places={[place]} />}
-            {!!data.spot.placeIds[0] && (
+            {place && !!data.spot.placeIds[0] && (
               <PaperButton
                 small label="Directions" icon="directions" accessibilityHint="Opens Apple Maps"
-                onPress={() => Linking.openURL(directionsUrl(data.spot.placeIds[0])).catch(() => Alert.alert('Apple Maps didn’t open', 'Please try again.'))}
+                onPress={() => Linking.openURL(directionsUrl(data.spot.placeIds[0], `${place.lat},${place.lng}`)).catch(() => Alert.alert('Apple Maps didn’t open', 'Please try again.'))}
               />
             )}
 
