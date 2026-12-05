@@ -90,10 +90,12 @@ interface ButtonProps {
   expanded?: boolean;
   /** For a button with little room: how far large text may grow its label. */
   maxTextScale?: number;
+  /** How many lines the label may wrap to. */
+  lines?: number;
 }
 
 /** The ONE pink action of a screen. Ink text on pink, hard darker bottom edge. */
-export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, maxTextScale }: ButtonProps) {
+export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, maxTextScale, lines = 2 }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -102,20 +104,20 @@ export function PinkButton({ label, onPress, icon, disabled, busy, style, access
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
-      accessibilityState={{ disabled: !!off, busy: !!busy }}
-      style={({ pressed }) => [styles.btn, styles.pink, pressed && styles.pressed, off && styles.disabled, style]}
+      accessibilityState={{ disabled: !!off, busy: !!busy, selected }}
+      style={({ pressed }) => [styles.btn, styles.pink, small && styles.btnSmall, pressed && styles.pressed, off && styles.disabled, style]}
     >
       <View pointerEvents="none" style={[styles.edge, styles.pinkEdge]} />
       <View style={styles.btnInner}>
-        {busy ? <ActivityIndicator color={ink} /> : icon ? <Glyph name={icon} size={22} /> : null}
-        <Text style={styles.pinkText} numberOfLines={2} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
+        {busy ? <ActivityIndicator color={ink} /> : icon ? <Glyph name={icon} size={small ? 18 : 22} /> : null}
+        <Text style={[styles.pinkText, small && styles.pinkTextSmall]} numberOfLines={lines} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
       </View>
     </Pressable>
   );
 }
 
 /** Every other button: paper, ink outline, hard paper-edge bottom. */
-export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, expanded, maxTextScale }: ButtonProps) {
+export function PaperButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, expanded, maxTextScale, lines = 2 }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -130,7 +132,7 @@ export function PaperButton({ label, onPress, icon, disabled, busy, style, acces
       <View pointerEvents="none" style={[styles.edge, styles.paperBtnEdge]} />
       <View style={styles.btnInner}>
         {busy ? <ActivityIndicator color={ink} size="small" /> : icon ? <Glyph name={icon} size={small ? 18 : 20} /> : null}
-        <Text style={[styles.paperBtnText, small && styles.paperBtnTextSmall]} numberOfLines={2} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
+        <Text style={[styles.paperBtnText, small && styles.paperBtnTextSmall]} numberOfLines={lines} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
       </View>
     </Pressable>
   );
@@ -274,6 +276,7 @@ const styles = StyleSheet.create({
   pink: { backgroundColor: colors.primary },
   pinkEdge: { height: 6, backgroundColor: colors.primaryDark },
   pinkText: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: ink, textAlign: 'center', flexShrink: 1, letterSpacing: 0.3 },
+  pinkTextSmall: { fontSize: 17, lineHeight: 21 },
   paperBtn: { backgroundColor: paper },
   paperBtnSelected: { backgroundColor: colors.kraft },
   paperBtnEdge: { height: 5, backgroundColor: paperEdge },

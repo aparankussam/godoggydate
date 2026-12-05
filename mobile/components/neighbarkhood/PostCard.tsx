@@ -1,14 +1,14 @@
-// One Neighbarkhood post: who wrote it, what it says, its one-tap answers and its
-// poster's next step, with everything rarer behind "⋯"; once closed, the outcome
+// One Neighbarkhood post: who wrote it, what it says, and one button bar: your
+// answer (or the poster's next step), replies and "⋯"; once closed, the outcome
 // and Cheer. `compact` is the shorter card on the home and in My Barks.
 // Answer rules and wording live in shared/cityFeed.ts; reads and writes in
 // lib/cityFeed.ts.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
-import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit';
+import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, Tag, type, type GlyphName } from '../pack/kit';
 import { ageLabel } from '../discover/DiscoverBits';
 import ActionSheet, { type ActionItem } from './ActionSheet';
 import {
@@ -18,8 +18,8 @@ import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../l
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostShown,latestActivity, pickLabel,
-  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  applyResponse, canSeePost, cardActions, cardAnswers, closeOutcome, ENDINGS, isPostShown, pickLabel,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, replyButtonLabel, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
   walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
@@ -91,6 +91,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const [menu, setMenu] = useState(false); // the ⋯ sheet is open
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
+  const largeText = useWindowDimensions().fontScale > 1.3;
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -124,7 +125,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     return () => { active = false; };
   }, [pickedChatId, post]);
 
-  const names = (answers?.names ?? []).filter((n) => !blocked.has(n.uid));
+  const names = (answers?.names ?? []).filter((n) => !blocked.has(n.uid) && responseLabel(post, n.kind));
   const answerUids = names.map((n) => n.uid).join(',');
   useEffect(() => {
     if (!answerUids) return undefined;
@@ -143,8 +144,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const cardFor = (id: string) => cards.find((c) => c.uid === id);
 
   const closed = post.closedAtMs > 0;
-  // Null when the newest replier is blocked, which hides the count.
-  const activity = latestActivity(post, blocked);
   const cheers = responseLine('cheer', counts.cheer ?? 0, []);
   // A picked Found a Dog still takes "Might be mine", so it isn't shown as claimed.
   const claimed = takesNoAnswers(post);
@@ -153,9 +152,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const pickAgain = () => router.push({ pathname: '/pack/pick/[id]', params: { id: post.id } });
   const openPost = () => router.push({ pathname: '/pack/post/[id]', params: { id: post.id } });
   const { next, more } = cardActions({ post, own, past, picked: !!picked });
-  // The count includes blocked members' replies, so with any block it isn't shown.
-  const count = activity && blocked.size === 0 ? post.replyCount : 0;
-  const replyLabel = count > 0 ? `${count} ${count === 1 ? 'reply' : 'replies'}` : closed || past ? 'See replies' : 'Reply';
+  const replyLabel = replyButtonLabel(post.replyCount, blocked.size > 0, closed || past);
+  const offered = cardAnswers({ post, own, past, mine });
+  // Large text needs the width the decorative icons would take.
+  const barIcon = (name: GlyphName) => (largeText ? undefined : name);
+  const barButton = { small: true, lines: 3, maxTextScale: 1.5 };
 
   function startSave() {
     savingRef.current = true;
@@ -256,6 +257,25 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     };
   }
 
+  const answerButton = (kind: ResponseKind) => (
+    <PinkButton
+      key={kind} {...barButton} label={responseLabel(post, kind)} selected={mine === kind}
+      icon={mine === kind ? 'check' : undefined} style={styles.barHalf}
+      disabled={!answers || saving} onPress={() => void answer(kind)}
+    />
+  );
+  const pink = offered.pink ? answerButton(offered.pink)
+    : next === 'chat' && picked ? (
+      <PinkButton
+        {...barButton} label="Open chat" icon={barIcon('chat-outline')} style={styles.barHalf}
+        onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
+      />
+    ) : next === 'pick' ? (
+      <PinkButton {...barButton} label={pickLabel(post.template)} icon={barIcon('hand-pointing-right')} style={styles.barHalf} disabled={saving} onPress={pickAgain} />
+    ) : next && next !== 'chat' ? (
+      <PinkButton {...barButton} label={ENDINGS[next].label} style={styles.barHalf} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
+    ) : null;
+
   const when = !past && post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
   // A walk posted without a note has its day and time as text; the line above says
   // it, and a past post hides it.
@@ -339,40 +359,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </>
         )}
         {picked && <Text style={type.strong}>You picked {picked.pickedDogName}</Text>}
-        <View style={styles.row}>
-          {/* Where new answers are refused, yours can still be removed. */}
-          {!own && !closed && !past && options.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => (
-            <PaperButton
-              key={o.kind} small label={responseLabel(post, o.kind)} selected={mine === o.kind}
-              icon={mine === o.kind ? 'check' : undefined}
-              disabled={!answers || saving} onPress={() => void answer(o.kind)}
-            />
-          ))}
-          {!own && closed && (
-            <PaperButton
-              small label="Cheer" selected={mine === 'cheer'} icon={mine === 'cheer' ? 'check' : undefined}
-              disabled={!answers || saving} onPress={() => void answer('cheer')}
-            />
+        {offered.row.length > 0 && <View style={styles.bar}>{offered.row.map(answerButton)}</View>}
+        <View style={styles.bar}>
+          {pink}
+          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+            <PaperButton {...barButton} label={replyLabel} icon={barIcon('comment-outline')} style={styles.barHalf} onPress={openPost} />
           )}
-          {next === 'chat' && picked && (
-            <PaperButton
-              small label="Open chat" icon="chat-outline"
-              onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
-            />
-          )}
-          {next === 'pick' && (
-            <PaperButton small label={pickLabel(post.template)} icon="hand-pointing-right" disabled={saving} onPress={pickAgain} />
-          )}
-          {next && next !== 'chat' && next !== 'pick' && (
-            <PaperButton small label={ENDINGS[next].label} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
-          )}
-          {/* Together, so ⋯ never wraps onto a line of its own. */}
-          <View style={styles.tail}>
-            {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-              <PaperButton small label={replyLabel} icon="comment-outline" onPress={openPost} />
-            )}
-            <PaperButton small label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
-          </View>
+          <PaperButton {...barButton} label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
         </View>
       </Paper>
       <ActionSheet visible={menu} title={template.label} items={more.map(menuItem)} onClose={() => setMenu(false)} />
@@ -425,8 +418,9 @@ const styles = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
   headLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
   headTitle: { flexShrink: 1 },
-  tail: { flexDirection: 'row', gap: 8, marginLeft: 'auto' },
-  more: { minWidth: 44 },
+  bar: { flexDirection: 'row', gap: 8 },
+  barHalf: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
+  more: { width: 56, paddingHorizontal: 0, marginLeft: 'auto' },
   pressed: { opacity: 0.85 },
   postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
 });
