@@ -19,6 +19,7 @@ import type {
   CategoryCounts, ChatMessage, CityAnswer, CityChat, CityPost, CityReply, EndingAction, JoinedPost, PostTemplate, RecommendCategory,
   ResponseCounts, ResponseKind, SeenMap, SitterSwap, UpdateRow,
 } from '../../shared/cityFeed';
+import { previewReadLimit } from '../../shared/feedFaces';
 import { getFirebase } from './firebase';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from './packDay';
 import { milesBetween } from './discover';
@@ -249,6 +250,14 @@ export async function loadReplies(postId: string, blocked: ReadonlySet<string>, 
   const replies = collection(db, past ? 'cityPastPosts' : 'cityPosts', postId, 'cityReplies');
   const snap = await getDocs(query(replies, orderBy('createdAtMs', 'asc'), limit(100)));
   return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked);
+}
+
+/** The newest reply a feed card may show, or null. */
+export async function loadNewestReply(postId: string, blocked: ReadonlySet<string>, past?: boolean): Promise<CityReply | null> {
+  const { db } = getFirebase();
+  const replies = collection(db, past ? 'cityPastPosts' : 'cityPosts', postId, 'cityReplies');
+  const snap = await getDocs(query(replies, orderBy('createdAtMs', 'desc'), limit(previewReadLimit(blocked.size > 0))));
+  return visibleAnswers(snap.docs.map((d) => toCityReply(d.id, d.data())), blocked)[0] ?? null;
 }
 
 /** All of this member's posts, past ones included; splitOwnPosts sorts them. */

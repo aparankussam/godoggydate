@@ -24,6 +24,7 @@ import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from 
 import { SafetySheet, type SafetySheetProps } from '../ReportProfileMenu';
 import ConfirmDialog from './ConfirmDialog';
 import ActionMenu, { type ActionItem } from './ActionMenu';
+import { ReplyPreview, WhosIn } from './FeedFaces';
 import { Avatar, IconAction, MESSAGE, MoreButton, Tag } from './CardParts';
 import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import { Icon, type IconName } from '../icons';
@@ -391,9 +392,12 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         )}
         <div aria-live="polite">
           {!closed && options.filter((o) => own || o.kind === 'in').map((o) => {
-            // Names only for 'in', the one answer everyone may see.
-            const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
-            const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
+            if (o.kind === 'in') {
+              // Faces and names only here: 'in' is the one answer everyone may see.
+              const going = names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid) ?? []);
+              return <WhosIn key={o.kind} count={counts.in ?? 0} dogs={going} />;
+            }
+            const line = responseLine(o.kind, counts[o.kind] ?? 0, [], post.swap);
             return line ? <p key={o.kind} className="text-[15px] font-black text-brown">{line}</p> : null;
           })}
         </div>
@@ -406,7 +410,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         {picked && <p className="break-words text-[15px] font-black text-brown">You picked {picked.pickedDogName}</p>}
         {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
         {pink && <div className="flex">{pink}</div>}
-        <div className="-mx-2 -mb-2 flex items-center gap-1">
+        <div className={`-mx-2 flex items-center gap-1 ${!showWho && post.replyCount > 0 ? '' : '-mb-2'}`}>
           {reaction && (
             <IconAction
               icon={REACTION_ICONS[reaction]} label={responseLabel(post, reaction) || 'Remove my answer'} count={countOf(reaction)}
@@ -422,6 +426,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           )}
           <MoreButton label={`More options for ${dogName}’s ${template.label}`} onClick={() => setMenu(true)} />
         </div>
+        {!showWho && post.replyCount > 0 && <ReplyPreview post={post} blocked={blocked} />}
       </article>
       <ActionMenu open={menu} title="More options" items={[...menuKinds.map(answerItem), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
       {!own && (

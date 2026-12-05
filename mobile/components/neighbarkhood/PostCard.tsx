@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, Tag, type } from '../pack/kit';
 import ActionSheet, { type ActionItem } from './ActionSheet';
+import { ReplyPreview, WhosIn } from './FeedFaces';
 import { Avatar, IconAction, message, MoreButton, Tag as TypeTag } from './CardParts';
 import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import {
@@ -364,9 +365,12 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </View>
         )}
         {!closed && options.filter((o) => own || o.kind === 'in').map((o) => {
-          // Names only for 'in', the one answer everyone may see.
-          const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
-          const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
+          if (o.kind === 'in') {
+            // Faces and names only here: 'in' is the one answer everyone may see.
+            const going = names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid) ?? []);
+            return <WhosIn key={o.kind} count={counts.in ?? 0} dogs={going} />;
+          }
+          const line = responseLine(o.kind, counts[o.kind] ?? 0, [], post.swap);
           return line ? <Text key={o.kind} style={type.strong} accessibilityLiveRegion="polite">{line}</Text> : null;
         })}
         {loadFailed && !answers && (
@@ -377,7 +381,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         )}
         {picked && <Text style={type.strong}>You picked {picked.pickedDogName}</Text>}
         {pink && <View style={styles.bar}>{pink}</View>}
-        <View style={styles.actions}>
+        <View style={[styles.actions, !showWho && post.replyCount > 0 && styles.actionsAbove]}>
           {reaction && (
             <IconAction
               icon={REACTION_ICONS[reaction]} label={responseLabel(post, reaction) || 'Remove my answer'} count={countOf(reaction)}
@@ -390,6 +394,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           )}
           <MoreButton label={`More options for ${dogName}’s ${template.label}`} onPress={() => setMenu(true)} />
         </View>
+        {!showWho && post.replyCount > 0 && <ReplyPreview post={post} blocked={blocked} />}
       </Paper>
       <ActionSheet visible={menu} title={template.label} items={[...menuKinds.map(answerItem), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
 
@@ -446,6 +451,7 @@ const styles = StyleSheet.create({
   compact: { gap: 6, minHeight: 44 },
   bar: { flexDirection: 'row', gap: 8 },
   actions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: -8, marginBottom: -8 },
+  actionsAbove: { marginBottom: 0 },
   pressed: { opacity: 0.85 },
   postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
 });
