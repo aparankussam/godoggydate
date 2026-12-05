@@ -51,18 +51,14 @@ import { isSniffing, rememberSniffing } from '../../lib/discoverLanding';
 import { computeDogtype, type Dogtype } from '../../../shared/dogtype';
 import DogtypeReveal from '../../components/DogtypeReveal';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
-import { absoluteUrl } from '../../lib/site';
 import { enablePushNotifications, isPushConfigured } from '../../lib/push';
 import { joinLocalWaitlist, leaveLocalWaitlist, readWaitlistMemo } from '../../lib/waitlist';
 import DemoGalleryGrid from '../../components/DemoGalleryGrid';
 import { requestApproxLocation } from '../../lib/location';
 import ProfileLoadError from '../../components/ProfileLoadError';
 import { isPubliclyDiscoverable } from '../../../shared/profile';
-import DogTradingCard from '../../components/DogTradingCard';
-import { PawIcon, Tape } from '../../components/DiscoverBits';
+import { PawIcon } from '../../components/DiscoverBits';
 import TodayPanel from '../../components/TodayPanel';
-import { shareOrDownloadCard } from '../../lib/shareCard';
-import { toDogSlug } from '../../lib/dogSlug';
 import { takePendingPackDay } from '../../lib/packDayPending';
 import BrandLogo from '../../components/BrandLogo';
 
@@ -99,8 +95,6 @@ export default function AppPage() {
   const [profileLoadFailed, setProfileLoadFailed] = useState(false);
   const [profileSaving,   setProfileSaving]   = useState(false);
   const [showAuthModal,   setShowAuthModal]   = useState(false);
-  const [sharingRecruitCard, setSharingRecruitCard] = useState(false);
-  const recruitCardRef = useRef<HTMLDivElement>(null);
 
   // ── Swipe / match ─────────────────────────────────────────────────────────
   const [matchedDog,       setMatchedDog]       = useState<FeedDog | null>(null);
@@ -116,7 +110,6 @@ export default function AppPage() {
   // until the FIRST query finishes: until then the page shows the skeleton, never a
   // density line or an empty state computed from nothing.
   const [deck,             setDeck]             = useState<DiscoverDeck | null>(null);
-  const [lastCheckedAt,    setLastCheckedAt]    = useState<number | null>(null);
   const [radiusMiles,      setRadiusMiles]      = useState<number>(DEFAULT_DISCOVER_RADIUS_MILES);
   const [locationNote,     setLocationNote]     = useState<string | null>(null);
   const [locationBusy,     setLocationBusy]     = useState(false);
@@ -328,7 +321,6 @@ export default function AppPage() {
       setFeedError(false);
       // Only a completed query counts as a check — a failed one must not be
       // able to render a timestamp claiming we looked.
-      setLastCheckedAt(nextDeck.fetchedAt);
     } catch {
       if (seq !== loadSeqRef.current) return;
       if (!background && !deckBuiltRef.current) {
@@ -553,66 +545,7 @@ export default function AppPage() {
     // State reset + redirect happen via onAuthStateChanged → user=null branch above
   }
 
-  // Recruit Card — the empty-deck "Invite" action previously shared a bare
-  // text link. Sharing an actual image of the user's own dog (reusing the
-  // same Trading Card export as the profile page) is a far stronger ask
-  // than plain text, and doubles as free advertising the moment it's posted.
-  async function handleShareRecruitCard() {
-    if (!recruitCardRef.current || sharingRecruitCard || !authUser || !savedProfile) return;
-    setSharingRecruitCard(true);
-    trackEvent('recruit_card_share_click');
-    try {
-      const publicUrl = `${window.location.origin}/d/${toDogSlug(savedProfile.name, authUser.uid)}`;
-      const result = await shareOrDownloadCard(
-        recruitCardRef.current,
-        `${savedProfile.name.toLowerCase().replace(/\s+/g, '-')}-needs-friends.png`,
-        { publicUrl, dogName: savedProfile.name },
-      );
-      trackEvent('recruit_card_shared', { method: result });
-    } catch {
-      // html2canvas/share failures are non-critical — just let them retry.
-    } finally {
-      setSharingRecruitCard(false);
-    }
-  }
-
   const [inviteNote, setInviteNote] = useState<string | null>(null);
-
-  // The share text names the dog and the city (both already public on the card) and
-  // links to the quiz with ?ref=invite. Nothing about the sender's account goes in the
-  // link: no uid, no profile id.
-  function handleInviteFriend() {
-    trackEvent('invite_friend_clicked', {
-      source: feedDepleted ? 'empty_state' : 'discover',
-    });
-    const shareUrl = absoluteUrl('/quiz?ref=invite');
-    const who = dogName || 'My dog';
-    const city = savedProfile?.city?.trim();
-    const message = city
-      ? `${who} is looking for dog friends in ${city}. What's your dog's Dogtype? Take the quiz 🐾`
-      : `${who} is looking for dog friends. What's your dog's Dogtype? Take the quiz 🐾`;
-    if (typeof navigator !== 'undefined' && navigator.share) {
-      navigator.share({
-        title: 'GoDoggyDate',
-        text: message,
-        url: shareUrl,
-      }).then(() => trackEvent('invite_shared', { method: 'share', source: feedDepleted ? 'empty_state' : 'discover' }))
-        .catch(() => { /* user cancelled */ });
-      return;
-    }
-    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(`${message} ${shareUrl}`)
-        .then(() => {
-          trackEvent('invite_shared', { method: 'copy', source: feedDepleted ? 'empty_state' : 'discover' });
-          setInviteNote('Invite copied. Paste it into a text or a post.');
-          setTimeout(() => setInviteNote(null), 4000);
-        })
-        .catch(() => { /* ignore */ });
-      return;
-    }
-    trackEvent('invite_shared', { method: 'email', source: feedDepleted ? 'empty_state' : 'discover' });
-    window.location.href = `mailto:?subject=${encodeURIComponent('Join me on GoDoggyDate')}&body=${encodeURIComponent(`${message}\n\n${shareUrl}`)}`;
-  }
 
   // The iPhone invite's words (mobile/components/GrowPackCard.tsx).
   async function handleInviteDogFriend() {
@@ -722,13 +655,6 @@ export default function AppPage() {
   // ── Render ────────────────────────────────────────────────────────────────
   const visibleDogs = activeFeed;
   const densityLine = describeDensity(deck, visibleDogs);
-  const lastCheckedLabel =
-    lastCheckedAt === null
-      ? null
-      : new Date(lastCheckedAt).toLocaleTimeString(undefined, {
-          hour: 'numeric',
-          minute: '2-digit',
-        });
 
   const inRange = deck ? deck.inRangeCount - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0) : 0;
   // Once the stack has run out its dogs are swiped, whatever the list still holds.
@@ -764,7 +690,6 @@ export default function AppPage() {
   // fill it); every other state scrolls like a normal page.
   const showDeck = !authLoading && !!authUser && profileIsComplete && deck !== null && !feedDepleted && sniffing;
   const showLanding = !authLoading && !!authUser && profileIsComplete && !showDeck && (deck !== null || feedDepleted);
-  const heroForShare = savedProfile ? getHeroPhoto(savedProfile.photos, resolveHeroIndex(savedProfile)) : null;
   const pushAvailable =
     typeof window !== 'undefined' &&
     isPushConfigured() &&
@@ -1046,84 +971,23 @@ export default function AppPage() {
               }
               footer={toMeet.length > 0 && !feedError ? null : (
                 <>
-                      {/* Recruit Card — the actual growth lever here is a stranger
-                          seeing this dog's card and wanting one for their own, not a
-                          bare text link. Same Trading Card export the profile page
-                          uses, framed as an invitation instead of an identity card. */}
-                      {savedProfile && (
-                        <section aria-label={`${dogName}'s Card`} className="mt-7 flex items-center gap-4 pl-1.5">
-                          <figure className="relative m-0 w-[140px] shrink-0 -rotate-[5deg] rounded-md bg-cream px-1.5 pt-1.5 shadow-[0_0_0_1.5px_#2A1F4A,0_8px_14px_rgba(42,31,74,0.26)]">
-                            <Tape className="-top-2 left-11" width={46} height={15} rotate={4} />
-                            <div className="h-[124px] overflow-hidden rounded-[3px] border-[1.5px] border-brown bg-[#5B4A3A]">
-                              {heroForShare ? (
-                                // eslint-disable-next-line @next/next/no-img-element
-                                <img
-                                  src={heroForShare}
-                                  alt={dogName}
-                                  className="h-full w-full object-cover"
-                                  style={{ objectPosition: getHeroFocus(savedProfile) ?? '50% 30%' }}
-                                  draggable={false}
-                                />
-                              ) : (
-                                <div className="flex h-full items-center justify-center bg-note text-brown"><PawIcon size={40} /></div>
-                              )}
-                            </div>
-                            <figcaption className="truncate pb-1.5 pt-0.5 text-center font-display text-[26px] leading-none">{dogName}</figcaption>
-                          </figure>
-                          <div className="min-w-0 flex-1">
-                            <p className="text-sm font-extrabold leading-[19px]">
-                              The more locals join, the sooner {dogName} finds a playdate.
-                            </p>
-                            <button
-                              type="button"
-                              onClick={handleShareRecruitCard}
-                              disabled={sharingRecruitCard}
-                              className="btn-secondary mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 px-2 pb-1.5 pt-1 text-[15px] font-black leading-tight disabled:opacity-60"
-                            >
-                              <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" className="shrink-0">
-                                <path d="M12 15.2V3.8M7 8.2l5-4.6 5 4.6M4.6 12.8v5.4a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2v-5.4" fill="none" stroke="#2A1F4A" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-                              </svg>
-                              <span className="min-w-0 [overflow-wrap:anywhere]">{sharingRecruitCard ? 'Preparing…' : `Share ${dogName}'s Card`}</span>
-                            </button>
-                          </div>
-                          {/* The share export still captures the real Trading Card; it stays
-                              off-screen so the page shows the polaroid above instead. */}
-                          <div aria-hidden="true" className="pointer-events-none fixed -left-[9999px] top-0">
-                            <DogTradingCard profile={savedProfile} innerRef={recruitCardRef} />
-                          </div>
-                        </section>
-                      )}
-
-                      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                        {/* Genuine re-query, but bounded: a press inside a minute of the
-                            last real read reuses it (lib/discover.ts), so this can't be
-                            turned into hammering the database. The button reports when
-                            the last query actually completed. */}
-                        <button
-                          type="button"
-                          disabled={feedLoading}
-                          onClick={() => {
-                            if (authUser && userDog) {
-                              refreshDiscoverFeed(authUser, userDog, { force: true })
-                                .catch(() => { /* handled inside refreshDiscoverFeed */ });
-                            }
-                          }}
-                          className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
-                        >
-                          {feedLoading ? 'Checking…' : 'Check again'}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={handleInviteFriend}
-                          className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm"
-                        >
-                          Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
-                        </button>
-                      </div>
-                      {lastCheckedLabel && (
-                        <p className="mt-2 text-center text-xs font-extrabold text-brown-mid">
-                          Last checked {lastCheckedLabel}
-                        </p>
+                      {/* A failed read needs a way back that isn't a page reload. */}
+                      {feedError && (
+                        <div className="mt-6 flex justify-center">
+                          <button
+                            type="button"
+                            disabled={feedLoading}
+                            onClick={() => {
+                              if (authUser && userDog) {
+                                refreshDiscoverFeed(authUser, userDog, { force: true })
+                                  .catch(() => { /* handled inside refreshDiscoverFeed */ });
+                              }
+                            }}
+                            className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
+                          >
+                            {feedLoading ? 'Checking…' : 'Try again'}
+                          </button>
+                        </div>
                       )}
                       <div className="mt-1 flex flex-col items-center">
                         <button

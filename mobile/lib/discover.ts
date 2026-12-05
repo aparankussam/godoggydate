@@ -14,8 +14,6 @@ export interface DiscoverDog {
   id: string;
   ownerId: string;
   createdAt?: number;
-  /** The stored creation date; `createdAt` defaults to now when a profile has none. */
-  joinedAt?: number;
   name: string;
   breed: string;
   age: 'puppy' | 'adult' | 'senior';
@@ -105,8 +103,6 @@ export interface DiscoverFeedResult {
   radiusApplied: boolean;
   /** Dogs left out only because they are farther than the radius (for "try a wider radius"). */
   beyondRadiusCount: number;
-  /** Their distances: what "Start sniffing" would widen to. */
-  beyondRadiusMiles: number[];
   /** Up to 5 of those, nearest first: Today's drop when nobody is in range. */
   fartherDogs: DiscoverDog[];
   /** Dogs in range already swiped (with a radius, only measured ones). */
@@ -186,7 +182,6 @@ function toDiscoverDog(baseDog: DogProfile, id: string, saved: SavedDogProfile):
     id: dog.id,
     ownerId: dog.ownerId,
     createdAt: dog.createdAt,
-    joinedAt: saved.createdAt,
     name: dog.name,
     breed: dog.breed,
     age: dog.age,
@@ -255,7 +250,7 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], fartherDogs: [], seenCount: 0, skippedIds: [], returningCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, fartherDogs: [], seenCount: 0, skippedIds: [], returningCount: 0 };
   if (!userId) return nothing;
 
   const { db } = getFirebase();
@@ -277,7 +272,6 @@ export async function fetchDiscoverFeed(
   const applyRadius = baseHasCoords && radiusMiles > 0;
 
   const viewer = viewerPlace(currentSaved);
-  const beyondRadiusMiles: number[] = [];
   const farther: DiscoverDog[] = [];
   const skippedIds: string[] = [];
   let seenCount = 0;
@@ -303,7 +297,6 @@ export async function fetchDiscoverFeed(
       locality = unmeasuredLocality(viewer, saved);
     } else if (applyRadius && dog.distanceMiles > radiusMiles) {
       if (!swipe || returning) {
-        beyondRadiusMiles.push(dog.distanceMiles);
         farther.push({ ...dog, locality: 'near' });
       }
       locality = null;
@@ -328,7 +321,7 @@ export async function fetchDiscoverFeed(
 
   const returningCount = ranked.filter((r) => r.returning).length;
   const fartherDogs = farther.sort((a, b) => (a.distanceMiles ?? 0) - (b.distanceMiles ?? 0)).slice(0, 5);
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, fartherDogs, seenCount, skippedIds, returningCount };
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: farther.length, fartherDogs, seenCount, skippedIds, returningCount };
 }
 
 /**

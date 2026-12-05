@@ -1,3 +1,5 @@
+Replaced by 2026-12-05-todays-drop.md
+
 # Redesign Stage 4: Discover Landing
 
 **Goal:** Discover opens on a calm landing screen with a radar of nearby dogs, on web and iPhone.

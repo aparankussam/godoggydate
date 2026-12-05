@@ -18,8 +18,6 @@ export interface DiscoverFeedDog {
   firestoreId: string;
   ownerId: string;
   createdAt?: number;
-  /** The stored creation date; `createdAt` defaults to now when a profile has none. */
-  joinedAt?: number;
   name: string;
   breed: string;
   age: string;
@@ -125,7 +123,6 @@ function toFeedDog(
     firestoreId: candidate.id,
     ownerId: candidate.ownerId,
     createdAt: candidate.createdAt,
-    joinedAt: (candidate as { joinedAt?: number }).joinedAt,
     name: candidate.name,
     breed: candidate.breed,
     age: candidate.age,
@@ -174,7 +171,7 @@ const BAND_QUERY_LIMIT = 60;
 const BAND_MILES = 100;
 const MILES_PER_DEGREE_LAT = 69;
 
-type Candidate = DogProfile & { city?: string; state?: string; joinedAt?: number };
+type Candidate = DogProfile & { city?: string; state?: string };
 
 interface CandidateCache {
   key: string;
@@ -338,7 +335,6 @@ function withArrays(data: SavedDogProfile): SavedDogProfile {
 function asCandidate(id: string, saved: SavedDogProfile): Candidate {
   return {
     ...toFullProfile(saved, id),
-    joinedAt: saved.createdAt,
     city: saved.city?.trim() || undefined,
     state: saved.state?.trim().toUpperCase() || undefined,
   };
@@ -552,7 +548,7 @@ export interface DiscoverDeckOptions {
   /** The viewer's city/state. Falls back to parsing "City, ST" from baseDog.location. */
   city?: string;
   state?: string;
-  /** Skip the 10-minute cache (an explicit "Check again"). */
+  /** Skip the 10-minute cache (a person asked to look again). */
   force?: boolean;
 }
 
@@ -574,8 +570,6 @@ export interface DiscoverDeck {
   skippedIds: string[];
   /** Dogs with a measured distance beyond the radius (a wider radius would show them). */
   beyondRadiusCount: number;
-  /** Distances of those not swiped yet: what "Start sniffing" would widen to. */
-  beyondRadiusMiles: number[];
   /** Up to 5 of those, nearest first: Today's drop when nobody is in range. */
   fartherDogs: DiscoverFeedDog[];
   /** Real dogs found for the viewer's state/area at all (any distance). */
@@ -625,7 +619,6 @@ export async function loadDiscoverDeck(
 
   const isKnown = (miles: number) => typeof miles === 'number' && miles >= 0;
   let beyondRadiusCount = 0;
-  const beyondRadiusMiles: number[] = [];
   const farther: { dog: (typeof candidates.dogs)[number]; miles: number }[] = [];
   let seenCount = 0;
   let seenWithinCount = 0;
@@ -643,7 +636,6 @@ export async function loadDiscoverDeck(
         beyondRadiusCount += 1;
         const swipe = swipes.get(dog.id);
         if (!swipe || isExpiredSkip(swipe.action, swipe.at)) {
-          beyondRadiusMiles.push(miles);
           farther.push({ dog, miles });
         }
       }
@@ -685,7 +677,6 @@ export async function loadDiscoverDeck(
     seenWithinCount,
     skippedIds,
     beyondRadiusCount,
-    beyondRadiusMiles,
     fartherDogs: farther
       .sort((a, b) => a.miles - b.miles)
       .slice(0, 5)

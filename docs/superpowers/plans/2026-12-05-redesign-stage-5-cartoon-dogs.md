@@ -1,3 +1,5 @@
+Replaced by 2026-12-05-todays-drop.md
+
 # Redesign Stage 5: Cartoon Dogs on the Radar
 
 **Goal:** The radar's round photo tokens become small animated cartoon dogs, each with a photo-and-name badge.

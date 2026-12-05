@@ -1,35 +1,11 @@
 /* The Discover landing's motion. All of it stops with reduce motion. */
-.radar-pulse { transform-origin: 100px 100px; animation: radar-pulse 3s ease-out infinite; }
-@keyframes radar-pulse {
-  from { transform: scale(0.1); opacity: 0.9; }
-  to { transform: scale(1); opacity: 0; }
-}
 .polaroid-sway { transform-origin: 50% 0; animation: polaroid-sway 5s ease-in-out infinite; }
 @keyframes polaroid-sway {
   0%, 100% { transform: rotate(-6deg); }
   50% { transform: rotate(-1deg); }
 }
-.dog-swing { animation-name: dog-swing; animation-timing-function: ease-in-out; animation-iteration-count: infinite; animation-direction: alternate; }
-@keyframes dog-swing {
-  from { transform: var(--from); }
-  to { transform: var(--to); }
-}
-.dog-puff { opacity: 0; animation: dog-puff 900ms ease-out infinite; }
-@keyframes dog-puff {
-  0% { opacity: 0.95; transform: translate(0, 0); }
-  100% { opacity: 0; transform: translate(5px, -6px); }
-}
-.dog-twinkle { animation: dog-twinkle 1.6s ease-in-out infinite alternate; }
-@keyframes dog-twinkle {
-  from { opacity: 0.35; }
-  to { opacity: 1; }
-}
-[data-moving='false'] * { animation-play-state: paused !important; }
 @media (prefers-reduced-motion: reduce) {
-  .radar-pulse { animation: none; opacity: 0; }
   .polaroid-sway { animation: none; transform: rotate(-4deg); }
-  .dog-swing, .dog-twinkle { animation: none; }
-  .dog-puff { animation: none; }
 }
 
 /* Today's drop. With reduce motion the cards only cross-fade. */
