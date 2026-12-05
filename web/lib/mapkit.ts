@@ -15,16 +15,21 @@ export interface MKCoordinate { latitude: number; longitude: number }
 export interface MKPlace { id?: string | null; name?: string | null; formattedAddress?: string | null; coordinate: MKCoordinate }
 export interface MKAutocompleteResult { id?: string | null; displayLines: string[]; coordinate?: MKCoordinate | null }
 export interface MKMap { showItems(items: unknown[]): void; removeAnnotations(items: unknown[]): void; destroy(): void }
+/** MapKit JS 5 answers through a callback only: without one it throws, and it returns a request number, not a promise. */
+type Done<T> = (error: Error | null, data: T) => void;
+export const answer = <T>(call: (done: Done<T>) => void) =>
+  new Promise<T>((resolve, reject) => call((error, data) => (error ? reject(error) : resolve(data))));
+
 export interface MapKit {
   init(options: { authorizationCallback: (done: (token: string) => void) => void }): void;
   addEventListener(type: 'error', listener: () => void): void;
   Map: new (element: HTMLElement) => MKMap;
   Coordinate: new (latitude: number, longitude: number) => MKCoordinate;
   MarkerAnnotation: new (coordinate: MKCoordinate, options: { title: string }) => unknown;
-  PlaceLookup: new () => { getPlace(id: string): Promise<MKPlace> };
+  PlaceLookup: new () => { getPlace(id: string, done: Done<MKPlace>): number };
   Search: new (options?: object) => {
-    autocomplete(query: string, options?: object): Promise<{ results: MKAutocompleteResult[] }>;
-    search(query: MKAutocompleteResult): Promise<{ places: MKPlace[] }>;
+    autocomplete(query: string, done: Done<{ results: MKAutocompleteResult[] }>, options?: object): number;
+    search(query: MKAutocompleteResult, done: Done<{ places: MKPlace[] }>): number;
   };
 }
 

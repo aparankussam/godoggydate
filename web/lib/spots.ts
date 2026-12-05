@@ -10,7 +10,7 @@ import { collection, doc, getDoc, limit, onSnapshot, orderBy, query, where } fro
 import type { Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
-import { loadMapKit, type MKAutocompleteResult } from './mapkit';
+import { answer, loadMapKit, type MKAutocompleteResult, type MKPlace } from './mapkit';
 import { rankSpots, SPOT_DETAILS_MAX } from '../../shared/spots';
 import type { Spot, SpotReply, SpotVote, Vote } from '../../shared/spots';
 import type { PlaceCategory } from '../../shared/places';
@@ -89,7 +89,7 @@ export async function lookupSpots(spots: Spot[]): Promise<{ found: Map<string, P
     const places = new kit.PlaceLookup();
     await Promise.all(spots.filter((s) => !kept.has(s.id)).map(async (spot) => {
       for (const placeId of spot.placeIds) {
-        const p = await places.getPlace(placeId).catch(() => null);
+        const p = await answer<MKPlace>((done) => places.getPlace(placeId, done)).catch(() => null);
         if (p?.name) {
           keep(spot.id, { name: p.name, address: p.formattedAddress ?? '', lat: p.coordinate.latitude, lng: p.coordinate.longitude });
           return;
@@ -119,7 +119,8 @@ export async function searchBusinesses(text: string, near?: { lat: number; lng: 
   const kit = await loadMapKit();
   if (!kit) return [];
   const search = new kit.Search({ includeAddresses: false, includeQueries: false, includePointsOfInterest: true });
-  const { results } = await search.autocomplete(text, near ? { coordinate: new kit.Coordinate(near.lat, near.lng) } : undefined);
+  const options = near ? { coordinate: new kit.Coordinate(near.lat, near.lng) } : undefined;
+  const { results } = await answer<{ results: MKAutocompleteResult[] }>((done) => search.autocomplete(text, done, options));
   return results.map((result) => ({
     title: result.displayLines[0] ?? '',
     subtitle: result.displayLines.slice(1).join(', '),
@@ -133,7 +134,8 @@ export async function pickSuggestion(suggestion: Suggestion): Promise<SpotPick |
   if (suggestion.result.id) return { placeId: suggestion.result.id };
   const kit = await loadMapKit();
   if (!kit) return null;
-  const place = (await new kit.Search().search(suggestion.result)).places[0];
+  const { places } = await answer<{ places: MKPlace[] }>((done) => new kit.Search().search(suggestion.result, done));
+  const place = places[0];
   if (!place) return null;
   if (place.id) return { placeId: place.id };
   return {
