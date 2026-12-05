@@ -80,10 +80,11 @@ export default function FrontScreen({
         try {
           const blocked = await getBlockedUserIds(uid);
           // On its own, so a failed count never hides a lost dog.
-          void loadLostAlerts(city, blocked).then((alerts) => {
+          let unread = false;
+          void loadLostAlerts(city, blocked, Date.now(), () => { unread = true; }).then((alerts) => {
             if (!active) return;
             setLost(alerts);
-            buzzForArrivals(`${uid}.${city}`, alerts);
+            if (!unread) buzzForArrivals(`${uid}.${city}`, alerts);
           });
           const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
           if (active) setCounts(withRead(next, filterRef.current));

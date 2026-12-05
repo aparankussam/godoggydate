@@ -364,7 +364,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             <Text style={[type.soft, styles.grow]} numberOfLines={compact ? 1 : undefined}>{post.place}</Text>
           </View>
         )}
-        {!closed && options.filter((o) => own || o.kind === 'in').map((o) => {
+        {!closed && options.filter((o) => own || o.kind === 'in' || o.kind === 'all_clear').map((o) => {
           if (o.kind === 'in') {
             // Faces and names only here: 'in' is the one answer everyone may see.
             const going = names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid) ?? []);
@@ -396,7 +396,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         </View>
         {!showWho && post.replyCount > 0 && <ReplyPreview post={post} blocked={blocked} />}
       </Paper>
-      <ActionSheet visible={menu} title={template.label} items={[...menuKinds.map(answerItem), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
+      <ActionSheet visible={menu} title={template.label} items={[...(answers ? menuKinds.map(answerItem) : []), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
 
       {showWho && names.length > 0 && (
         <Paper style={styles.card}>
@@ -440,7 +440,7 @@ const styles = StyleSheet.create({
   wrap: { gap: 14, marginBottom: 14 },
   card: { gap: 10 },
   strip: { backgroundColor: colors.kraft, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 8 },
-  author: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  author: { flexGrow: 1, flexShrink: 1, minWidth: 0, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 10 },
   photo: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: colors.ink },
   noPhoto: { alignItems: 'center', justifyContent: 'center', backgroundColor: colors.creamDark },
   grow: { flex: 1, minWidth: 0 },

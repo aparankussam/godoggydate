@@ -1,6 +1,7 @@
 // The "⋯" menu: what a card keeps out of sight, as a bottom sheet.
 
-import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useRef } from 'react';
+import { Modal, Platform, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { colors } from '../../constants/theme';
 import { Glyph, type GlyphName, Heading, PaperButton, type } from '../pack/kit';
 
@@ -9,8 +10,21 @@ export interface ActionItem { key: string; label: string; icon: GlyphName; dange
 export default function ActionSheet({ visible, title, items, onClose }: {
   visible: boolean; title: string; items: ActionItem[]; onClose: () => void;
 }) {
+  // iOS refuses to present a form or alert while this sheet is still up, so there
+  // the choice runs once the sheet has gone.
+  const chosen = useRef<(() => void) | null>(null);
+  const choose = (run: () => void) => {
+    if (Platform.OS === 'ios') chosen.current = run;
+    onClose();
+    if (Platform.OS !== 'ios') run();
+  };
+  const dismissed = () => {
+    const run = chosen.current;
+    chosen.current = null;
+    run?.();
+  };
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose} onDismiss={dismissed}>
       <View style={styles.screen} accessibilityViewIsModal>
         <Pressable style={styles.backdrop} onPress={onClose} accessibilityRole="button" accessibilityLabel="Close options" />
         <SafeAreaView style={styles.sheet}>
@@ -19,7 +33,7 @@ export default function ActionSheet({ visible, title, items, onClose }: {
             {items.map((item) => (
               <Pressable
                 key={item.key} accessibilityRole="button"
-                onPress={() => { onClose(); item.onPress(); }}
+                onPress={() => choose(item.onPress)}
                 style={({ pressed }) => [styles.row, pressed && styles.pressed]}
               >
                 <Glyph name={item.icon} size={22} color={item.danger ? colors.rose : colors.ink} />

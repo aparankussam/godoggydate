@@ -391,7 +391,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </>
         )}
         <div aria-live="polite">
-          {!closed && options.filter((o) => own || o.kind === 'in').map((o) => {
+          {!closed && options.filter((o) => own || o.kind === 'in' || o.kind === 'all_clear').map((o) => {
             if (o.kind === 'in') {
               // Faces and names only here: 'in' is the one answer everyone may see.
               const going = names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid) ?? []);
@@ -428,7 +428,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         </div>
         {!showWho && post.replyCount > 0 && <ReplyPreview post={post} blocked={blocked} />}
       </article>
-      <ActionMenu open={menu} title="More options" items={[...menuKinds.map(answerItem), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
+      <ActionMenu open={menu} title="More options" items={[...(answers ? menuKinds.map(answerItem) : []), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
       {!own && (
         <SafetySheet
           targetUserId={post.authorUid} targetName={`${dogName}’s human`} postId={post.id} source="cityfeed"

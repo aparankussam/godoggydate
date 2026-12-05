@@ -38,10 +38,13 @@ export async function loadLostAlerts(
   city: string,
   blocked: ReadonlySet<string>,
   nowMs: number = Date.now(),
+  /** The read failed, so the empty list says nothing about what is showing. */
+  onFail?: () => void,
 ): Promise<CityLostAlert[]> {
   const { db } = getFirebase();
   // Written by the lost-dog alert feature; absent or unreadable means no alerts.
   const lost = await getDocs(query(collection(db, 'lostAlerts'), where('city', '==', city), limit(20))).catch(() => null);
+  if (!lost) onFail?.();
   const alerts: CityLostAlert[] = [];
   lost?.docs.forEach((d) => {
     const a = d.data();
