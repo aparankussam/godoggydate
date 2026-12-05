@@ -21,10 +21,11 @@ export const PLACE_COLORS: Record<PlaceCategory, string> = {
   park: '#CDEFD9', petstore: '#FFD9E4', sitter: '#E4E0F5', other: '#F3ECDC',
 };
 
-export function TemplateArt({ type, color }: { type: PostTemplate | 'all'; color: string }) {
+export function TemplateArt({ type, color }: { type: PostTemplate | 'all' | 'mine'; color: string }) {
   return (
     <span aria-hidden="true" className="relative flex h-8 items-center justify-center" style={{ color }}>
       {type === 'all' ? <Icon name="view-grid" size={30} />
+        : type === 'mine' ? <Icon name="paw" size={30} />
         : type === 'walk_buddy' ? <WalkIcon size={30} />
         : type === 'sitter_swap' ? (
           <span className="relative flex">

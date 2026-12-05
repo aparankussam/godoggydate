@@ -12,14 +12,13 @@ import { Glyph, Heading, Paper, PaperButton, Slip, Tag, type } from '../pack/kit
 import { ageLabel } from '../discover/DiscoverBits';
 import ActionSheet, { type ActionItem } from './ActionSheet';
 import {
-  emitPostChanged, loadChat, loadPost, loadResponses, replyWithSpot, respondCityPost, updateCityPost,
+  emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost,
 } from '../../lib/cityFeed';
-import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
 import { loadDogCards, packDayErrorMessage, type PackDayAttendee } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
-  applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, pickLabel,
+  applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostShown,latestActivity, pickLabel,
   postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
   walkWhen, briefLine,
 } from '../../../shared/cityFeed';
@@ -92,8 +91,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const [menu, setMenu] = useState(false); // the ⋯ sheet is open
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
-  const [spots, setSpots] = useState<MyPlaceTag[] | null>(null); // the "We go to…" choices; null while shut
-  const [finding, setFinding] = useState(false);
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -243,36 +240,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     });
   }
 
-  async function toggleSpots() {
-    if (spots) { setSpots(null); return; }
-    setFinding(true);
-    try {
-      const tags = await listMyPlaceTags(uid);
-      // A request without a category takes any of your spots.
-      setSpots(post.category ? tags.filter((t) => t.category === post.category) : tags);
-    } catch (error) {
-      console.warn('Failed to load spots:', error);
-      Alert.alert('That didn’t go through', 'We couldn’t load your spots. Please try again.');
-    }
-    setFinding(false);
-  }
-
-  async function sendSpot(placeId: string) {
-    if (savingRef.current) return;
-    startSave();
-    setSpots(null);
-    const error = await replyWithSpot(post.id, placeId);
-    if (error) Alert.alert('That didn’t go through', error);
-    await resync(); // shows the new reply, or what changed
-  }
-
-  function confirmSpot(tag: MyPlaceTag) {
-    Alert.alert(`Reply “We go to ${tag.name}”?`, 'Neighbors will see that you go here.', [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Post reply', onPress: () => void sendSpot(tag.placeId) },
-    ]);
-  }
-
   function menuItem(action: MenuAction): ActionItem {
     if (action === 'report') {
       const name = `${dogName}’s human`;
@@ -381,12 +348,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
               disabled={!answers || saving} onPress={() => void answer(o.kind)}
             />
           ))}
-          {!own && !closed && post.template === 'recommend' && !post.claimed && isPostLive(post, Date.now()) && (
-            <PaperButton
-              small label="We go to…" icon="map-marker-outline" expanded={!!spots} busy={finding} disabled={saving}
-              onPress={() => void toggleSpots()}
-            />
-          )}
           {!own && closed && (
             <PaperButton
               small label="Cheer" selected={mine === 'cheer'} icon={mine === 'cheer' ? 'check' : undefined}
@@ -413,23 +374,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             <PaperButton small label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
           </View>
         </View>
-        {spots && !closed && (spots.length > 0 ? (
-          <View style={styles.row}>
-            {spots.map((tag) => (
-              <PaperButton
-                key={tag.placeId} small label={tag.name} accessibilityLabel={`We go to ${tag.name}`}
-                disabled={saving} onPress={() => confirmSpot(tag)}
-              />
-            ))}
-          </View>
-        ) : (
-          <>
-            <Text style={type.soft}>
-              You haven’t added a {(post.category && PLACE_CATEGORIES[post.category]?.noun) || 'place'} yet.
-            </Text>
-            <PaperButton small label="Add a spot" icon="plus" onPress={() => router.push('/pack/city/recommend')} />
-          </>
-        ))}
       </Paper>
       <ActionSheet visible={menu} title={template.label} items={more.map(menuItem)} onClose={() => setMenu(false)} />
 

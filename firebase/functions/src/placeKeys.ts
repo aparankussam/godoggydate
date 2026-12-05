@@ -125,3 +125,16 @@ export function packDayParks<T extends PackDayLike>(events: T[], nowMs: number):
   for (const park of parks.values()) park.upcoming.sort((a, b) => a.startsAtMs - b.startsAtMs);
   return [...parks.values()].sort((a, b) => b.held + b.upcoming.length - (a.held + a.upcoming.length));
 }
+
+/** Whether two names mean one place: every word of the shorter is in the longer
+ *  ("Zilker Park" / "Zilker Metropolitan Park"). One word alone must match exactly. */
+export function samePlaceName(a: string, b: string): boolean {
+  const [short, long] = [slug(a).split('-'), slug(b).split('-')].sort((x, y) => x.length - y.length);
+  if (short.join('-') === long.join('-')) return short[0] !== '';
+  return short.length > 1 && short.every((word) => long.includes(word));
+}
+
+/** The Pack Days at a park known by `name`, however each host typed it. */
+export function packDayParkNamed<T extends PackDayLike>(events: T[], name: string, nowMs: number): PackDayPark<T> | undefined {
+  return packDayParks(events.filter((e) => samePlaceName(e.placeName, name)).map((e) => ({ ...e, placeName: name })), nowMs)[0];
+}

@@ -1,31 +1,29 @@
-// The Neighbarkhood home: lost dogs, the category tiles, then Neigh-barks.
-// Its header, collapsed bar and pinned "Bark" button belong to the tab
-// (app/(tabs)/pack.tsx), which also owns the scrolling.
+// The Neighbarkhood home: lost dogs, the tiles, then the feed filtered to the
+// selected tile. Its header, collapsed bar and pinned "Bark" button belong to the
+// tab (app/(tabs)/pack.tsx), which also owns the scrolling and the filter.
 
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
-import { ActivityIndicator, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
-import CategoryGrid, { newTotal } from './CategoryGrid';
-import { NeighborRowView, useNeighbors } from './PostGroups';
-import { TEMPLATE_GLYPHS } from './templates';
-import { MorePosts, usePostPages } from './usePostPages';
-import { loadCategoryCounts, loadLostAlerts, readSeen, type CityLostAlert } from '../../lib/cityFeed';
+import CategoryGrid from './CategoryGrid';
+import FilterFeed from './FilterFeed';
+import MyBarks from './MyBarks';
+import { loadCategoryCounts, loadLostAlerts, markCategorySeen, readSeen, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
-import { POST_TEMPLATES } from '../../../shared/cityFeed';
-import type { CategoryCounts, PostTemplate } from '../../../shared/cityFeed';
-import { placeCityKey } from '../../../shared/places';
-import { useSession } from '../../lib/session';
-
-/** What a quiet street is invited to post. */
-const FIRST_BARKS: PostTemplate[] = ['walk_buddy', 'ask', 'free_lend'];
+import { filterTitle, gridNewTotal } from '../../../shared/cityFeed';
+import type { CategoryCounts, FeedFilter, PostTemplate } from '../../../shared/cityFeed';
 
 interface Props {
   uid: string;
   city: string | undefined;
+  filter: FeedFilter;
+  onFilter: (filter: FeedFilter) => void;
   reloadToken: number;
+  /** The number on the My Barks tile. */
+  barksNew: number;
   sheetOpen: boolean;
   onCloseSheet: () => void;
   onNewTotal: (total: number) => void;
@@ -39,24 +37,25 @@ interface Props {
   onPost?: (template: PostTemplate) => void;
 }
 
+/** The counts with one type's tile read: no badge. */
+function withRead(counts: CategoryCounts, type: FeedFilter): CategoryCounts {
+  if (type === 'all' || type === 'mine') return counts;
+  return { ...counts, byTemplate: { ...counts.byTemplate, [type]: { ...counts.byTemplate[type], newCount: 0 } } };
+}
+
 export default function FrontScreen({
-  uid, city, reloadToken, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd, loadMoreRef, onPost,
+  uid, city, filter, onFilter, reloadToken, barksNew, sheetOpen, onCloseSheet, onNewTotal, onShowList, onGridEnd,
+  loadMoreRef, onPost,
 }: Props) {
-  const [all, setAll] = useState(false);
-  const allRef = useRef(all);
-  allRef.current = all;
   const [counts, setCounts] = useState<CategoryCounts | null>(null);
   const [lost, setLost] = useState<CityLostAlert[]>([]);
   const [countsFailed, setCountsFailed] = useState(false);
+  // The filter on screen when a slower counts read lands.
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
   const [retry, setRetry] = useState(0);
-  const state = useSession().profile?.state?.trim();
-  // For the Sniff Spots tile's number of places.
-  const cityKey = city && state ? placeCityKey(city, state) : undefined;
-  const pages = usePostPages('all', true);
-  const { list, load, loadMore, moreFailed, paged } = pages;
-  const feed = useNeighbors({ uid, city, home: true, list, all, reloadKey: `${reloadToken}.${retry}` });
-  // What the list was last asked for; a change reloads it even after "Show more".
-  const [asked] = useState<{ key: string }>(() => ({ key: '' }));
+  // Keeps the scroll position while the next filter's posts are read.
+  const { height } = useWindowDimensions();
 
   useFocusEffect(
     useCallback(() => {
@@ -68,77 +67,68 @@ export default function FrontScreen({
           const blocked = await getBlockedUserIds(uid);
           // On its own, so a failed count never hides a lost dog.
           void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
-          const next = await loadCategoryCounts(city, uid, await readSeen(), blocked, cityKey);
-          if (active) setCounts(next);
+          const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
+          if (active) setCounts(withRead(next, filterRef.current));
         } catch (error) {
           console.warn('Failed to load Neighbarkhood:', error);
           if (active) setCountsFailed(true);
         }
       })();
-      // Coming back from a post keeps the extra pages you had scrolled to after "See all".
-      const key = `${city}.${reloadToken}.${retry}`;
-      if (asked.key !== key || !paged.current || !allRef.current) {
-        asked.key = key;
-        void load();
-      }
       return () => { active = false; };
-    }, [uid, city, cityKey, reloadToken, retry, load, asked, paged]),
+    }, [uid, city, reloadToken, retry]),
   );
 
-  // shortcut: every loaded post is mounted in the tab's one scroller; virtualize if a city outgrows a few pages
-  useEffect(() => {
-    loadMoreRef.current = () => { if (!moreFailed && all) void loadMore(); };
-    return () => { loadMoreRef.current = null; };
-  });
+  /** Looking at a type's posts clears its tile's badge. */
+  const clearBadge = useCallback((type: FeedFilter) => {
+    if (type === 'all' || type === 'mine') return;
+    markCategorySeen(type);
+    setCounts((c) => c && withRead(c, type));
+  }, []);
+  // Also for a filter chosen by a link.
+  useEffect(() => clearBadge(filter), [filter, clearBadge]);
 
-  // Too few to show: the next page. loadMore ignores a call while one is running.
-  useEffect(() => { if (feed.short && !moreFailed) void loadMore(); });
-
-  const total = newTotal(counts);
+  const total = gridNewTotal(counts);
   useEffect(() => onNewTotal(total), [total, onNewTotal]);
 
   if (!city) {
     return (
-      <Slip tone="info">
-        <Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text>
-        <PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} />
-      </Slip>
+      <>
+        <Slip tone="info" style={styles.block}>
+          <Text style={type.body}>Add your city to your dog’s profile to see what’s happening nearby.</Text>
+          <PaperButton label="Go to my dog’s profile" onPress={() => router.push('/(tabs)/profile')} />
+        </Slip>
+        {/* Your own posts and chats need no city. */}
+        {filter === 'mine' && <MyBarks uid={uid} reloadToken={reloadToken} />}
+      </>
     );
   }
 
-  function openType(to: PostTemplate | 'all') {
-    onCloseSheet();
-    // "All" is the list already below; it clears no badge.
-    if (to === 'all') onShowList();
-    else router.push({ pathname: '/pack/city/[type]', params: { type: to } });
+  function select(next: FeedFilter) {
+    clearBadge(next);
+    onFilter(next);
   }
-
-  const reload = () => setRetry((n) => n + 1);
-  const failed = countsFailed || pages.failed || feed.failed;
 
   return (
     <View>
-      {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact />)}
+      {lost.map((a) => <LostAlertCard key={a.id} id={a.id} data={a.data} uid={uid} compact={filter !== 'found_dog'} />)}
       <View style={styles.block} onLayout={({ nativeEvent: { layout } }) => onGridEnd(layout.y + layout.height)}>
-        <CategoryGrid counts={counts} onPress={openType} />
+        <CategoryGrid counts={counts} selected={filter} barksNew={barksNew} onPress={select} />
       </View>
-      {failed && (
+      {countsFailed && (
         <Slip tone="error" style={styles.block}>
-          <Text style={type.body}>We couldn’t load your neighbors’ posts.</Text>
-          <PaperButton small label="Try again" icon="refresh" onPress={reload} style={styles.retry} />
+          <Text style={type.body}>We couldn’t load what’s new.</Text>
+          <PaperButton small label="Try again" icon="refresh" onPress={() => setRetry((n) => n + 1)} style={styles.retry} />
         </Slip>
       )}
-      <Heading size={24} style={styles.block}>Neigh-barks</Heading>
-      {feed.loading && !pages.failed && <ActivityIndicator color={colors.ink} style={styles.block} />}
-      {feed.rows.map((row) => (
-        <NeighborRowView
-          key={row.key} row={row} feed={feed} uid={uid} compact onSeeAll={() => setAll(true)} reload={reload}
-          quiet={onPost
-            ? FIRST_BARKS.map((t) => <PaperButton key={t} small label={POST_TEMPLATES[t].label} icon={TEMPLATE_GLYPHS[t]} onPress={() => onPost(t)} />)
-            : <Text style={type.soft}>Finish your dog’s profile to post to your neighbors.</Text>}
-        />
-      ))}
-      {(all || feed.short) && <MorePosts pages={pages} />}
+      <View style={{ minHeight: height }}>
+        <Heading size={24} style={styles.block}>{filterTitle(filter)}</Heading>
+        {filter === 'mine' ? <MyBarks uid={uid} reloadToken={reloadToken + retry} /> : (
+          <FilterFeed
+            key={`${uid}.${city}.${filter}`} filter={filter} uid={uid} city={city}
+            reloadToken={reloadToken + retry} loadMoreRef={loadMoreRef} onPost={onPost}
+          />
+        )}
+      </View>
 
       <Modal visible={sheetOpen} transparent animationType="slide" onRequestClose={onCloseSheet}>
         <View style={styles.sheetScreen} accessibilityViewIsModal>
@@ -149,7 +139,10 @@ export default function FrontScreen({
                 <Heading size={22}>Categories</Heading>
                 <PaperButton small label="Close" onPress={onCloseSheet} />
               </View>
-              <CategoryGrid counts={counts} onPress={openType} />
+              <CategoryGrid
+                counts={counts} selected={filter} barksNew={barksNew}
+                onPress={(next) => { onCloseSheet(); select(next); onShowList(); }}
+              />
             </ScrollView>
           </SafeAreaView>
         </View>
@@ -165,5 +158,5 @@ const styles = StyleSheet.create({
   backdrop: { flex: 1 },
   sheet: { maxHeight: '85%', backgroundColor: colors.sky, borderTopWidth: 2, borderColor: colors.ink, borderTopLeftRadius: 20, borderTopRightRadius: 20 },
   sheetContent: { padding: 16 },
-  sheetTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 },
+  sheetTop: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 12 },
 });

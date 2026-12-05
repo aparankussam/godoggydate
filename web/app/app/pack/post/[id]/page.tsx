@@ -5,6 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import PostCard from '../../../../../components/neighbarkhood/PostCard';
 import Replies from '../../../../../components/neighbarkhood/Replies';
 import SignInGate from '../../../../../components/SignInGate';
@@ -15,7 +16,7 @@ import type { User } from '../../../../../lib/auth';
 import { loadPost } from '../../../../../lib/cityFeed';
 import { loadDogCards, type Attendee } from '../../../../../lib/packDayAttendees';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../../../../lib/blocks';
-import { canSeePost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
+import { asPastView, canSeePost, isOpenPost, isNeighbarkhoodPost, POST_TEMPLATES } from '../../../../../../shared/cityFeed';
 import type { CityPost } from '../../../../../../shared/cityFeed';
 
 interface Loaded { post: CityPost; dog?: Attendee; blocked: Set<string>; canReply: boolean }
@@ -30,6 +31,7 @@ function Spinner() {
 
 export default function CityPostPage({ params }: { params: { id: string } }) {
   const postId = params.id;
+  const router = useRouter();
   // undefined until auth answers.
   const [user, setUser] = useState<User | null | undefined>(undefined);
   const uid = user?.uid;
@@ -69,6 +71,11 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
     (async () => {
       try {
         const [blocked, post, profile] = await Promise.all([getBlockedUserIds(uid), loadPost(postId), getUserDogProfile(uid)]);
+        // Old recommendation requests, from a link or a notification, now live in Sniff Spots.
+        if (post && !isNeighbarkhoodPost(post)) {
+          if (run === latest.current) router.replace('/app/pack?view=spots');
+          return;
+        }
         // loadPost filters neither expiry nor blocks.
         const shown = post && POST_TEMPLATES[post.template] && canSeePost(post, uid, Date.now()) && !blocked.has(post.authorUid);
         const dog = shown ? (await loadDogCards([post.authorUid]))[0] : undefined;
@@ -80,7 +87,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
       }
     })();
     return () => { latest.current += 1; };
-  }, [uid, postId, version]);
+  }, [uid, postId, version, router]);
 
   if (user === undefined) return <Spinner />;
   if (!user) return <SignInGate title="Sign in to see this post" />;
@@ -96,7 +103,7 @@ export default function CityPostPage({ params }: { params: { id: string } }) {
     body = (
       <div className="space-y-3 px-4 pb-10">
         <PostCard
-          key={data.post.id} post={data.post} dog={data.dog} blocked={data.blocked} uid={user.uid} showWho
+          key={data.post.id} post={isOpenPost(data.post, Date.now()) ? data.post : asPastView(data.post)} dog={data.dog} blocked={data.blocked} uid={user.uid} showWho
           onChanged={(updated) => {
             setData((d) => (updated ? d && { ...d, post: updated } : null));
             reload();

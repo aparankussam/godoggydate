@@ -1,7 +1,7 @@
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is. Walkies and Sniff Spots have their own
-// forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
+// is. Walkies has its own form (WalkForm).
+// Rules live in shared/cityFeed.ts.
 
 import { useEffect, useRef, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -11,7 +11,6 @@ import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
 import SirenIcon from '../SirenIcon';
 import WalkForm from './WalkForm';
-import SpotAskForm from './SpotAskForm';
 import { formStyles, TEMPLATE_GLYPHS, TEMPLATE_ORDER } from './templates';
 import { createCityPost, loadLostAlerts, uploadPostPhoto, type CityLostAlert } from '../../lib/cityFeed';
 import { getBlockedUserIds } from '../../lib/blocks';
@@ -34,7 +33,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   const { user, profile } = useSession();
   const uid = user?.uid;
   // Any successful post shows itself in My Barks.
-  const posted = () => { onPosted(); router.push('/pack/mine'); };
+  const posted = () => { onPosted(); router.navigate('/(tabs)/pack?view=feed&filter=mine&tab=mine'); };
   const city = profile?.city?.trim();
   const [chosen, setChosen] = useState<PostTemplate | null>(null);
   const template = fixed ?? chosen;
@@ -77,7 +76,7 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
 
   async function submit() {
     if (!template || postingRef.current) return;
-    if (template === 'sitter_swap' && !swap) { setPostError('Choose Need a sitter or Can help.'); return; }
+    if (template === 'sitter_swap' && !swap) { setPostError('Choose In need or Can help.'); return; }
     const input = { template, text, place, ...(swap ? { swap } : {}) };
     // Checked before the upload, so a missing field doesn't leave a photo behind.
     const fields = validatePostFields(input);
@@ -120,7 +119,6 @@ export default function Composer({ template: fixed, onPosted, onCancel }: Props)
   }
 
   if (template === 'walk_buddy') return <WalkForm onPosted={posted} onCancel={onCancel} />;
-  if (template === 'recommend') return <SpotAskForm onAsked={posted} onCancel={onCancel} />;
 
   return (
     <Paper style={formStyles.form}>

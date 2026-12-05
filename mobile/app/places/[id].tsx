@@ -1,52 +1,51 @@
 // mobile/app/places/[id].tsx
-// One place: its count line (once 3+ owners use it), a map link, and, for a
-// park, how many Pack Days happened there with links to the upcoming ones.
-// Every Pack Day location has a page, even before anyone tags it.
+// One Sniff Spots business: its name and address with an Apple map, a map link,
+// for a park the Pack Days there, and "Report this place". The name is looked
+// up from the spot's Place ID each time; only the id travels in the link.
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { BackHeader, Gingham, Heading, InkLink, Paper, PaperButton, Slip, type } from '../../components/pack/kit';
+import SpotMap from '../../components/spots/SpotMap';
 import { useSession } from '../../lib/session';
-import { getPublicPlace, listCityPackDays, reportPlace, type PublicPlace } from '../../lib/places';
+import { listCityPackDays, reportPlace } from '../../lib/places';
+import { getSpot, spotPlaces, type PlaceDetails } from '../../lib/spots';
 import { formatPackDayWhen } from '../../../shared/packDay';
-import { nearbyLine, packDayParks, PLACE_CATEGORIES, isPlaceCategory, type PackDayPark } from '../../../shared/places';
+import { PLACE_CATEGORIES, type PackDayPark, packDayParkNamed } from '../../../shared/places';
+import type { Spot } from '../../../shared/spots';
 
-const one = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v) ?? '';
+type Events = Awaited<ReturnType<typeof listCityPackDays>>;
+interface Loaded { spot: Spot; place: PlaceDetails; park?: PackDayPark<Events[number]> }
 
 export default function PlaceScreen() {
-  const params = useLocalSearchParams<{ id: string; name?: string; city?: string }>();
-  const id = one(params.id);
-  const { user } = useSession();
-  const [place, setPlace] = useState<PublicPlace | null>(null);
-  const [park, setPark] = useState<PackDayPark<Awaited<ReturnType<typeof listCityPackDays>>[number]> | null>(null);
-  const [loaded, setLoaded] = useState(false);
+  const params = useLocalSearchParams<{ id?: string | string[] }>();
+  const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
+  const { user, profile } = useSession();
+  const city = profile?.city?.trim() ?? '';
+  // undefined while loading, null when it isn't listed.
+  const [data, setData] = useState<Loaded | null | undefined>(undefined);
   const [error, setError] = useState(false);
-  const [, categoryKey, nameSlug] = id.split('__');
-  const category = isPlaceCategory(categoryKey) ? categoryKey : null;
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const pub = await getPublicPlace(id);
-        const city = pub?.city ?? one(params.city);
-        const events = category === 'park' && city ? await listCityPackDays(city) : [];
-        if (!active) return;
-        setPlace(pub);
-        setPark(packDayParks(events, Date.now()).find((p) => p.slug === nameSlug) ?? null);
-      } catch {
-        if (active) setError(true);
-      } finally {
-        if (active) setLoaded(true);
-      }
-    })();
-    return () => { active = false; };
-  }, [id, category, nameSlug, params.city]);
+  const load = useCallback(async () => {
+    setError(false);
+    try {
+      const spot = await getSpot(id);
+      const looked = spot ? await spotPlaces([spot]) : undefined;
+      if (looked?.error) throw looked.error;
+      const place = spot ? looked?.found.get(spot.id) : undefined;
+      if (!spot) { setData(null); return; }
+      // Listed, but Apple gave no details: worth another try, not "gone".
+      if (!place) throw new Error('No details for this listing');
+      const events = spot.category === 'park' && city ? await listCityPackDays(city).catch(() => []) : [];
+      setData({ spot, place, park: packDayParkNamed(events, place.name, Date.now()) });
+    } catch {
+      setError(true);
+    }
+  }, [id, city]);
 
-  const name = place?.name ?? one(params.name);
-  const line = place ? nearbyLine(place.ownerCount, name) : null;
+  useEffect(() => { if (user) void load(); }, [user, load]);
 
   async function handleReport() {
     if (!user) return;
@@ -55,23 +54,39 @@ export default function PlaceScreen() {
       outcome === 'reported' ? 'Thanks. We review every report within 24 hours.' : 'Please check your connection and try again.');
   }
 
+  const park = data?.park;
   return (
     <SafeAreaView style={styles.safe}>
       <Gingham />
-      <BackHeader title={category ? PLACE_CATEGORIES[category].label : 'Place'} onBack={() => (router.canGoBack() ? router.back() : router.replace('/pack/city/recommend'))} />
+      <BackHeader
+        title={(data && PLACE_CATEGORIES[data.spot.category]?.label) || 'Place'}
+        onBack={() => (router.canGoBack() ? router.back() : router.replace('/(tabs)/pack?view=spots'))}
+      />
       <ScrollView contentContainerStyle={styles.scroll}>
-        {!loaded && <ActivityIndicator color={colors.ink} />}
-        {error && <Slip tone="error">We couldn’t load this place. Check your connection and try again.</Slip>}
-        {loaded && !error && !name && <Slip tone="info">This place isn’t listed any more.</Slip>}
-        {loaded && !!name && (
+        {!user && <Slip tone="info">Sign in to see this place.</Slip>}
+        {!!user && data === undefined && !error && <ActivityIndicator color={colors.ink} />}
+        {error && (
+          <>
+            <Slip tone="error">We couldn’t load this place. Check your connection and try again.</Slip>
+            <PaperButton small label="Try again" icon="refresh" onPress={() => void load()} />
+          </>
+        )}
+        {data === null && !error && <Slip tone="info">This place isn’t listed any more.</Slip>}
+        {data && (
           <>
             <Paper>
-              <Heading size={26}>{name}</Heading>
-              <Text style={type.soft}>{line ?? 'Not enough owners yet to show a count.'}</Text>
-              {place?.mapUrl && <InkLink label="Open in Maps" onPress={() => Linking.openURL(place.mapUrl!).catch(() => undefined)} />}
+              <Heading size={26}>{data.place.name}</Heading>
+              <Text style={type.soft}>{data.place.address}</Text>
+              <Text style={type.small}>Wags: {data.spot.wags} · Growls: {data.spot.growls}</Text>
+              <InkLink
+                label="Open in Maps"
+                onPress={() => Linking.openURL(`https://maps.apple.com/?q=${encodeURIComponent(data.place.name)}&ll=${data.place.lat},${data.place.lng}`)
+                  .catch(() => undefined)}
+              />
             </Paper>
+            <SpotMap places={[data.place]} />
 
-            {category === 'park' && (
+            {data.spot.category === 'park' && (
               <Paper>
                 <Heading size={20}>Pack Days here</Heading>
                 <Text style={type.body}>
@@ -82,7 +97,7 @@ export default function PlaceScreen() {
                     <Text style={[type.strong, styles.upcoming]}>{formatPackDayWhen(e)} · {e.title}</Text>
                   </Pressable>
                 ))}
-                {park && park.upcoming.length === 0 && <Text style={type.small}>Nothing coming up. Host one from the Pack tab.</Text>}
+                {!park?.upcoming.length && <Text style={type.small}>Nothing coming up. Host one from the Pack tab.</Text>}
               </Paper>
             )}
 

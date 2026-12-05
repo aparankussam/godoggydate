@@ -2,15 +2,13 @@
 // web/components/neighbarkhood/Composer.tsx
 // The Neighbarkhood post form. Posts use fixed templates (no open forum) and
 // expire on their own. Without a template it first asks what kind of post this
-// is. Walkies and Sniff Spots have their own
-// forms (WalkForm, SpotAskForm). Rules live in shared/cityFeed.ts.
+// is. Walkies has its own form (WalkForm). Rules live in shared/cityFeed.ts.
 // Mirrors mobile/components/neighbarkhood/Composer.tsx.
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Icon, SirenIcon } from '../icons';
 import WalkForm from './WalkForm';
-import SpotAskForm from './SpotAskForm';
 import { FormError, FormTitle, INPUT, RadioChips } from './formParts';
 import { TEMPLATE_ICONS, TEMPLATE_ORDER } from './templates';
 import { createCityPost, loadLostAlerts, uploadPostPhoto, type CityLostAlert } from '../../lib/cityFeed';
@@ -58,7 +56,7 @@ export default function Composer({ uid, city, template: fixed, onPosted, onCance
 
   async function submit() {
     if (!template || postingRef.current) return;
-    if (template === 'sitter_swap' && !swap) { setPostError('Choose Need a sitter or Can help.'); return; }
+    if (template === 'sitter_swap' && !swap) { setPostError('Choose In need or Can help.'); return; }
     const input = { template, text, place, ...(swap ? { swap } : {}) };
     // Checked before the upload, so a missing field doesn't leave a photo behind.
     const fields = validatePostFields(input);
@@ -105,8 +103,7 @@ export default function Composer({ uid, city, template: fixed, onPosted, onCance
     );
   }
 
-  if (template === 'walk_buddy') return <WalkForm uid={uid} onPosted={onPosted} onCancel={onCancel} />;
-  if (template === 'recommend') return <SpotAskForm onAsked={onPosted} onCancel={onCancel} />;
+  if (template === 'walk_buddy') return <WalkForm onPosted={onPosted} onCancel={onCancel} />;
 
   return (
     <div className="card space-y-3 p-4">

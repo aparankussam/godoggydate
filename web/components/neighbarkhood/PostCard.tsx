@@ -10,9 +10,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  emitPostChanged, loadChat, loadPost, loadResponses, replyWithSpot, respondCityPost, updateCityPost,
+  emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost,
 } from '../../lib/cityFeed';
-import { listMyPlaceTags, type MyPlaceTag } from '../../lib/places';
 import { packDayErrorMessage } from '../../lib/packDay';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { ageLabel } from '../../lib/discover';
@@ -23,7 +22,6 @@ import {
   walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
-import { PLACE_CATEGORIES } from '../../../shared/places';
 import { SafetySheet, type SafetySheetProps } from '../ReportProfileMenu';
 import ConfirmDialog from './ConfirmDialog';
 import ActionMenu from './ActionMenu';
@@ -121,9 +119,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const [confirming, setConfirming] = useState<EndingAction | null>(null);
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
-  const [spots, setSpots] = useState<MyPlaceTag[] | null>(null); // the "We go to…" choices; null while shut
-  const [chosenSpot, setChosenSpot] = useState<MyPlaceTag | null>(null);
-  const findingRef = useRef(false);
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -272,29 +267,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     });
   }
 
-  async function openSpots() {
-    if (savingRef.current || findingRef.current) return;
-    findingRef.current = true;
-    setError(null);
-    try {
-      const tags = await listMyPlaceTags(uid);
-      // A request without a category takes any of your spots.
-      setSpots(post.category ? tags.filter((t) => t.category === post.category) : tags);
-    } catch (failure) {
-      console.warn('Failed to load spots:', failure);
-      setError('We couldn’t load your spots. Please try again.');
-    }
-    findingRef.current = false;
-  }
-
-  async function sendSpot(placeId: string) {
-    if (savingRef.current) return;
-    startSave();
-    const failure = await replyWithSpot(post.id, placeId);
-    if (failure) setError(failure);
-    await resync(); // shows the new reply, or what changed
-  }
-
   function menuItem(action: MenuAction) {
     if (action === 'report') {
       return { key: action, label: `Report or block ${dogName}’s human`, icon: 'alert' as const, onPress: () => setReporting(true) };
@@ -380,9 +352,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <span className="rounded-full border-2 border-brown px-2.5 py-0.5 text-[13px] font-black text-brown">{template.label}</span>
-              {post.category && PLACE_CATEGORIES[post.category] && (
-                <span className="rounded-full border-2 border-brown px-2.5 py-0.5 text-[13px] font-black text-brown">{PLACE_CATEGORIES[post.category].label}</span>
-              )}
               <span className="text-[13px] font-bold text-brown-mid">{age}</span>
             </div>
             {!closed && text}
@@ -424,13 +393,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
               {responseLabel(post, o.kind)}
             </button>
           ))}
-          {!own && !closed && post.template === 'recommend' && !post.claimed && isPostLive(post, Date.now()) && (
-            // aria-disabled, not disabled: the dialog hands focus back here while the reply saves.
-            <button type="button" className={`${BUTTON} aria-disabled:opacity-50`} aria-disabled={saving} aria-haspopup="dialog" onClick={() => void openSpots()}>
-              <Icon name="map-marker-outline" />
-              We go to…
-            </button>
-          )}
           {!own && closed && (
             <button
               type="button"
@@ -505,40 +467,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             })}
           </ul>
         </section>
-      )}
-      {spots && !closed && (
-        <ConfirmDialog
-          title="We go to…"
-          body={spots.length ? undefined : `You haven’t added a ${(post.category && PLACE_CATEGORIES[post.category]?.noun) || 'place'} yet.`}
-          onClose={() => setSpots(null)}
-        >
-          <div className="flex flex-col gap-2">
-            {spots.map((tag) => (
-              <button
-                key={tag.placeId} type="button" className={BUTTON} aria-label={`We go to ${tag.name}`}
-                onClick={() => { setSpots(null); setChosenSpot(tag); }}
-              >
-                {tag.name}
-              </button>
-            ))}
-            {spots.length === 0 && (
-              <Link href="/app/pack/city/recommend" className={`${BUTTON} justify-center`} onClick={() => setSpots(null)}>
-                <Icon name="plus" />
-                Add a spot
-              </Link>
-            )}
-          </div>
-        </ConfirmDialog>
-      )}
-      {chosenSpot && (
-        <ConfirmDialog
-          key="reply"
-          title={`Reply “We go to ${chosenSpot.name}”?`}
-          body="Neighbors will see that you go here."
-          confirm="Post reply"
-          onClose={() => setChosenSpot(null)}
-          onConfirm={() => void sendSpot(chosenSpot.placeId)}
-        />
       )}
       {confirming && (
         <ConfirmDialog

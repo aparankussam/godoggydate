@@ -4,5 +4,5 @@
 import { Redirect } from 'expo-router';
 
 export default function PlacesRedirect() {
-  return <Redirect href="/pack/city/recommend" />;
+  return <Redirect href="/(tabs)/pack?view=spots" />;
 }

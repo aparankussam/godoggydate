@@ -828,6 +828,32 @@ service cloud.firestore {
       allow write: if false;
     }
 
+    // ── Sniff Spots (see firebase/functions/src/spots.ts) ────────────────────
+    // Members read spots, their Apple id aliases, votes, replies and their own upvotes;
+    // only the callables write. spotDisputes holds a business contact's details
+    // and has no rule at all, so no client can read or write it.
+    match /spots/{spotId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+    match /spotAliases/{aliasId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+    }
+    match /spotVotes/{voteId} {
+      allow read:  if isSignedIn();
+      allow write: if false;
+      match /replies/{replyId} {
+        allow read:  if isSignedIn();
+        allow write: if false;
+      }
+      // Only your own: apps ask "did I upvote this?", and the count is on the vote.
+      match /upvotes/{uid} {
+        allow read:  if isSignedIn() && request.auth.uid == uid;
+        allow write: if false;
+      }
+    }
+
     // ── packGroups (recurring Pack Day groups) ─────────────────────────────────
     // A standing group: name, host, schedule, rules, member list. Its meetups are
     // ordinary packDays/ docs with a groupId. Signed-in members read; every write
@@ -902,6 +928,8 @@ service cloud.firestore {
                     && okStr(request.resource.data.get('lostAlertId', null), 128)
                     // A place being reported (places/{placeId}): longer than a uid.
                     && okStr(request.resource.data.get('placeId', null), 300)
+                    // A howl being reported (spotVotes/{id}); a reply under it goes in messageId.
+                    && okStr(request.resource.data.get('voteId', null), 128)
                     && okStr(request.resource.data.get('text', null), 1000)
                     && okStr(request.resource.data.get('details', null), 1000)
                     && okStr(request.resource.data.get('note', null), 1000)
