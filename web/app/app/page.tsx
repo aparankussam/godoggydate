@@ -37,12 +37,16 @@ import {
   blockedSinceLoad,
   seeSkippedDogsAgain,
   DEFAULT_DISCOVER_RADIUS_MILES,
+  loadLocalRadius,
+  loadAccountRadius,
+  saveRadius,
   DISCOVER_CACHE_TTL_MS,
   DISCOVER_RADIUS_OPTIONS,
   type DiscoverDeck,
   type DiscoverFeedDog,
 } from '../../lib/discover';
-import { NO_SKIPPED_DOGS, SNIFF_AGAIN_HELPER, sniffAgainLabel } from '../../../shared/skips';
+import Landing from '../../components/discover/Landing';
+import { isSniffing, rememberSniffing } from '../../lib/discoverLanding';
 import { computeDogtype, type Dogtype } from '../../../shared/dogtype';
 import DogtypeReveal from '../../components/DogtypeReveal';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
@@ -59,7 +63,6 @@ import TodayPanel from '../../components/TodayPanel';
 import { shareOrDownloadCard } from '../../lib/shareCard';
 import { toDogSlug } from '../../lib/dogSlug';
 import { takePendingPackDay } from '../../lib/packDayPending';
-import { seenAllHeadline } from '../../../shared/seenAll';
 import BrandLogo from '../../components/BrandLogo';
 
 // ── Seed feed ─────────────────────────────────────────────────────────────────
@@ -81,16 +84,6 @@ function describeDensity(deck: DiscoverDeck | null, dogs: FeedDog[]): string {
   if (sameState > 0) parts.push(`${sameState} elsewhere in ${deck.viewerState ?? 'your state'}`);
   return parts.join(' · ');
 }
-
-/** "within 50 mi" / "in MT": where "near you" was actually measured. Never "nearby" on less. */
-function describeRange(deck: DiscoverDeck | null): string {
-  if (!deck) return 'near you';
-  if (deck.scope === 'radius' && deck.radiusMiles) return `within ${deck.radiusMiles} mi`;
-  if (deck.viewerState) return `in ${deck.viewerState}`;
-  return 'near you';
-}
-
-const RADIUS_KEY = 'gdd.discover.radius';
 
 export default function AppPage() {
   const router = useRouter();
@@ -128,13 +121,15 @@ export default function AppPage() {
   // First-time onboarding payoff: the Dogtype reveal right after the first save.
   const [reveal,           setReveal]           = useState<{ dogtype: Dogtype; name: string; photo?: string; focus?: string } | null>(null);
   // Local waitlist ("tell me when neighbors join")
-  const [waitlist,         setWaitlist]         = useState<{ city: string; position: number } | null>(null);
+  const [waitlisted,       setWaitlisted]       = useState(false);
   const [waitlistBusy,     setWaitlistBusy]     = useState(false);
   const [waitlistNote,     setWaitlistNote]     = useState<string | null>(null);
   const [profileSavedToast, setProfileSavedToast] = useState(false);
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
   const [showDemoGallery,  setShowDemoGallery]  = useState(false);
   const [showRadius,       setShowRadius]       = useState(false);
+  // Past the landing screen: "Start sniffing" was pressed and cards remain.
+  const [sniffing,         setSniffing]         = useState(false);
   // Bumped to restart the stack at the first card after an undone pass.
   const [deckEpoch,        setDeckEpoch]        = useState(0);
   const [skippedBusy,      setSkippedBusy]      = useState(false);
@@ -145,6 +140,8 @@ export default function AppPage() {
   const [hasHadFirstMatch,  setHasHadFirstMatch]  = useState(false);
 
   const backgroundRefreshRef = useRef(false);
+  // Only the latest deck load may land: an older one would put dogs under a newer radius.
+  const loadSeqRef = useRef(0);
   const activeFeedRef = useRef<FeedDog[]>([]);
   activeFeedRef.current = activeFeed;
   // Has a deck been built yet? After that, rebuilds are quiet (no skeleton).
@@ -152,13 +149,19 @@ export default function AppPage() {
   const radiusRef = useRef(radiusMiles);
   radiusRef.current = radiusMiles;
 
-  // The radius is a per-person convenience, remembered in this browser only.
+  // One radius per account; this browser's copy until (or unless) it can be read.
+  const radiusChosenRef = useRef(false);
+  useEffect(() => { setRadiusMiles(loadLocalRadius()); }, []);
   useEffect(() => {
-    try {
-      const saved = Number(window.localStorage.getItem(RADIUS_KEY));
-      if ((DISCOVER_RADIUS_OPTIONS as readonly number[]).includes(saved)) setRadiusMiles(saved);
-    } catch { /* storage blocked: the default stays */ }
-  }, []);
+    // A choice belongs to the account that made it, not the next one on this browser.
+    radiusChosenRef.current = false;
+    if (!authUser) return;
+    let active = true;
+    void loadAccountRadius(authUser.uid).then((miles) => {
+      if (active && miles && !radiusChosenRef.current) setRadiusMiles(miles);
+    });
+    return () => { active = false; };
+  }, [authUser]);
 
   // ── Auth observer ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -176,12 +179,14 @@ export default function AppPage() {
         setDeck(null);
         setActiveFeed([]);
         deckBuiltRef.current = false;
+        loadSeqRef.current += 1;
         resetDiscoverCache();
         setAuthLoading(false);
         return;
       }
 
       setAuthUser(user);
+      setSniffing(isSniffing(user.uid));
       setProfileLoadFailed(false);
       getUserDogProfile(user.uid)
         .then((saved) => {
@@ -295,6 +300,7 @@ export default function AppPage() {
       setFeedLoading(true);
     }
 
+    const seq = ++loadSeqRef.current;
     try {
       // A press of "Check again" inside a minute of the last real read reuses it: the
       // dog list can't have changed meaningfully, and hammering the button must not
@@ -306,6 +312,7 @@ export default function AppPage() {
         state: savedProfile?.state,
         force: reallyForce,
       });
+      if (seq !== loadSeqRef.current) return;
       const feed = nextDeck.dogs;
       const current = activeFeedRef.current;
       const unchanged =
@@ -314,11 +321,14 @@ export default function AppPage() {
       setDeck(nextDeck);
       deckBuiltRef.current = true;
       setFeedDepleted(feed.length === 0);
+      // No cards left: the landing screen stays until "Start sniffing" is pressed.
+      if (feed.length === 0) { setSniffing(false); rememberSniffing(nextAuthUser.uid, false); }
       setFeedError(false);
       // Only a completed query counts as a check — a failed one must not be
       // able to render a timestamp claiming we looked.
       setLastCheckedAt(nextDeck.fetchedAt);
     } catch {
+      if (seq !== loadSeqRef.current) return;
       if (!background && !deckBuiltRef.current) {
         setActiveFeed([]);
         setFeedDepleted(true);
@@ -420,6 +430,24 @@ export default function AppPage() {
   const profileIsComplete = isProfileComplete(savedProfile ?? (userDog as unknown as SavedDogProfile));
   const dogName           = savedProfile?.name ?? userDog?.name ?? '';
 
+  function goSniffing(on: boolean) {
+    setSniffing(on);
+    if (authUser) rememberSniffing(authUser.uid, on);
+  }
+
+  // From the landing screen to the cards; a dog tapped on the radar goes on top.
+  function startSniffing(first?: FeedDog) {
+    dismissPassUndo();
+    const rest = activeFeed.filter((d) => d.id !== first?.id && !(authUser && hasSwiped(authUser.uid, d.ownerId)));
+    const feed = first ? [first, ...rest] : rest;
+    if (feed.length > 0) {
+      setActiveFeed(feed);
+      setDeckEpoch((n) => n + 1);
+      setFeedDepleted(false);
+    }
+    goSniffing(true);
+  }
+
   // ── SwipeStack callbacks ──────────────────────────────────────────────────
   // The compat object rides along from feed-build time. The feed rebuilds on
   // mount/visibilitychange/focus but NOT at the moment of the match, so if the
@@ -490,6 +518,7 @@ export default function AppPage() {
     ]);
     setDeckEpoch((n) => n + 1);
     setFeedDepleted(false);
+    goSniffing(true);
   }
 
   async function handleSniffAgain() {
@@ -603,8 +632,9 @@ export default function AppPage() {
   }
 
   function changeRadius(miles: number) {
+    radiusChosenRef.current = true;
     setRadiusMiles(miles);
-    try { window.localStorage.setItem(RADIUS_KEY, String(miles)); } catch { /* per-person convenience only */ }
+    saveRadius(authUser?.uid, miles);
     trackEvent('discover_radius_changed', { miles });
   }
 
@@ -612,8 +642,7 @@ export default function AppPage() {
   // to turn on notifications (the one push is useless without them).
   useEffect(() => {
     if (!authUser) return;
-    const memo = readWaitlistMemo(authUser.uid);
-    setWaitlist(memo ? { city: memo.city, position: memo.position } : null);
+    setWaitlisted(!!readWaitlistMemo(authUser.uid));
   }, [authUser]);
 
   async function handleJoinWaitlist() {
@@ -622,7 +651,7 @@ export default function AppPage() {
     setWaitlistNote(null);
     try {
       const result = await joinLocalWaitlist(authUser.uid);
-      setWaitlist({ city: result.city, position: result.position });
+      setWaitlisted(true);
       trackEvent('waitlist_joined', { position: result.position, already: result.alreadyJoined });
       let pushNote: string;
       if (!isPushConfigured() || typeof Notification === 'undefined') {
@@ -653,7 +682,7 @@ export default function AppPage() {
     setWaitlistBusy(true);
     try {
       await leaveLocalWaitlist();
-      setWaitlist(null);
+      setWaitlisted(false);
       setWaitlistNote(null);
     } catch {
       setWaitlistNote('We couldn’t take you off the list just now. Try again.');
@@ -665,7 +694,6 @@ export default function AppPage() {
   // ── Render ────────────────────────────────────────────────────────────────
   const visibleDogs = activeFeed;
   const densityLine = describeDensity(deck, visibleDogs);
-  const rangeText = describeRange(deck);
   const lastCheckedLabel =
     lastCheckedAt === null
       ? null
@@ -674,31 +702,18 @@ export default function AppPage() {
           minute: '2-digit',
         });
 
-  // The empty deck says which kind of empty it is: nobody here yet, or everybody
-  // here already swiped. "The neighborhood's still quiet" used to cover both, which
-  // told a person who had just seen every dog that none existed.
   const inRange = deck ? deck.inRangeCount - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0) : 0;
-  let emptyHeadline: string;
-  let emptyBody: string;
-  if (feedError) {
-    emptyHeadline = 'We couldn’t check for dogs';
-    emptyBody = 'Check your connection and try again.';
-  } else if (deck?.scope === 'none') {
-    emptyHeadline = 'Where should we look?';
-    emptyBody =
-      'We can only find neighbors once we know roughly where you are. Add a city and state to your profile, or share your approximate location.';
-  } else if (inRange > 0) {
-    emptyHeadline = seenAllHeadline(inRange, rangeText);
-    emptyBody = 'That’s everyone on GoDoggyDate here so far. New dogs show up as they join.';
-  } else {
-    emptyHeadline = `No dogs ${rangeText} yet`;
-    emptyBody = `${dogName || 'Your dog'} might be the first${deck?.viewerCity ? ` in ${deck.viewerCity}` : ''}. Here’s what you can do while the neighborhood fills up.`;
-  }
+  // Once the stack has run out its dogs are swiped, whatever the list still holds.
+  const toMeet = authUser ? activeFeed.filter((d) => !hasSwiped(authUser.uid, d.ownerId)) : [];
+  // Shown only with nobody left to meet, so every deck dog has been swiped. With a
+  // radius, only measured dogs are ever said to be "within" it.
+  const measuredDeck = deck?.scope === 'radius' ? deck.dogs.filter((d) => d.distanceMiles >= 0).length : 0;
+  const seen = !deck ? 0 : deck.scope === 'radius'
+    ? Math.max(0, deck.seenWithinCount + measuredDeck - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0))
+    : Math.max(0, inRange - toMeet.length);
   const skippedCount = authUser && deck ? skippedInRange(authUser.uid, deck).length : 0;
-  const canWiden = deck?.scope === 'radius' && (deck.beyondRadiusCount ?? 0) > 0 && radiusMiles < 100;
-  const showWhileYouWait = !feedError && deck?.scope !== 'none';
 
-  // Radius control: only meaningful when distances can be measured.
+  // The radius control above the cards: only meaningful when distances can be measured.
   const radiusControl =
     deck?.scope === 'radius' ? (
       <div role="group" aria-label="Search radius" className="flex flex-wrap items-center justify-center gap-1.5">
@@ -719,77 +734,14 @@ export default function AppPage() {
 
   // Is the swipe deck on screen? It owns the whole viewport height (the card flexes to
   // fill it); every other state scrolls like a normal page.
-  const showDeck = !authLoading && !!authUser && profileIsComplete && deck !== null && !feedDepleted;
-  const showEmpty = !authLoading && !!authUser && profileIsComplete && feedDepleted;
+  const showDeck = !authLoading && !!authUser && profileIsComplete && deck !== null && !feedDepleted && sniffing;
+  const showLanding = !authLoading && !!authUser && profileIsComplete && !showDeck && (deck !== null || feedDepleted);
   const heroForShare = savedProfile ? getHeroPhoto(savedProfile.photos, resolveHeroIndex(savedProfile)) : null;
   const pushAvailable =
     typeof window !== 'undefined' &&
     isPushConfigured() &&
     typeof Notification !== 'undefined' &&
     Notification.permission !== 'denied';
-  const [emptyFirst, ...emptyRest] = emptyBody.split(/(?<=\.)\s+/);
-  const isColdStart = !feedError && deck?.scope !== 'none' && inRange === 0;
-
-  const waitItems: Array<{ href: string; text: string; icon: React.ReactNode }> = [
-    {
-      href: '/app/profile',
-      text: `See ${dogName || 'your dog'}’s Dogtype`,
-      icon: (
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="shrink-0">
-          <path d="M3 4.6A1.6 1.6 0 0 1 4.6 3h7.7c.42 0 .83.17 1.13.47l7.6 7.6a1.6 1.6 0 0 1 0 2.26l-7.7 7.7a1.6 1.6 0 0 1-2.26 0l-7.6-7.6A1.6 1.6 0 0 1 3 12.3z" fill="#2A1F4A" />
-          <circle cx="7.9" cy="7.9" r="1.9" fill="#FFF9EC" />
-        </svg>
-      ),
-    },
-    {
-      href: '/app/fun',
-      text: `Get ${dogName || 'your dog'} roasted (affectionately)`,
-      icon: (
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="shrink-0">
-          <path d="M12.7 2.2c.5 3 2 4.6 3.5 6.3 1.6 1.8 2.8 3.7 2.8 6.3a7 7 0 0 1-14 0c0-2.5 1.1-4.5 2.7-5.9.1 1.6.7 2.8 1.8 3.4-.3-4 .8-7.5 3.2-10.1z" fill="#2A1F4A" />
-          <path d="M12 13.4c1.5 1.4 2.4 2.5 2.4 4a2.4 2.4 0 0 1-4.8 0c0-1.5.9-2.6 2.4-4z" fill="#FFF9EC" />
-        </svg>
-      ),
-    },
-    {
-      href: '/barkle',
-      text: 'Play today’s Barkle breed puzzle',
-      icon: (
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="shrink-0">
-          <rect x="2.5" y="2.5" width="8.6" height="8.6" rx="2.2" fill="#2A1F4A" />
-          <rect x="12.9" y="2.5" width="8.6" height="8.6" rx="2.2" fill="#2A1F4A" />
-          <rect x="2.5" y="12.9" width="8.6" height="8.6" rx="2.2" fill="#2A1F4A" />
-          <rect x="14" y="14" width="6.4" height="6.4" rx="1.4" fill="none" stroke="#2A1F4A" strokeWidth="2.2" />
-        </svg>
-      ),
-    },
-    // Only a nudge while neither date is on file: it used to show to owners who
-    // had just entered both in onboarding.
-    ...(savedProfile?.birthMonth || savedProfile?.adoptionDate ? [] : [{
-      href: '/app/profile',
-      text: `Add ${dogName || 'your dog'}’s birthday or Gotcha Day`,
-      icon: (
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" className="shrink-0">
-          <rect x="3" y="11" width="18" height="10.4" rx="2.6" fill="#2A1F4A" />
-          <rect x="10.8" y="5.8" width="2.4" height="5" rx="0.8" fill="#2A1F4A" />
-          <path d="M12 1.4c1 1.1 1.7 1.9 1.7 2.8a1.7 1.7 0 0 1-3.4 0c0-.9.7-1.7 1.7-2.8z" fill="#2A1F4A" />
-          <path d="M3.8 15.8c1.9 0 1.9-1.7 4.1-1.7s2.2 1.7 4.1 1.7 1.9-1.7 4.1-1.7 2.2 1.7 4.1 1.7" fill="none" stroke="#FFF9EC" strokeWidth="1.9" strokeLinecap="round" />
-        </svg>
-      ),
-    }]),
-    {
-      href: '/app/pack/new',
-      text: savedProfile?.city ? `Host ${savedProfile.city}’s first Pack Day` : 'Host the first Pack Day',
-      icon: (
-        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#2A1F4A" className="shrink-0">
-          <circle cx="12" cy="5.8" r="4.3" /><circle cx="7.2" cy="7.8" r="4" /><circle cx="16.8" cy="7.8" r="4" />
-          <circle cx="5.8" cy="12" r="3.9" /><circle cx="18.2" cy="12" r="3.9" /><circle cx="12" cy="11" r="5.5" />
-          <path d="M10.3 14h3.4v5.3l2.6 3.2H7.7l2.6-3.2z" />
-        </svg>
-      ),
-    },
-  ];
-
   const coin = (
     <div
       aria-hidden="true"
@@ -853,7 +805,7 @@ export default function AppPage() {
       )}
 
       {/* ── Top bar: the paw coin and one Chewy title on the sky ───────────── */}
-      {(showDeck || !authUser || !showEmpty) && (
+      {!showLanding && (
         <header className="flex min-h-12 shrink-0 items-center gap-2.5 px-4 pt-3">
           {showDeck ? (
             <>
@@ -900,7 +852,7 @@ export default function AppPage() {
         >
           <PawIcon size={18} />
           <p className="text-sm font-black">Profile saved.{' '}
-            {deck && !feedDepleted ? 'Swipe right to like, left to skip.' : ''}
+            {showDeck ? 'Swipe right to like, left to skip.' : ''}
           </p>
         </div>
       )}
@@ -1010,305 +962,163 @@ export default function AppPage() {
             </div>
           )}
 
-          {/* Feed depleted — no real dogs in range right now. Used to silently
-              recycle all 15 (mostly photoless) seed dogs back into the
-              swipeable deck here; that taught the "Check Again" button to
-              produce the exact same fake results every time. Now honest:
-              real feed stays empty, and the demo gallery is opt-in and
-              clearly labeled instead of auto-injected. */}
-          {showEmpty && (
-            <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-8 pt-3">
-              {/* Today — reminders, profile gaps, the things that are true for
-                  THIS dog right now. Renders null when there's nothing real to
-                  say, so an idle account still falls through to the empty
-                  state below rather than reading a made-up feed. */}
-              <TodayPanel
-                dogId={authUser.uid}
-                savedProfile={savedProfile}
-                variant="full"
-                onEditProfile={() => setShowProfileForm(true)}
-              />
-
-              <div className="relative">
-                <div className="flex items-start gap-2">
-                  <div className="mt-1.5">{coin}</div>
-                  <h1
-                    data-testid="empty-headline"
-                    className={`font-display leading-none ${isColdStart ? 'max-w-[215px] text-[32px]' : 'text-[30px]'}`}
-                  >
-                    {emptyHeadline}
-                  </h1>
-                </div>
-                <p
-                  data-testid="empty-body"
-                  className={`mt-2 ml-0.5 text-[15px] font-extrabold leading-5 text-brown-mid ${isColdStart ? 'max-w-[246px]' : 'max-w-xs'}`}
-                >
-                  {isColdStart ? (
-                    <>
-                      <span className="font-black text-brown">{emptyFirst} </span>
-                      {emptyRest.join(' ')}
-                    </>
-                  ) : (
-                    emptyBody
+          {/* The landing screen: before "Start sniffing", and when the cards run out. */}
+          {showLanding && authUser && savedProfile && (
+            <Landing
+              uid={authUser.uid}
+              profile={savedProfile}
+              deck={deck}
+              dogs={toMeet}
+              seen={seen}
+              radiusMiles={radiusMiles}
+              onRadius={changeRadius}
+              onSniff={startSniffing}
+              waitlisted={waitlisted}
+              waitlistBusy={waitlistBusy}
+              waitlistNote={waitlistNote}
+              pushAvailable={pushAvailable}
+              onJoinWaitlist={handleJoinWaitlist}
+              onLeaveWaitlist={handleLeaveWaitlist}
+              skippedCount={skippedCount}
+              skippedBusy={skippedBusy}
+              onSniffAgain={handleSniffAgain}
+              notice={
+                <>
+                  {feedError && (
+                    <p role="status" className="mt-4 text-center text-[15px] font-black">We couldn’t check for dogs. Check your connection and try again.</p>
                   )}
-                </p>
-                {/* The empty "Your dog?"-style slot: a dashed polaroid, waiting for a neighbor. */}
-                {isColdStart && (
-                  <div
-                    aria-hidden="true"
-                    className="absolute right-0 top-1 w-24 rotate-6 rounded-md bg-cream px-1.5 pt-1.5 shadow-[0_0_0_1.5px_#2A1F4A,0_8px_14px_rgba(42,31,74,0.26)]"
-                  >
-                    <Tape className="-top-2 left-[25px]" width={46} height={15} rotate={-4} />
-                    <div className="flex h-[76px] items-center justify-center rounded-[3px] border-2 border-dashed border-brown bg-note font-display text-[40px] leading-none text-brown-mid">?</div>
-                    <div className="h-[22px]" />
-                  </div>
-                )}
-              </div>
-
-              {deck?.scope === 'none' && (
-                <div className="mt-5 flex flex-col gap-3 sm:flex-row">
-                  <button
-                    type="button"
-                    onClick={() => setShowProfileForm(true)}
-                    className="btn-primary px-8 py-3"
-                  >
-                    Add city &amp; state
-                  </button>
-                  <button
-                    type="button"
-                    disabled={locationBusy}
-                    onClick={handleUseLocation}
-                    className="btn-secondary px-8 py-3 text-base disabled:opacity-60"
-                  >
-                    {locationBusy ? 'Checking…' : 'Use my location'}
-                  </button>
-                </div>
-              )}
-
-              {/* The one pink action: be told when a neighbor joins. */}
-              {showWhileYouWait && (
-                <div className="mt-5">
-                  {waitlist ? (
-                    <div data-testid="waitlist-joined" className="rounded-xl border-2 border-brown border-l-[7px] bg-cream px-3 py-2.5 text-sm font-extrabold">
-                      <p className="font-black">
-                        You’re #{waitlist.position} on the list for {waitlist.city}.
+                  {deck?.scope === 'none' && (
+                    <div className="mt-4 flex flex-col items-center gap-3 text-center">
+                      <p className="text-[14px] font-extrabold">Where should we look? Add a city and state, or share your approximate location.</p>
+                      <button type="button" onClick={() => setShowProfileForm(true)} className="btn-primary w-full px-8 py-3">Add city &amp; state</button>
+                      <button type="button" disabled={locationBusy} onClick={handleUseLocation} className="btn-secondary w-full px-8 py-3 text-base disabled:opacity-60">
+                        {locationBusy ? 'Checking…' : 'Use my location'}
+                      </button>
+                    </div>
+                  )}
+                  {/* Distances need coordinates on both sides. Without them we match by city/state and say so. */}
+                  {deck && deck.scope !== 'radius' && deck.scope !== 'none' && (
+                    <div className="mt-3 text-center">
+                      <p className="text-[13px] font-extrabold leading-snug text-brown-mid">
+                        We&apos;re matching by {deck.scope === 'city' ? 'city' : 'state'} because we don&apos;t have your approximate location.
                       </p>
-                      {waitlistNote && <p className="mt-0.5 text-[13px]">{waitlistNote}</p>}
-                      <button
-                        type="button"
-                        disabled={waitlistBusy}
-                        onClick={handleLeaveWaitlist}
-                        className="mt-0.5 min-h-[44px] text-[13px] font-black underline underline-offset-2 disabled:opacity-60"
-                      >
-                        Leave the list
+                      <button type="button" disabled={locationBusy} onClick={handleUseLocation} className="min-h-[44px] text-[13px] font-black text-rose underline underline-offset-2 disabled:opacity-60">
+                        {locationBusy ? 'Checking…' : 'Share my approximate location'}
                       </button>
                     </div>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        disabled={waitlistBusy}
-                        onClick={handleJoinWaitlist}
-                        className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-4 pb-1 text-[26px] leading-none disabled:opacity-60"
-                      >
-                        <svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="#2A1F4A" className="shrink-0">
-                          <path d="M12 2.4a1.7 1.7 0 0 1 1.7 1.7v.6a6.3 6.3 0 0 1 4.6 6.1v3.4l1.8 3a1.1 1.1 0 0 1-.94 1.66H4.84A1.1 1.1 0 0 1 3.9 17.2l1.8-3v-3.4a6.3 6.3 0 0 1 4.6-6.1v-.6A1.7 1.7 0 0 1 12 2.4z" />
-                          <path d="M9.4 20.3h5.2a2.6 2.6 0 0 1-5.2 0z" />
-                        </svg>
-                        {waitlistBusy ? 'Adding you…' : 'Tell me when neighbors join'}
-                      </button>
-                      {waitlistNote ? (
-                        <p role="status" className="mt-2 text-center text-[13px] font-extrabold leading-[18px]">{waitlistNote}</p>
-                      ) : pushAvailable ? (
-                        <p className="mt-2 text-center text-[13px] font-extrabold leading-[18px]">We’ll send one notification when a neighbor joins.</p>
-                      ) : null}
-                    </>
                   )}
-                </div>
-              )}
-
-              {radiusControl && <div className="mt-4">{radiusControl}</div>}
-              {canWiden && (
-                <p className="mx-auto mt-2 max-w-xs text-center text-[13px] font-extrabold text-brown-mid">
-                  {deck?.beyondRadiusCount} more {deck?.beyondRadiusCount === 1 ? 'dog is' : 'dogs are'} farther than {radiusMiles} mi. Try a wider radius.
-                </p>
-              )}
-
-              {/* Skipped dogs, always said right under the radius. Hidden only
-                  while no deck has loaded, when the count isn't known. */}
-              {deck && (
-                <div className="mt-4 flex flex-col items-center text-center">
-                  {skippedCount > 0 ? (
-                    <>
-                      <button
-                        type="button"
-                        disabled={skippedBusy}
-                        onClick={handleSniffAgain}
-                        className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
-                      >
-                        {sniffAgainLabel(skippedCount)}
-                      </button>
-                      <p className="mt-2 max-w-xs text-[13px] font-extrabold leading-snug text-brown-mid">{SNIFF_AGAIN_HELPER}</p>
-                    </>
-                  ) : (
-                    <p className="text-[13px] font-extrabold text-brown-mid">{NO_SKIPPED_DOGS}</p>
-                  )}
-                </div>
-              )}
-
-              {/* Distances need coordinates on both sides. Without them we match by
-                  city/state and say so; this lets the person share their approximate
-                  location on purpose. */}
-              {deck && deck.scope !== 'radius' && deck.scope !== 'none' && (
-                <div className="mt-4 max-w-xs">
-                  <p className="text-[13px] font-extrabold leading-snug text-brown-mid">
-                    We&apos;re matching by {deck.scope === 'city' ? 'city' : 'state'} because we don&apos;t have your approximate location.
-                  </p>
-                  <button
-                    type="button"
-                    disabled={locationBusy}
-                    onClick={handleUseLocation}
-                    className="mt-0.5 min-h-[44px] text-[13px] font-black text-rose underline underline-offset-2 disabled:opacity-60"
-                  >
-                    {locationBusy ? 'Checking…' : 'Share my approximate location'}
-                  </button>
-                </div>
-              )}
-              {locationNote && <p role="status" className="mt-2 max-w-xs text-[13px] font-extrabold">{locationNote}</p>}
-
-              {/* Cold start: a short list of things to do now. */}
-              {showWhileYouWait && (
-                <section
-                  aria-labelledby="while-you-wait"
-                  className="relative mt-6 rotate-[0.8deg] rounded-md bg-cream px-3 pb-1 pt-3 shadow-[0_0_0_1.5px_#2A1F4A,0_8px_14px_rgba(42,31,74,0.22)]"
-                >
-                  <Tape className="-top-2 right-11" width={46} height={15} rotate={4} />
-                  <h2 id="while-you-wait" className="mb-1.5 ml-0.5 font-display text-[22px] leading-none">While you wait</h2>
-                  <ul>
-                    {waitItems.map((item) => (
-                      <li key={item.text} className="border-t-[1.5px] border-dashed border-brown/40">
-                        <Link
-                          href={item.href}
-                          onClick={() => trackEvent('while_you_wait_click', { target: item.href })}
-                          className="flex min-h-12 items-center gap-3 py-1 pl-0.5 pr-1 text-[15px] font-black leading-tight"
-                        >
-                          {item.icon}
-                          <span className="flex-1">{item.text}</span>
-                          <svg aria-hidden="true" width="9" height="14" viewBox="0 0 13 20" className="shrink-0">
-                            <path d="M3.5 3.5L9.5 10l-6 6.5" fill="none" stroke="#2A1F4A" strokeWidth="4.2" strokeLinecap="round" strokeLinejoin="round" />
-                          </svg>
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {/* Recruit Card — the actual growth lever here is a stranger
-                  seeing this dog's card and wanting one for their own, not a
-                  bare text link. Same Trading Card export the profile page
-                  uses, framed as an invitation instead of an identity card. */}
-              {savedProfile && (
-                <section aria-label={`${dogName}'s Card`} className="mt-7 flex items-center gap-4 pl-1.5">
-                  <figure className="relative m-0 w-[140px] shrink-0 -rotate-[5deg] rounded-md bg-cream px-1.5 pt-1.5 shadow-[0_0_0_1.5px_#2A1F4A,0_8px_14px_rgba(42,31,74,0.26)]">
-                    <Tape className="-top-2 left-11" width={46} height={15} rotate={4} />
-                    <div className="h-[124px] overflow-hidden rounded-[3px] border-[1.5px] border-brown bg-[#5B4A3A]">
-                      {heroForShare ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={heroForShare}
-                          alt={dogName}
-                          className="h-full w-full object-cover"
-                          style={{ objectPosition: getHeroFocus(savedProfile) ?? '50% 30%' }}
-                          draggable={false}
-                        />
-                      ) : (
-                        <div className="flex h-full items-center justify-center bg-note text-brown"><PawIcon size={40} /></div>
+                  {locationNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{locationNote}</p>}
+                </>
+              }
+              footer={toMeet.length > 0 && !feedError ? null : (
+                <>
+                      {/* Recruit Card — the actual growth lever here is a stranger
+                          seeing this dog's card and wanting one for their own, not a
+                          bare text link. Same Trading Card export the profile page
+                          uses, framed as an invitation instead of an identity card. */}
+                      {savedProfile && (
+                        <section aria-label={`${dogName}'s Card`} className="mt-7 flex items-center gap-4 pl-1.5">
+                          <figure className="relative m-0 w-[140px] shrink-0 -rotate-[5deg] rounded-md bg-cream px-1.5 pt-1.5 shadow-[0_0_0_1.5px_#2A1F4A,0_8px_14px_rgba(42,31,74,0.26)]">
+                            <Tape className="-top-2 left-11" width={46} height={15} rotate={4} />
+                            <div className="h-[124px] overflow-hidden rounded-[3px] border-[1.5px] border-brown bg-[#5B4A3A]">
+                              {heroForShare ? (
+                                // eslint-disable-next-line @next/next/no-img-element
+                                <img
+                                  src={heroForShare}
+                                  alt={dogName}
+                                  className="h-full w-full object-cover"
+                                  style={{ objectPosition: getHeroFocus(savedProfile) ?? '50% 30%' }}
+                                  draggable={false}
+                                />
+                              ) : (
+                                <div className="flex h-full items-center justify-center bg-note text-brown"><PawIcon size={40} /></div>
+                              )}
+                            </div>
+                            <figcaption className="truncate pb-1.5 pt-0.5 text-center font-display text-[26px] leading-none">{dogName}</figcaption>
+                          </figure>
+                          <div className="min-w-0 flex-1">
+                            <p className="text-sm font-extrabold leading-[19px]">
+                              The more locals join, the sooner {dogName} finds a playdate.
+                            </p>
+                            <button
+                              type="button"
+                              onClick={handleShareRecruitCard}
+                              disabled={sharingRecruitCard}
+                              className="btn-secondary mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 px-2 pb-1.5 pt-1 text-[15px] font-black leading-tight disabled:opacity-60"
+                            >
+                              <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" className="shrink-0">
+                                <path d="M12 15.2V3.8M7 8.2l5-4.6 5 4.6M4.6 12.8v5.4a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2v-5.4" fill="none" stroke="#2A1F4A" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
+                              </svg>
+                              <span className="min-w-0 [overflow-wrap:anywhere]">{sharingRecruitCard ? 'Preparing…' : `Share ${dogName}'s Card`}</span>
+                            </button>
+                          </div>
+                          {/* The share export still captures the real Trading Card; it stays
+                              off-screen so the page shows the polaroid above instead. */}
+                          <div aria-hidden="true" className="pointer-events-none fixed -left-[9999px] top-0">
+                            <DogTradingCard profile={savedProfile} innerRef={recruitCardRef} />
+                          </div>
+                        </section>
                       )}
-                    </div>
-                    <figcaption className="truncate pb-1.5 pt-0.5 text-center font-display text-[26px] leading-none">{dogName}</figcaption>
-                  </figure>
-                  <div className="min-w-0 flex-1">
-                    <p className="text-sm font-extrabold leading-[19px]">
-                      The more locals join, the sooner {dogName} finds a playdate.
-                    </p>
-                    <button
-                      type="button"
-                      onClick={handleShareRecruitCard}
-                      disabled={sharingRecruitCard}
-                      className="btn-secondary mt-2.5 flex min-h-12 w-full items-center justify-center gap-2 px-2 pb-1.5 pt-1 text-[15px] font-black leading-tight disabled:opacity-60"
-                    >
-                      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" className="shrink-0">
-                        <path d="M12 15.2V3.8M7 8.2l5-4.6 5 4.6M4.6 12.8v5.4a2 2 0 0 0 2 2h10.8a2 2 0 0 0 2-2v-5.4" fill="none" stroke="#2A1F4A" strokeWidth="3.4" strokeLinecap="round" strokeLinejoin="round" />
-                      </svg>
-                      <span className="min-w-0 [overflow-wrap:anywhere]">{sharingRecruitCard ? 'Preparing…' : `Share ${dogName}'s Card`}</span>
-                    </button>
-                  </div>
-                  {/* The share export still captures the real Trading Card; it stays
-                      off-screen so the page shows the polaroid above instead. */}
-                  <div aria-hidden="true" className="pointer-events-none fixed -left-[9999px] top-0">
-                    <DogTradingCard profile={savedProfile} innerRef={recruitCardRef} />
-                  </div>
-                </section>
-              )}
 
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
-                {/* Genuine re-query, but bounded: a press inside a minute of the
-                    last real read reuses it (lib/discover.ts), so this can't be
-                    turned into hammering the database. The button reports when
-                    the last query actually completed. */}
-                <button
-                  type="button"
-                  disabled={feedLoading}
-                  onClick={() => {
-                    if (authUser && userDog) {
-                      refreshDiscoverFeed(authUser, userDog, { force: true })
-                        .catch(() => { /* handled inside refreshDiscoverFeed */ });
-                    }
-                  }}
-                  className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
-                >
-                  {feedLoading ? 'Checking…' : 'Check again'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleInviteFriend}
-                  className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm"
-                >
-                  Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
-                </button>
-              </div>
-              {inviteNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{inviteNote}</p>}
-              {lastCheckedLabel && (
-                <p className="mt-2 text-center text-xs font-extrabold text-brown-mid">
-                  Last checked {lastCheckedLabel}
-                </p>
+                      <div className="mt-6 flex flex-wrap items-center justify-center gap-2.5">
+                        {/* Genuine re-query, but bounded: a press inside a minute of the
+                            last real read reuses it (lib/discover.ts), so this can't be
+                            turned into hammering the database. The button reports when
+                            the last query actually completed. */}
+                        <button
+                          type="button"
+                          disabled={feedLoading}
+                          onClick={() => {
+                            if (authUser && userDog) {
+                              refreshDiscoverFeed(authUser, userDog, { force: true })
+                                .catch(() => { /* handled inside refreshDiscoverFeed */ });
+                            }
+                          }}
+                          className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm disabled:opacity-60"
+                        >
+                          {feedLoading ? 'Checking…' : 'Check again'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleInviteFriend}
+                          className="btn-secondary min-h-[44px] px-5 py-1.5 text-sm"
+                        >
+                          Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
+                        </button>
+                      </div>
+                      {inviteNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{inviteNote}</p>}
+                      {lastCheckedLabel && (
+                        <p className="mt-2 text-center text-xs font-extrabold text-brown-mid">
+                          Last checked {lastCheckedLabel}
+                        </p>
+                      )}
+                      <div className="mt-1 flex flex-col items-center">
+                        <button
+                          type="button"
+                          onClick={() => setShowDemoGallery((v) => !v)}
+                          className="min-h-[44px] text-[13px] font-black underline underline-offset-2"
+                        >
+                          {showDemoGallery ? 'Hide demo' : 'See how matching works (demo)'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleSignOut}
+                          className="min-h-[44px] text-[13px] font-extrabold text-brown-mid underline underline-offset-2"
+                        >
+                          Sign out
+                        </button>
+                      </div>
+                      {showDemoGallery && (
+                        <div className="mt-2 w-full">
+                          <DemoGalleryGrid
+                            dogs={buildDemoGalleryDogs(userDog ?? undefined)}
+                            againstDogName={userDog?.name}
+                          />
+                        </div>
+                      )}
+                </>
               )}
-              <div className="mt-1 flex flex-col items-center">
-                <button
-                  type="button"
-                  onClick={() => setShowDemoGallery((v) => !v)}
-                  className="min-h-[44px] text-[13px] font-black underline underline-offset-2"
-                >
-                  {showDemoGallery ? 'Hide demo' : 'See how matching works (demo)'}
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSignOut}
-                  className="min-h-[44px] text-[13px] font-extrabold text-brown-mid underline underline-offset-2"
-                >
-                  Sign out
-                </button>
-              </div>
-              {showDemoGallery && (
-                <div className="mt-2 w-full">
-                  <DemoGalleryGrid
-                    dogs={buildDemoGalleryDogs(userDog ?? undefined)}
-                    againstDogName={userDog?.name}
-                  />
-                </div>
-              )}
-            </div>
+            />
           )}
 
           {skippedNote && (
@@ -1326,12 +1136,7 @@ export default function AppPage() {
               {/* Same panel, one line: above a live deck only something already
                   due (overdue or today) earns space — swiping is the job here,
                   and a profile nudge can wait for the empty state. */}
-              <TodayPanel
-                dogId={authUser.uid}
-                savedProfile={savedProfile}
-                variant="strip"
-                onEditProfile={() => setShowProfileForm(true)}
-              />
+              <TodayPanel dogId={authUser.uid} />
               {(densityLine || (showRadius && deck?.scope === 'radius') || (deck && deck.scope !== 'radius' && deck.scope !== 'none') || locationNote) && (
                 <div className="mx-auto w-full max-w-[34rem] shrink-0 px-4 pt-1 text-center">
                   {densityLine && (
@@ -1365,7 +1170,7 @@ export default function AppPage() {
                   currentUserId={authUser.uid}
                   currentDogId={userDog?.id ?? authUser.uid}
                   onMatch={(dog, matchId) => handleMatch(dog as FeedDog, matchId)}
-                  onEmpty={() => setFeedDepleted(true)}
+                  onEmpty={() => { setFeedDepleted(true); goSniffing(false); }}
                   onRestore={restoreSkippedDog}
                 />
               </div>

@@ -1,7 +1,7 @@
 // web/lib/discover.ts
 // Feed helpers for real-user discovery with demo-profile fallback.
 
-import { collection, doc, getDoc, getDocs, limit, query, where } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, limit, query, setDoc, where } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
 import { SEED_DOGS, SEED_DISTANCES } from '../../shared/data/seedDogs';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
@@ -9,6 +9,7 @@ import { isProfileComplete, toFullProfile } from './auth';
 import { getBlockedUserIds } from './blocks';
 import { deletePasses } from './matching';
 import { isExpiredSkip, skippedBackMessage } from '../../shared/skips';
+import { validRadius } from '../../shared/discoverLanding';
 import type { SavedDogProfile } from './auth';
 import type { DogProfile, CompatibilityResult } from '../../shared/types';
 
@@ -17,6 +18,8 @@ export interface DiscoverFeedDog {
   firestoreId: string;
   ownerId: string;
   createdAt?: number;
+  /** The stored creation date; `createdAt` defaults to now when a profile has none. */
+  joinedAt?: number;
   name: string;
   breed: string;
   age: string;
@@ -122,6 +125,7 @@ function toFeedDog(
     firestoreId: candidate.id,
     ownerId: candidate.ownerId,
     createdAt: candidate.createdAt,
+    joinedAt: (candidate as { joinedAt?: number }).joinedAt,
     name: candidate.name,
     breed: candidate.breed,
     age: candidate.age,
@@ -170,7 +174,7 @@ const BAND_QUERY_LIMIT = 60;
 const BAND_MILES = 100;
 const MILES_PER_DEGREE_LAT = 69;
 
-type Candidate = DogProfile & { city?: string; state?: string };
+type Candidate = DogProfile & { city?: string; state?: string; joinedAt?: number };
 
 interface CandidateCache {
   key: string;
@@ -334,6 +338,7 @@ function withArrays(data: SavedDogProfile): SavedDogProfile {
 function asCandidate(id: string, saved: SavedDogProfile): Candidate {
   return {
     ...toFullProfile(saved, id),
+    joinedAt: saved.createdAt,
     city: saved.city?.trim() || undefined,
     state: saved.state?.trim().toUpperCase() || undefined,
   };
@@ -508,6 +513,39 @@ export function buildDemoViewerDog(overrides: Partial<DogProfile> = {}): DogProf
 // the same neighbours on either surface.
 export const DEFAULT_DISCOVER_RADIUS_MILES = 50;
 export const DISCOVER_RADIUS_OPTIONS = [10, 25, 50, 100] as const;
+const RADIUS_KEY = 'gdd.discover.radius';
+
+// One radius per account, kept in the owner's private docs so web and iPhone
+// agree. The copy in this browser covers a failed read. Mirrors mobile/lib/discover.ts.
+const radiusDoc = (uid: string) => doc(getFirebase().db, 'users', uid, 'private', 'discover');
+
+export function loadLocalRadius(): number {
+  try {
+    return validRadius(Number(window.localStorage.getItem(RADIUS_KEY)), DISCOVER_RADIUS_OPTIONS) ?? DEFAULT_DISCOVER_RADIUS_MILES;
+  } catch {
+    return DEFAULT_DISCOVER_RADIUS_MILES; // storage blocked
+  }
+}
+
+function saveLocalRadius(miles: number): void {
+  try { window.localStorage.setItem(RADIUS_KEY, String(miles)); } catch { /* storage blocked */ }
+}
+
+/** The account's radius, or null when none is saved or it can't be read. */
+export async function loadAccountRadius(uid: string): Promise<number | null> {
+  try {
+    const miles = validRadius((await getDoc(radiusDoc(uid))).data()?.radiusMiles, DISCOVER_RADIUS_OPTIONS);
+    if (miles) saveLocalRadius(miles);
+    return miles;
+  } catch {
+    return null;
+  }
+}
+
+export function saveRadius(uid: string | undefined, miles: number): void {
+  saveLocalRadius(miles);
+  if (uid) setDoc(radiusDoc(uid), { radiusMiles: miles }, { merge: true }).catch(() => { /* this browser still remembers */ });
+}
 
 export interface DiscoverDeckOptions {
   radiusMiles?: number;
@@ -530,10 +568,14 @@ export interface DiscoverDeck {
   inRangeCount: number;
   /** Of those, the ones a swipe still hides. */
   seenCount: number;
+  /** Of the seen ones, those with a measured distance within the radius. */
+  seenWithinCount: number;
   /** Of those, the ones hidden by a skip ("Sniff again"). */
   skippedIds: string[];
   /** Dogs with a measured distance beyond the radius (a wider radius would show them). */
   beyondRadiusCount: number;
+  /** Distances of those not swiped yet: what "Start sniffing" would widen to. */
+  beyondRadiusMiles: number[];
   /** Real dogs found for the viewer's state/area at all (any distance). */
   candidateCount: number;
   /** When the dog list was read from the server. */
@@ -581,7 +623,9 @@ export async function loadDiscoverDeck(
 
   const isKnown = (miles: number) => typeof miles === 'number' && miles >= 0;
   let beyondRadiusCount = 0;
+  const beyondRadiusMiles: number[] = [];
   let seenCount = 0;
+  let seenWithinCount = 0;
   const skippedIds: string[] = [];
   const inRange: DiscoverFeedDog[] = [];
 
@@ -592,7 +636,11 @@ export async function loadDiscoverDeck(
     let locality: DiscoverFeedDog['locality'] | null = null;
     if (isKnown(miles)) {
       if (miles <= radiusMiles) locality = 'near';
-      else beyondRadiusCount += 1;
+      else {
+        beyondRadiusCount += 1;
+        const swipe = swipes.get(dog.id);
+        if (!swipe || isExpiredSkip(swipe.action, swipe.at)) beyondRadiusMiles.push(miles);
+      }
     } else {
       locality = sharedPlace(viewerCity, viewerState, dog);
     }
@@ -601,6 +649,7 @@ export async function loadDiscoverDeck(
     const returning = !!swipe && isExpiredSkip(swipe.action, swipe.at);
     if (swipe && !returning) {
       seenCount += 1;
+      if (locality === 'near' && swipe.action !== 'block') seenWithinCount += 1;
       if (swipe.action === 'pass') skippedIds.push(dog.id);
       continue;
     }
@@ -627,8 +676,10 @@ export async function loadDiscoverDeck(
     viewerState,
     inRangeCount: inRange.length + seenCount,
     seenCount,
+    seenWithinCount,
     skippedIds,
     beyondRadiusCount,
+    beyondRadiusMiles,
     candidateCount: candidates.dogs.length,
     fetchedAt: candidates.at,
   };

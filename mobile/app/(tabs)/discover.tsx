@@ -7,7 +7,6 @@ import {
   Pressable,
   SafeAreaView,
   Share,
-  ScrollView,
   StyleSheet,
   Text,
   View,
@@ -25,8 +24,7 @@ import * as Sharing from 'expo-sharing';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import SwipeCard, { type SwipeCardRef } from '../../components/SwipeCard';
-import DiscoverEmpty from '../../components/discover/DiscoverEmpty';
-import SniffAgainButton from '../../components/SniffAgainButton';
+import Landing from '../../components/discover/Landing';
 import BrandLogo from '../../components/BrandLogo';
 import RadiusChips from '../../components/discover/RadiusChips';
 import {
@@ -45,6 +43,7 @@ import {
   refreshDiscoverDog,
   DEFAULT_DISCOVER_RADIUS_MILES,
   loadDiscoverRadius,
+  loadAccountRadius,
   saveDiscoverRadius,
   type DiscoverDog,
 } from '../../lib/discover';
@@ -68,6 +67,8 @@ import Chevron from '../../components/Chevron';
  */
 const AUTO_REFRESH_MIN_GAP_MS = 60_000;
 const UNDO_OFFER_MS = 6000;
+/** Whose Discover went past the landing screen in this app session. */
+let sniffingUid: string | null = null;
 
 /** The last pass, while it can still be taken back. */
 interface UndoOffer {
@@ -106,8 +107,15 @@ export default function DiscoverTab() {
   const { user, profile, profileComplete, saveProfile, loading: sessionLoading } = useSession();
   const [deck, setDeck] = useState<DiscoverDog[]>([]);
   const [radiusApplied, setRadiusApplied] = useState(false);
+  // What the deck on screen was loaded with: a newer choice may not have landed yet.
+  const [loadedRadius, setLoadedRadius] = useState(DEFAULT_DISCOVER_RADIUS_MILES);
+  const [seenCount, setSeenCount] = useState(0);
   const [radiusMiles, setRadiusMiles] = useState(DEFAULT_DISCOVER_RADIUS_MILES);
-  const [beyondRadiusCount, setBeyondRadiusCount] = useState(0);
+  const [beyondRadiusMiles, setBeyondRadiusMiles] = useState<number[]>([]);
+  // The first load failed, so there is nothing true to say about who is nearby.
+  const [failed, setFailed] = useState(false);
+  // Past the landing screen: "Start sniffing" was pressed and cards remain.
+  const [sniffing, setSniffing] = useState(false);
   const [showRadius, setShowRadius] = useState(false);
   const radiusRef = useRef(radiusMiles);
   radiusRef.current = radiusMiles;
@@ -160,6 +168,12 @@ export default function DiscoverTab() {
   const uid = user?.uid ?? null;
   const uidRef = useRef(uid);
   uidRef.current = uid;
+
+  useEffect(() => { setSniffing(!!uid && sniffingUid === uid); }, [uid]);
+  const goSniffing = useCallback((on: boolean) => {
+    sniffingUid = on ? uidRef.current : null;
+    setSniffing(on);
+  }, []);
 
   // Ask for approximate location once per session if the dog profile has none stored.
   // Persists rounded coords to the user's own dog doc; respects denial silently.
@@ -215,13 +229,19 @@ export default function DiscoverTab() {
       if (mode === 'manual') setChecking(true);
 
       try {
-        const result = await fetchDiscoverFeed(uid, { radiusMiles: radiusRef.current });
+        const miles = radiusRef.current;
+        const result = await fetchDiscoverFeed(uid, { radiusMiles: miles });
         if (seq !== fetchSeqRef.current) return;
+        setLoadedRadius(miles);
+        setSeenCount(result.seenCount);
         const restored = restoredRef.current?.seq === seq ? restoredRef.current.dog : null;
         setDeck(restored ? restoreToTop(result.dogs, 0, restored).deck : result.dogs);
+        // No cards left: the landing screen stays until "Start sniffing" is pressed.
+        if (!restored && result.dogs.length === 0) goSniffing(false);
         setSkippedIds(result.skippedIds.filter((id) => id !== restored?.id));
         setRadiusApplied(result.radiusApplied);
-        setBeyondRadiusCount(result.beyondRadiusCount);
+        setBeyondRadiusMiles(result.beyondRadiusMiles);
+        setFailed(false);
         setIndex(0);
         if (mode === 'manual') setLikeCount(0);
         // Only a completed query counts as a check — a failed one must not be
@@ -229,6 +249,7 @@ export default function DiscoverTab() {
         setLastCheckedAt(Date.now());
       } catch (error) {
         console.warn('Failed to load the Discover deck', error);
+        if (seq === fetchSeqRef.current && deckRef.current.length === 0) setFailed(true);
       } finally {
         if (seq === fetchSeqRef.current) {
           fetchInFlightRef.current = false;
@@ -237,29 +258,37 @@ export default function DiscoverTab() {
         }
       }
     },
-    [uid],
+    [goSniffing, uid],
   );
 
   const loadDeckRef = useRef(loadDeck);
   loadDeckRef.current = loadDeck;
 
-  // The radius picked last time on this phone; reload if it differs from the default.
+  // One radius per account; this phone's copy until (or unless) it can be read.
+  const radiusChosenRef = useRef(false);
   useEffect(() => {
+    // A choice belongs to the account that made it, not the next one on this phone.
+    radiusChosenRef.current = false;
     let active = true;
-    loadDiscoverRadius().then((miles) => {
-      if (!active || miles === radiusRef.current) return;
+    const apply = (miles: number | null) => {
+      if (!active || !miles || radiusChosenRef.current || miles === radiusRef.current) return;
       radiusRef.current = miles;
       setRadiusMiles(miles);
       void loadDeckRef.current('manual');
-    });
+    };
+    void loadDiscoverRadius()
+      .then(apply)
+      .then(() => (uid ? loadAccountRadius(uid) : null))
+      .then(apply);
     return () => { active = false; };
-  }, []);
+  }, [uid]);
 
   function changeRadius(miles: number) {
     if (miles === radiusRef.current) return;
+    radiusChosenRef.current = true;
     radiusRef.current = miles;
     setRadiusMiles(miles);
-    saveDiscoverRadius(miles);
+    saveDiscoverRadius(uidRef.current ?? undefined, miles);
     trackEvent('discover_radius_changed', { miles });
     void loadDeckRef.current('manual');
   }
@@ -343,10 +372,11 @@ export default function DiscoverTab() {
   const dropDog = useCallback((dogId: string) => {
     const position = deckRef.current.findIndex((dog) => dog.id === dogId);
     if (position === -1) return;
+    if (position >= indexRef.current && deckRef.current.length - indexRef.current <= 1) goSniffing(false);
     setDetailDog((current) => (current?.id === dogId ? null : current));
     setDeck((prev) => prev.filter((dog) => dog.id !== dogId));
     if (position < indexRef.current) setIndex((i) => Math.max(0, i - 1));
-  }, []);
+  }, [goSniffing]);
 
   // A dog Woofed on its card must not come up again: a pass would overwrite the like.
   // Only cards still ahead: the one just swiped here stays where it is.
@@ -371,6 +401,7 @@ export default function DiscoverTab() {
       // flown-off card can't come up again.
       if (deckRef.current[indexRef.current]?.id === dog.id) setIndex((prev) => prev + 1);
       else dropDog(dog.id);
+      if (deckRef.current.length - indexRef.current <= 1) goSniffing(false);
       trackEvent('swipe_action', {
         action,
         dog_id: dog.id,
@@ -429,7 +460,7 @@ export default function DiscoverTab() {
         );
       })();
     },
-    [clearUndoOffer, dropDog, forgetSkip, showSwipeError, uid],
+    [clearUndoOffer, dropDog, forgetSkip, goSniffing, showSwipeError, uid],
   );
 
   async function handleUndo() {
@@ -462,6 +493,7 @@ export default function DiscoverTab() {
     const restored = restoreToTop(deckRef.current, indexRef.current, offer.dog);
     setDeck(restored.deck);
     setIndex(restored.index);
+    goSniffing(true);
     AccessibilityInfo.announceForAccessibility(`${offer.dog.name} is back.`);
   }
 
@@ -496,6 +528,16 @@ export default function DiscoverTab() {
     bounce(likeScale);
     void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium);
     topCardRef.current?.triggerSwipe('like');
+  }
+
+  // From the landing screen to the cards; a dog tapped on the radar goes on top.
+  function startSniffing(first?: DiscoverDog) {
+    if (first) {
+      const next = restoreToTop(deckRef.current, indexRef.current, first);
+      setDeck(next.deck);
+      setIndex(next.index);
+    }
+    goSniffing(true);
   }
 
   function handleCheckAgain() {
@@ -635,6 +677,7 @@ export default function DiscoverTab() {
 
   const remaining = deck.length - index;
   const isDeckEmpty = remaining <= 0;
+  const showCards = sniffing && !isDeckEmpty;
   const topDog = deck[index] ?? null;
   const peekDog = deck[index + 1] ?? null;
 
@@ -657,7 +700,7 @@ export default function DiscoverTab() {
       )}
 
       {undoOffer && (
-        <View style={[styles.undoBar, !isDeckEmpty && styles.undoBarAboveTray]}>
+        <View style={[styles.undoBar, showCards && styles.undoBarAboveTray]}>
           <Text style={styles.undoText} numberOfLines={2}>Skipped {undoOffer.dog.name}</Text>
           <Pressable
             style={({ pressed }) => [styles.undoBtn, pressed && styles.pressed, undoing === undoOffer && styles.undoBusy]}
@@ -671,38 +714,32 @@ export default function DiscoverTab() {
         </View>
       )}
 
-      {isDeckEmpty ? (
-        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.emptyScroll}>
-          <VisibilityNotice show={!!profile && profileComplete && !isPubliclyDiscoverable(profile)} onPress={openProfileTab} />
-          <DiscoverEmpty
+      {!showCards && profile ? (
+        <>
+          <VisibilityNotice show={profileComplete && !isPubliclyDiscoverable(profile)} onPress={openProfileTab} />
+          <Landing
             uid={user.uid}
             profile={profile}
-            deckTotal={deck.length}
+            dogs={deck.slice(index)}
+            failed={failed}
             radiusApplied={radiusApplied}
             radiusMiles={radiusMiles}
-            radiusControl={radiusApplied ? <RadiusChips value={radiusMiles} onChange={changeRadius} /> : null}
-            beyondRadiusCount={radiusApplied ? beyondRadiusCount : 0}
+            loadedRadius={loadedRadius}
+            // Used only with nobody left to meet, when every deck dog has been swiped.
+            seen={seenCount + deck.filter((d) => !radiusApplied || d.distanceMiles !== undefined).length}
+            beyondRadiusMiles={beyondRadiusMiles}
+            onRadius={changeRadius}
+            onSniff={startSniffing}
+            skippedIds={skippedIds}
             checking={checking}
             lastCheckedLabel={lastCheckedAt !== null ? formatClockTime(lastCheckedAt) : null}
             onCheckAgain={handleCheckAgain}
-            skippedDogs={skippedIds ? <SniffAgainButton uid={user.uid} dogIds={skippedIds} /> : null}
             onInvite={handleInviteFriends}
             onShareCard={handleShareRecruitCard}
             sharingCard={sharingRecruitCard}
             recruitCardRef={recruitCardRef}
-            today={
-              // Today — reminders, profile gaps, the things that are true for
-              // THIS dog right now. Renders nothing when there's nothing to say.
-              <TodayPanel
-                dogId={user.uid}
-                profile={profile}
-                variant="full"
-                onEditProfile={openProfileTab}
-                onOpenReminders={openProfileTab}
-              />
-            }
           />
-        </ScrollView>
+        </>
       ) : (
         <>
           {/* Discover is the home tab, so it carries the logo, as the empty state and the website do. */}
@@ -732,13 +769,7 @@ export default function DiscoverTab() {
           <VisibilityNotice show={!!profile && profileComplete && !isPubliclyDiscoverable(profile)} onPress={openProfileTab} />
 
           {/* Above a live deck only something already due earns space. */}
-          <TodayPanel
-            dogId={user.uid}
-            profile={profile}
-            variant="strip"
-            onEditProfile={openProfileTab}
-            onOpenReminders={openProfileTab}
-          />
+          <TodayPanel dogId={user.uid} />
 
           {/* Card stack area */}
           <View style={styles.stackArea}>

@@ -1029,6 +1029,16 @@ export default function ProfilePage() {
                 {/* Safety first: the lost-dog kit leads Care, as in the app. */}
                 {savedProfile && <LostKitCard uid={authUser.uid} dogName={savedProfile.name} />}
                 {savedProfile && <EmergencyCard />}
+                {/* Absent, not empty: an empty list is a real "nothing applies" answer. */}
+                {savedProfile && (savedProfile.notGoodWith === undefined || savedProfile.behaviorFlags === undefined) && (
+                  <div className="card rounded-[1.8rem] px-5 py-4">
+                    <p className="text-sm font-black text-brown">Add {savedProfile.name || 'your dog'}&apos;s safety notes</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-brown-mid">Only what you tell us there can warn another owner before a meetup.</p>
+                    <button type="button" onClick={() => openEdit()} className="min-h-[44px] text-[13px] font-black text-brown underline underline-offset-2">
+                      Open the profile editor
+                    </button>
+                  </div>
+                )}
                 <div className="card flex flex-col items-center gap-4 rounded-[1.8rem] px-5 py-5">
                   <div className="self-start">
                     <p className="text-sm font-semibold text-brown">Handoff card</p>

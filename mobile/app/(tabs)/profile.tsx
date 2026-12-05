@@ -19,7 +19,7 @@ import HandoffCard from '../../components/HandoffCard';
 import TradingCardShare from '../../components/TradingCardShare';
 import VibeTypeCard from '../../components/VibeTypeCard';
 import { colors, fonts } from '../../constants/theme';
-import { Gingham, Glyph, Heading, PaperButton, PinkButton, card as paperCard, stripEmoji } from '../../components/pack/kit';
+import { Gingham, Glyph, Heading, InkLink, PaperButton, PinkButton, card as paperCard, stripEmoji } from '../../components/pack/kit';
 import { useSession } from '../../lib/session';
 import { deleteAccount } from '../../lib/account';
 import { trackEvent } from '../../lib/analytics';
@@ -38,7 +38,7 @@ import { CHARMS, useCharms } from '../../lib/charms';
 import MilestonesCard from '../../components/MilestonesCard';
 import ProUpsellCard from '../../components/ProUpsellCard';
 import { captureAndShare } from '../../lib/shareCard';
-import { webUrl } from '../../lib/webLinks';
+import { playdateSafetyUrl, webUrl } from '../../lib/webLinks';
 import type { Reminder } from '../../../shared/types';
 import { foundingBadgeLabel } from '../../../shared/founding';
 import { computeDogtype } from '../../../shared/dogtype';
@@ -737,6 +737,11 @@ export default function ProfileTab() {
         {/* Safety first: the lost-dog kit leads Care. */}
         {user && profile && <LostDogCard uid={user.uid} dogName={profile.name} />}
         {user && profile && <EmergencyCard />}
+        {/* Absent, not empty: an empty list is a real "nothing applies" answer. */}
+        {user && profile && (profile.notGoodWith === undefined || profile.behaviorFlags === undefined) && (
+          <InkLink label={`Add ${profile.name || 'your dog'}’s safety notes`} onPress={() => openEditor('safety')} />
+        )}
+        <InkLink label="Play or fight? First-meeting safety reference" onPress={() => openWebLink(playdateSafetyUrl())} />
         {/* C2: the care sheet for a sitter or walker. Not gated on a complete
             profile, as on web: it has nothing to do with swiping. */}
         {user && profile && (
