@@ -32,15 +32,15 @@ export function Tag({ tone, label, icon }: { tone: TagTone | 'green'; label: str
   );
 }
 
-export function IconAction({ icon, label, count, pressed, disabled, onPress }: {
-  icon: GlyphName; label: string; count?: number | null; pressed?: boolean; disabled?: boolean; onPress: () => void;
+export function IconAction({ icon, label, count, pressed, expanded, disabled, onPress }: {
+  icon: GlyphName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean; onPress: () => void;
 }) {
   const color = pressed ? colors.rose : colors.ink;
   return (
     <Pressable
       onPress={onPress} disabled={disabled} style={[styles.action, disabled && styles.off]}
       accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count}` : label}
-      accessibilityState={{ selected: pressed, disabled }}
+      accessibilityState={{ selected: pressed, expanded, disabled }}
     >
       <Glyph name={icon} size={22} color={color} />
       {!!count && <Text style={[styles.count, { color }]}>{count}</Text>}
@@ -56,6 +56,9 @@ export function MoreButton({ label, onPress }: { label: string; onPress: () => v
     </Pressable>
   );
 }
+
+/** Bark, reply and howl text: regular weight, so it stands apart from the bold name. */
+export const message = { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink } as const;
 
 const styles = StyleSheet.create({
   ring: { borderWidth: 2, borderColor: colors.primary },
