@@ -1,16 +1,17 @@
-// One Neighbarkhood post: who wrote it, what it says, and one button bar: your
-// answer (or the poster's next step), replies and "⋯"; once closed, the outcome
-// and Cheer. `compact` is the shorter card on the home and in My Barks.
+// One Neighbarkhood post: a dog header with its colored type tag, what it says,
+// the main button (your answer, or the poster's next step) and an icon row:
+// reaction, replies and "⋯". Once closed, the outcome and Cheer. `compact` is the shorter card on the home and in My Barks.
 // Answer rules and wording live in shared/cityFeed.ts; reads and writes in
 // lib/cityFeed.ts.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Alert, Image, Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
+import { Alert, Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { colors } from '../../constants/theme';
-import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, Tag, type, type GlyphName } from '../pack/kit';
-import { ageLabel } from '../discover/DiscoverBits';
+import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, Tag, type } from '../pack/kit';
 import ActionSheet, { type ActionItem } from './ActionSheet';
+import { Avatar, IconAction, message, MoreButton, Tag as TypeTag } from './CardParts';
+import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import {
   emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost,
 } from '../../lib/cityFeed';
@@ -19,7 +20,7 @@ import { getBlockedUserIds } from '../../lib/blocks';
 import { openReportSheet } from '../../lib/reports';
 import {
   applyResponse, canSeePost, cardActions, cardAnswers, closeOutcome, ENDINGS, isPostShown, pickLabel,
-  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, replyButtonLabel, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, replyButtonLabel, responseLabel, responseLine, shorten, takesNoAnswers, walkDayTime,
   walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
@@ -91,7 +92,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const [menu, setMenu] = useState(false); // the ⋯ sheet is open
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
-  const largeText = useWindowDimensions().fontScale > 1.3;
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
@@ -139,7 +139,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
 
   const own = post.authorUid === uid;
   const dogName = dog?.name ?? post.authorDogName;
-  const facts = dog ? [dog.profile.breed, ageLabel(dog.profile.age)].filter(Boolean).join(' · ') : '';
   const mine = answers?.mine ?? null;
   const cardFor = (id: string) => cards.find((c) => c.uid === id);
 
@@ -152,10 +151,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const pickAgain = () => router.push({ pathname: '/pack/pick/[id]', params: { id: post.id } });
   const openPost = () => router.push({ pathname: '/pack/post/[id]', params: { id: post.id } });
   const { next, more } = cardActions({ post, own, past, picked: !!picked });
-  const replyLabel = replyButtonLabel(post.replyCount, blocked.size > 0, closed || past);
   const offered = cardAnswers({ post, own, past, mine });
-  // Large text needs the width the decorative icons would take.
-  const barIcon = (name: GlyphName) => (largeText ? undefined : name);
+  const { primary, menu: menuKinds } = splitAnswers(offered);
+  const reaction = rowKind(post, own, primary);
+  const countOf = (kind: ResponseKind) => rowCount(post.template, kind, own, counts);
+  const replyCount = blocked.size ? 0 : post.replyCount; // the count includes replies a member with blocks may not see
   const barButton = { small: true, lines: 3, maxTextScale: 1.5 };
 
   function startSave() {
@@ -257,24 +257,28 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     };
   }
 
-  const answerButton = (kind: ResponseKind) => (
+  const answerItem = (kind: ResponseKind): ActionItem => ({
+    key: kind,
+    label: `${responseLabel(post, kind) || 'Remove my answer'}${mine === kind ? ', chosen' : ''}`,
+    icon: mine === kind ? 'check' : REACTION_ICONS[kind],
+    onPress: () => void answer(kind),
+  });
+  const pink = primary ? (
     <PinkButton
-      key={kind} {...barButton} label={responseLabel(post, kind) || 'Remove my answer'} selected={mine === kind}
-      icon={mine === kind ? 'check' : undefined} style={styles.barHalf}
-      disabled={!answers || saving} onPress={() => void answer(kind)}
+      {...barButton} label={answerButtonText(post, primary, countOf(primary) ?? 0)} selected={mine === primary}
+      icon={mine === primary ? 'check' : undefined} amber={primary === 'seen'} style={styles.grow}
+      disabled={!answers || saving} onPress={() => void answer(primary)}
     />
-  );
-  const pink = offered.pink ? answerButton(offered.pink)
-    : next === 'chat' && picked ? (
-      <PinkButton
-        {...barButton} label="Open chat" icon={barIcon('chat-outline')} style={styles.barHalf}
-        onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
-      />
-    ) : next === 'pick' ? (
-      <PinkButton {...barButton} label={pickLabel(post.template)} style={styles.barHalf} disabled={saving} onPress={pickAgain} />
-    ) : next && next !== 'chat' ? (
-      <PinkButton {...barButton} label={ENDINGS[next].label} style={styles.barHalf} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
-    ) : null;
+  ) : next === 'chat' && picked ? (
+    <PinkButton
+      {...barButton} label="Open chat" icon="chat-outline" style={styles.grow}
+      onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
+    />
+  ) : next === 'pick' ? (
+    <PinkButton {...barButton} label={pickLabel(post.template)} style={styles.grow} disabled={saving} onPress={pickAgain} />
+  ) : next && next !== 'chat' ? (
+    <PinkButton {...barButton} label={ENDINGS[next].label} style={styles.grow} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
+  ) : null;
 
   const when = !past && post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
   // A walk posted without a note has its day and time as text; the line above says
@@ -283,7 +287,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const text = (
     <>
       {!!when && <Text style={type.strong} numberOfLines={compact ? 2 : undefined}>{post.place ? `${when} · ${post.place}` : when}</Text>}
-      {!!note && <Text style={type.body} numberOfLines={compact ? 2 : undefined}>{note}</Text>}
+      {!!note && <Text style={message} numberOfLines={compact ? 2 : undefined}>{note}</Text>}
       {!compact && !!post.photoUrl && (
         <Image
           source={{ uri: post.photoUrl }} style={styles.postPhoto}
@@ -292,10 +296,18 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
       )}
     </>
   );
-  const age = closed ? `Closed ${ago(post.closedAtMs)}`
+  const stamp = closed ? `Closed ${ago(post.closedAtMs)}`
     : past ? `Ended ${ago(post.expiresAtMs)}`
-      : compact ? (claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now()))
-        : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
+      : `${ago(post.createdAtMs)}${claimed ? ' · claimed' : ''}`;
+  const meta = [dog?.profile.breed, stamp].filter(Boolean).join(' · ');
+  const left = closed || past ? null : tagTime(post.expiresAtMs, Date.now());
+  const tag = <TypeTag tone={TYPE_TONE[post.template]} label={left ? `${template.label} · ${left}` : template.label} />;
+  const who = (
+    <View style={styles.grow}>
+      <Text style={type.strong} numberOfLines={1}>{dogName}</Text>
+      <Text style={type.small} numberOfLines={2}>{meta}</Text>
+    </View>
+  );
   // Your own compact card is headed by what you wrote instead of your dog's name. The
   // heading is all it shows, so a walk's time and place go in it too.
   const ownTitle = briefLine(when, post.place, note) || template.label;
@@ -313,30 +325,35 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </>
         )}
         {compact ? (
-          <Pressable style={({ pressed }) => [styles.head, pressed && styles.pressed]} onPress={openPost} accessibilityRole="button" accessibilityHint="Opens the post">
-            {!own && <DogPhoto dog={dog} />}
-            <View style={styles.grow}>
-              <View style={styles.headLine}>
-                <Text style={[type.strong, styles.headTitle]} numberOfLines={own ? 2 : 1}>{own ? ownTitle : dogName}</Text>
-                <Text style={type.small}>{template.label} · {age}</Text>
-              </View>
-              {!own && text}
-            </View>
+          <Pressable style={({ pressed }) => [styles.compact, pressed && styles.pressed]} onPress={openPost} accessibilityRole="button" accessibilityHint="Opens the post">
+            {own ? (
+              <>
+                <Text style={message} numberOfLines={2}>{ownTitle}</Text>
+                <View style={styles.row}>{tag}<Text style={type.small}>{stamp}</Text></View>
+              </>
+            ) : (
+              <>
+                <View style={styles.header}>
+                  <View style={styles.who}><Avatar src={dog?.photo} name={dogName} size={28} />{who}</View>
+                  {tag}
+                </View>
+                {text}
+              </>
+            )}
           </Pressable>
         ) : (
           <>
-            <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
-              <DogPhoto dog={dog} />
-              <View style={styles.grow}>
-                <Text style={type.strong}>{dogName}</Text>
-                {!!facts && <Text style={type.soft}>{facts}</Text>}
+            {/* The tag drops under the name when there is no room beside it. */}
+            <View style={styles.header}>
+              <View style={styles.who}>
+                <DogLink uid={post.authorUid} name={dogName} hint={meta}>
+                  <Avatar src={dog?.photo} name={dogName} size={40} />
+                  {who}
+                </DogLink>
               </View>
-            </DogLink>
-            <View style={styles.row}>
-              <Tag label={template.label} />
-              {post.category && PLACE_CATEGORIES[post.category] && <Tag label={PLACE_CATEGORIES[post.category].label} />}
-              <Text style={type.small}>{age}</Text>
+              {tag}
             </View>
+            {post.category && PLACE_CATEGORIES[post.category] && <View style={styles.row}><Tag label={PLACE_CATEGORIES[post.category].label} /></View>}
             {!closed && text}
           </>
         )}
@@ -346,7 +363,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             <Text style={[type.soft, styles.grow]} numberOfLines={compact ? 1 : undefined}>{post.place}</Text>
           </View>
         )}
-        {!closed && options.map((o) => {
+        {!closed && options.filter((o) => own || o.kind === 'in').map((o) => {
           // Names only for 'in', the one answer everyone may see.
           const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
           const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
@@ -359,16 +376,22 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </>
         )}
         {picked && <Text style={type.strong}>You picked {picked.pickedDogName}</Text>}
-        {offered.row.length > 0 && <View style={styles.bar}>{offered.row.map(answerButton)}</View>}
-        <View style={styles.bar}>
-          {pink}
-          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-            <PaperButton {...barButton} label={replyLabel} icon={barIcon('comment-outline')} style={styles.barHalf} onPress={openPost} />
+        {pink && <View style={styles.bar}>{pink}</View>}
+        <View style={styles.actions}>
+          {reaction && (
+            <IconAction
+              icon={REACTION_ICONS[reaction]} label={responseLabel(post, reaction) || 'Remove my answer'} count={countOf(reaction)}
+              pressed={reaction === primary ? mine === reaction : undefined}
+              disabled={reaction !== primary || !answers || saving} onPress={() => void answer(reaction)}
+            />
           )}
-          <PaperButton {...barButton} label="⋯" accessibilityLabel="More options" disabled={saving} onPress={() => setMenu(true)} style={styles.more} />
+          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+            <IconAction icon="comment-outline" label={replyCount ? 'Replies' : replyButtonLabel(0, false, closed || past)} count={replyCount} onPress={openPost} />
+          )}
+          <MoreButton label={`More options for ${dogName}’s ${template.label}`} onPress={() => setMenu(true)} />
         </View>
       </Paper>
-      <ActionSheet visible={menu} title={template.label} items={more.map(menuItem)} onClose={() => setMenu(false)} />
+      <ActionSheet visible={menu} title={template.label} items={[...menuKinds.map(answerItem), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
 
       {showWho && names.length > 0 && (
         <Paper style={styles.card}>
@@ -379,23 +402,26 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
             const said = responseLabel(post, n.kind) || undefined;
             return (
               <View key={n.uid}>
-                <DogLink uid={n.uid} name={name} hint={said}>
-                  <DogPhoto dog={row} />
-                  <View style={styles.grow}>
-                    <Text style={type.strong}>{name}</Text>
-                    <Text style={type.soft}>{said}</Text>
+                <View style={styles.header}>
+                  <View style={styles.who}>
+                    <DogLink uid={n.uid} name={name} hint={said}>
+                      <DogPhoto dog={row} />
+                      <View style={styles.grow}>
+                        <Text style={type.strong}>{name}</Text>
+                        <Text style={type.soft}>{said}</Text>
+                      </View>
+                    </DogLink>
                   </View>
-                </DogLink>
-                {n.uid !== uid && (
-                  <PaperButton
-                    small label="Report or block" icon="flag"
-                    accessibilityLabel={`Report or block ${row?.name ?? 'this dog'}’s human`}
-                    onPress={() => openReportSheet(
-                      { reporterId: uid, targetUserId: n.uid, source: 'cityfeed', postId: post.id },
-                      { name: `${row?.name ?? 'this dog'}’s human`, onBlocked: () => onChanged() },
-                    )}
-                  />
-                )}
+                  {n.uid !== uid && (
+                    <MoreButton
+                      label={`Report or block ${row?.name ?? 'this dog'}’s human`}
+                      onPress={() => openReportSheet(
+                        { reporterId: uid, targetUserId: n.uid, source: 'cityfeed', postId: post.id },
+                        { name: `${row?.name ?? 'this dog'}’s human`, onBlocked: () => onChanged() },
+                      )}
+                    />
+                  )}
+                </View>
               </View>
             );
           })}
@@ -415,12 +441,11 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   place: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  head: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 44 },
-  headLine: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 8 },
-  headTitle: { flexShrink: 1 },
+  header: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  who: { flexGrow: 1, flexShrink: 1, flexDirection: 'row', alignItems: 'center', gap: 10, minWidth: 170 },
+  compact: { gap: 6, minHeight: 44 },
   bar: { flexDirection: 'row', gap: 8 },
-  barHalf: { flex: 1, minWidth: 0, paddingHorizontal: 8 },
-  more: { width: 56, paddingHorizontal: 0, marginLeft: 'auto' },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: -8, marginBottom: -8 },
   pressed: { opacity: 0.85 },
   postPhoto: { width: '100%', aspectRatio: 4 / 3, borderRadius: 12, borderWidth: 2, borderColor: colors.ink },
 });

@@ -3,6 +3,7 @@
 // colored tag, the icon buttons under the message and "⋯".
 // Mirrors mobile/components/neighbarkhood/CardParts.tsx.
 
+import Link from 'next/link';
 import { TAG_COLORS, type TagTone } from '../../../shared/postCards';
 import { Icon, type IconName } from '../icons';
 
@@ -33,17 +34,20 @@ export function Tag({ tone, label, icon }: { tone: TagTone | 'green'; label: str
   );
 }
 
-export function IconAction({ icon, label, count, pressed, expanded, disabled, onClick }: {
-  icon: IconName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean; onClick: () => void;
+export function IconAction({ icon, label, count, pressed, expanded, disabled, href, onClick }: {
+  icon: IconName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean;
+  /** Makes it a link instead of a button. */
+  href?: string; onClick?: () => void;
 }) {
-  return (
-    <button
-      type="button" aria-pressed={pressed} aria-expanded={expanded} aria-label={count ? `${label}, ${count}` : label} title={label}
-      disabled={disabled} onClick={onClick} className={`${ACTION} ${pressed ? 'text-rose' : 'text-brown'}`}
-    >
+  const shared = { 'aria-label': count ? `${label}, ${count}` : label, title: label, className: `${ACTION} ${pressed ? 'text-rose' : 'text-brown'}` };
+  const body = (
+    <>
       <Icon name={icon} size={22} />
       {!!count && <span aria-hidden="true">{count}</span>}
-    </button>
+    </>
+  );
+  return href ? <Link href={href} {...shared}>{body}</Link> : (
+    <button type="button" aria-pressed={pressed} aria-expanded={expanded} disabled={disabled} onClick={onClick} {...shared}>{body}</button>
   );
 }
 

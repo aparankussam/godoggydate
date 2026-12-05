@@ -5,7 +5,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { Heading, Paper, PaperButton, Slip, type } from '../pack/kit';
-import { ago, DogLink, DogPhoto } from './PostCard';
+import { ago, DogLink } from './PostCard';
+import ActionSheet, { type ActionItem } from './ActionSheet';
+import { Avatar, message, MoreButton } from './CardParts';
 import { emitPostChanged, loadPost, loadReplies, markTargetSeen, removeCityReply, replyCityPost } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import { openReportSheet } from '../../lib/reports';
@@ -32,6 +34,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   const [cards, setCards] = useState<PackDayAttendee[]>([]);
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
+  const [menuFor, setMenuFor] = useState<{ reply: CityReply; name: string } | null>(null);
   const [justBlocked, setJustBlocked] = useState<string[]>([]); // hidden even if the reload fails
   const sendingRef = useRef(false); // state alone lets a same-frame double tap through
 
@@ -83,6 +86,34 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
 
   const open = !post.closedAtMs && !post.claimed && isPostLive(post, Date.now());
 
+  function menuItems({ reply, name }: { reply: CityReply; name: string }): ActionItem[] {
+    const report: ActionItem = {
+      key: 'report', label: `Report or block ${name}’s human`, icon: 'flag', danger: true,
+      onPress: () => openReportSheet(
+        { reporterId: uid, targetUserId: reply.uid, source: 'cityfeed', postId: post.id, messageId: reply.id },
+        {
+          name: `${name}’s human`,
+          onBlocked: () => {
+            setJustBlocked((ids) => [...ids, reply.uid]);
+            // Blocking the poster hides the whole post.
+            const poster = reply.uid === post.authorUid;
+            if (poster) emitPostChanged(post.id, null);
+            onChanged(poster ? null : undefined);
+          },
+        },
+      ),
+    };
+    // A past post is read-only.
+    if (post.authorUid !== uid || !isPostShown(post, Date.now())) return [report];
+    return [report, {
+      key: 'remove', label: 'Remove', icon: 'trash-can-outline', danger: true,
+      onPress: () => Alert.alert('Remove this reply?', undefined, [
+        { text: 'Not now', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => void change(() => removeCityReply(post.id, reply.id)) },
+      ]),
+    }];
+  }
+
   return (
     <Paper style={styles.card}>
       <Heading size={20}>{shown.length > 0 ? `Replies (${shown.length})` : 'Replies'}</Heading>
@@ -99,47 +130,24 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
         const name = dog?.name ?? r.dogName;
         return (
           <View key={r.id} style={styles.reply}>
-            <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
-              <DogPhoto dog={dog} />
+            <View style={styles.head}>
               <View style={styles.grow}>
-                <Text style={type.strong}>{name}</Text>
-                <Text style={type.small}>{ago(r.createdAtMs)}</Text>
+                <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
+                  <Avatar src={dog?.photo} name={name} size={28} />
+                  <View style={styles.grow}>
+                    <Text style={type.strong}>{name}</Text>
+                    <Text style={type.small}>{ago(r.createdAtMs)}</Text>
+                  </View>
+                </DogLink>
               </View>
-            </DogLink>
-            <Text style={type.body}>{r.text}</Text>
-            {r.uid !== uid && (
-              <View style={styles.row}>
-                <PaperButton
-                  small label={`Report or block ${name}’s human`} icon="flag"
-                  onPress={() => openReportSheet(
-                    { reporterId: uid, targetUserId: r.uid, source: 'cityfeed', postId: post.id, messageId: r.id },
-                    {
-                      name: `${name}’s human`,
-                      onBlocked: () => {
-                        setJustBlocked((ids) => [...ids, r.uid]);
-                        // Blocking the poster hides the whole post.
-                        const poster = r.uid === post.authorUid;
-                        if (poster) emitPostChanged(post.id, null);
-                        onChanged(poster ? null : undefined);
-                      },
-                    },
-                  )}
-                />
-                {/* A past post is read-only. */}
-                {post.authorUid === uid && isPostShown(post, Date.now()) && (
-                  <PaperButton
-                    small label="Remove" disabled={busy} accessibilityLabel={`Remove ${name}’s reply`}
-                    onPress={() => Alert.alert('Remove this reply?', undefined, [
-                      { text: 'Not now', style: 'cancel' },
-                      { text: 'Remove', style: 'destructive', onPress: () => void change(() => removeCityReply(post.id, r.id)) },
-                    ])}
-                  />
-                )}
-              </View>
-            )}
+              {/* Your own reply has nothing to offer here. */}
+              {r.uid !== uid && <MoreButton label={`More options for ${name}’s reply`} onPress={() => setMenuFor({ reply: r, name })} />}
+            </View>
+            <Text style={message}>{r.text}</Text>
           </View>
         );
       })}
+      <ActionSheet visible={!!menuFor} title="More options" items={menuFor ? menuItems(menuFor) : []} onClose={() => setMenuFor(null)} />
 
       {!open ? (
         <Text style={type.soft}>Replies are closed.</Text>
@@ -169,6 +177,7 @@ const styles = StyleSheet.create({
   card: { gap: 10 },
   reply: { gap: 6 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
+  head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   grow: { flex: 1, minWidth: 0 },
   input: {
     borderWidth: 2, borderColor: colors.ink, borderRadius: 12, backgroundColor: colors.cream,

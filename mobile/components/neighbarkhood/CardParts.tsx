@@ -7,7 +7,7 @@ import { colors, fonts } from '../../constants/theme';
 import { TAG_COLORS, type TagTone } from '../../../shared/postCards';
 import { Glyph, type GlyphName } from '../pack/kit';
 
-export function Avatar({ src, name, size }: { src?: string; name: string; size: 40 | 28 }) {
+export function Avatar({ src, name, size }: { src?: string | null; name: string; size: 40 | 28 }) {
   const inner = { width: size - 4, height: size - 4, borderRadius: size / 2 };
   return (
     <View style={[styles.ring, { borderRadius: size }]}>

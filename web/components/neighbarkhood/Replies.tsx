@@ -10,8 +10,11 @@ import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import { canSeePost, CITY_FEED_LIMITS, isPostLive, isPostShown, QUICK_REPLIES, readUpTo, visibleAnswers } from '../../../shared/cityFeed';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
 import { Icon } from '../icons';
+import ActionMenu, { type ActionItem } from './ActionMenu';
+import { Avatar, MESSAGE, MoreButton } from './CardParts';
 import ConfirmDialog from './ConfirmDialog';
-import { ago, BUTTON, DogLink, DogPhoto, ReportHuman } from './PostCard';
+import { ago, BUTTON, DogLink } from './PostCard';
+import { SafetySheet } from '../ReportProfileMenu';
 
 export interface RepliesProps {
   post: CityPost;
@@ -38,6 +41,8 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [removing, setRemoving] = useState<string | null>(null); // the reply id being confirmed
+  const [menuFor, setMenuFor] = useState<{ reply: CityReply; name: string } | null>(null);
+  const [reporting, setReporting] = useState<{ reply: CityReply; name: string } | null>(null);
   const sendingRef = useRef(false); // state alone lets a same-frame double tap through
 
   useEffect(() => {
@@ -89,6 +94,12 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   }
 
   const open = !post.closedAtMs && !post.claimed && isPostLive(post, Date.now());
+  // A past post is read-only, so only report is left on it.
+  const canRemove = post.authorUid === uid && isPostShown(post, Date.now());
+  const menu: ActionItem[] = !menuFor ? [] : [
+    { key: 'report', label: `Report or block ${menuFor.name}’s human`, icon: 'alert', onPress: () => setReporting(menuFor) },
+    ...(canRemove ? [{ key: 'remove', label: 'Remove', icon: 'close' as const, danger: true, onPress: () => setRemoving(menuFor.reply.id) }] : []),
+  ];
 
   return (
     <section className="card space-y-3 p-4">
@@ -110,38 +121,18 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
             const name = dog?.name ?? r.dogName;
             return (
               <li key={r.id} className="space-y-1.5">
-                <div className="flex items-center gap-2.5">
+                <div className="flex items-center gap-2">
                   <DogLink uid={r.uid} name={name} hint={ago(r.createdAtMs)}>
-                    <DogPhoto dog={dog} />
+                    <Avatar src={dog?.photo} name={name} size={28} />
                     <div className="min-w-0 flex-1">
-                      <p className="break-words text-[16px] font-black text-brown">{name}</p>
-                      <p className="text-[13px] font-bold text-brown-mid">{ago(r.createdAtMs)}</p>
+                      <p className="break-words text-[15px] font-black text-brown">{name}</p>
+                      <p className="text-[12px] font-semibold text-brown-mid">{ago(r.createdAtMs)}</p>
                     </div>
                   </DogLink>
+                  {/* Your own reply has nothing to offer here. */}
+                  {r.uid !== uid && <MoreButton label={`More options for ${name}’s reply`} onClick={() => setMenuFor({ reply: r, name })} />}
                 </div>
-                <p className="break-words text-[16px] font-bold text-brown">{r.text}</p>
-                {r.uid !== uid && (
-                  <div className="flex flex-wrap gap-2">
-                    <ReportHuman
-                      targetUserId={r.uid}
-                      dogName={name}
-                      postId={post.id}
-                      messageId={r.id}
-                      onBlocked={() => {
-                        // Blocking the poster hides the whole post.
-                        const poster = r.uid === post.authorUid;
-                        if (poster) emitPostChanged(post.id, null);
-                        onChanged(poster ? null : undefined);
-                      }}
-                    />
-                    {/* A past post is read-only. */}
-                    {post.authorUid === uid && isPostShown(post, Date.now()) && (
-                      <button type="button" className={BUTTON} disabled={busy} aria-label={`Remove ${name}’s reply`} onClick={() => setRemoving(r.id)}>
-                        Remove
-                      </button>
-                    )}
-                  </div>
-                )}
+                <p className={MESSAGE}>{r.text}</p>
               </li>
             );
           })}
@@ -174,6 +165,19 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
         </form>
       )}
 
+      <ActionMenu open={!!menuFor} title="More options" items={menu} onClose={() => setMenuFor(null)} />
+      {reporting && (
+        <SafetySheet
+          targetUserId={reporting.reply.uid} targetName={`${reporting.name}’s human`} postId={post.id} messageId={reporting.reply.id} source="cityfeed"
+          open onClose={() => setReporting(null)}
+          onBlocked={() => {
+            // Blocking the poster hides the whole post.
+            const poster = reporting.reply.uid === post.authorUid;
+            if (poster) emitPostChanged(post.id, null);
+            onChanged(poster ? null : undefined);
+          }}
+        />
+      )}
       {removing && (
         <ConfirmDialog
           title="Remove this reply?"
