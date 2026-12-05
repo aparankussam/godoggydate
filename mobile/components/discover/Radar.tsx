@@ -1,42 +1,61 @@
 // mobile/components/discover/Radar.tsx
 // "Who's nearby": a blue half circle with three dashed rings, a pink inner zone
-// and a pulse. Dogs sit at their real distance and a random bearing, so it never
-// hints where anyone lives. Mirrors web/components/discover/Radar.tsx.
+// and a pulse. Cartoon dogs with a photo-and-name badge sit at their real
+// distance and a random bearing, so it never hints where anyone lives. Mirrors
+// web/components/discover/Radar.tsx.
 
 import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { colors, fonts } from '../../constants/theme';
 import { countLabel, inUnit, radarAngles, radarDogs, radarPoint, radarRings, RING_AT } from '../../../shared/discoverLanding';
-import type { DiscoverDog } from '../../lib/discover';
-import { getHeroPhoto } from '../../lib/photos';
-import { resolveHeroIndex } from '../../lib/coverPhoto';
+import { isNewDog } from '../../../shared/cartoonDog';
 import { PawIcon } from '../sticker';
+import CartoonDog from './CartoonDog';
+
+export interface RadarDog {
+  id: string;
+  name: string;
+  size?: string;
+  /** -1 when it can't be measured: never placed, counted in "+N". */
+  distanceMiles: number;
+  joinedAt?: number;
+  photo: string | null;
+  /** Already matched: not one of the dogs to meet. */
+  matched?: boolean;
+  /** Has a live Walkies bark. */
+  walking?: boolean;
+}
 
 // Bearings last for the visit: a dog doesn't jump about between renders.
 let bearings: Record<string, number> = {};
-const TOKEN = 44;
-const FOOT = 24; // room under the base for low tokens and the ring labels
+const TOKEN_W = 76;
+const TOKEN_H = 58;
+const HEAD = 22; // room above the arc and under the base, so tokens stay whole
+const FOOT = 34;
 
 export default function Radar({ dogs, km, moving, onDog, onMore }: {
-  dogs: DiscoverDog[];
+  /** The dogs to meet, and any matched dogs in range. */
+  dogs: RadarDog[];
   km: boolean;
   /** False while the radar is off screen: nothing animates. */
   moving: boolean;
-  onDog: (dog: DiscoverDog) => void;
+  onDog: (dog: RadarDog) => void;
   onMore: () => void;
 }) {
   const [width, setWidth] = useState(0);
   const radius = width / 2;
-  const { shown, extra } = radarDogs(dogs.map((dog) => ({ id: dog.id, distanceMiles: dog.distanceMiles, createdAt: dog.createdAt, dog })));
-  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles!, km) : null);
+  const { shown } = radarDogs(dogs);
+  const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
+  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
+  const now = Date.now();
   bearings = radarAngles(shown.map((d) => d.id), bearings);
   const unit = km ? 'km' : 'mi';
 
   return (
     <View style={styles.wrap} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
       {width > 0 && (
-        <View style={{ height: radius + FOOT }}>
+        <View style={{ height: radius + FOOT, marginTop: HEAD }}>
           {/* Whole circles centred on the base, cut to their top half. */}
           <View style={[styles.half, { height: radius, borderTopLeftRadius: radius, borderTopRightRadius: radius }]}>
             <Circle r={radius * 0.3} width={width} style={styles.zone} />
@@ -45,22 +64,29 @@ export default function Radar({ dogs, km, moving, onDog, onMore }: {
           </View>
           <View style={[styles.me, { left: radius - 7, top: radius - 7 }]} />
           {rings.map((ring, i) => (
-            <Text key={ring} style={[styles.ringLabel, { top: radius + 5, left: radius + radius * RING_AT[i] - 22 }]} accessibilityElementsHidden importantForAccessibility="no">
+            <Text key={ring} style={[styles.ringLabel, { top: radius + 18, left: radius + radius * RING_AT[i] - 22 }]} accessibilityElementsHidden importantForAccessibility="no">
               {ring}{i === 2 ? ` ${unit}` : ''}
             </Text>
           ))}
-          {shown.map(({ id, dog, distanceMiles }) => {
-            const at = radarPoint(inUnit(distanceMiles!, km), rings, bearings[id]);
-            const away = Math.round(inUnit(distanceMiles!, km));
+          {shown.map((dog) => {
+            const at = radarPoint(inUnit(dog.distanceMiles, km), rings, bearings[dog.id]);
+            const away = Math.round(inUnit(dog.distanceMiles, km));
+            const sparkling = isNewDog(dog.joinedAt, now);
+            const notes = [dog.matched ? 'matched' : '', dog.walking ? 'out for walkies' : '', sparkling ? 'new here' : ''].filter(Boolean);
             return (
               <Pressable
-                key={id}
+                key={dog.id}
                 onPress={() => onDog(dog)}
                 accessibilityRole="button"
-                accessibilityLabel={`${dog.name}, ${away < 1 ? `under 1 ${unit}` : `${away} ${unit}`} away. Open their card`}
-                style={[styles.token, { left: radius + at.x * radius - TOKEN / 2, top: radius - at.y * radius - TOKEN / 2 }]}
+                accessibilityLabel={`${[dog.name, ...notes].join(', ')}, ${away < 1 ? `under 1 ${unit}` : `${away} ${unit}`} away. Open their ${dog.matched ? 'page' : 'card'}`}
+                // Closer to the base draws on top.
+                style={[styles.token, { left: radius + at.x * radius - TOKEN_W / 2, top: radius - at.y * radius - TOKEN_H / 2, zIndex: Math.round((1 - at.y) * 100) }]}
               >
-                <TokenFace dog={dog} />
+                {/* Dogs face the middle. */}
+                <View style={[styles.dog, at.x > 0 && styles.facingLeft]}>
+                  <CartoonDog id={dog.id} size={dog.size} matched={dog.matched} walking={dog.walking} sparkling={sparkling} moving={moving} />
+                </View>
+                <Badge dog={dog} />
               </Pressable>
             );
           })}
@@ -99,12 +125,14 @@ function Pulse({ radius, moving }: { radius: number; moving: boolean }) {
   );
 }
 
-function TokenFace({ dog }: { dog: DiscoverDog }) {
+function Badge({ dog }: { dog: RadarDog }) {
   const [broken, setBroken] = useState(false);
-  const photo = getHeroPhoto(dog.photos, resolveHeroIndex(dog));
   return (
-    <View style={styles.face}>
-      {photo && !broken ? <Image source={{ uri: photo }} style={styles.photo} onError={() => setBroken(true)} /> : <PawIcon size={20} />}
+    <View style={styles.badge}>
+      <View style={styles.face}>
+        {dog.photo && !broken ? <Image source={{ uri: dog.photo }} style={styles.photo} onError={() => setBroken(true)} /> : <PawIcon size={11} />}
+      </View>
+      <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.2}>{dog.name}</Text>
     </View>
   );
 }
@@ -117,8 +145,12 @@ const styles = StyleSheet.create({
   pulse: { position: 'absolute', borderWidth: 3, borderColor: colors.cream },
   me: { position: 'absolute', width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.primary },
   ringLabel: { position: 'absolute', width: 44, textAlign: 'center', fontFamily: fonts.black, fontSize: 10, color: colors.brownMid },
-  token: { position: 'absolute', width: TOKEN, height: TOKEN, alignItems: 'center', justifyContent: 'center' },
-  face: { width: 40, height: 40, borderRadius: 20, borderWidth: 3, borderColor: '#fff', backgroundColor: colors.cream, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  token: { position: 'absolute', width: TOKEN_W, height: TOKEN_H, alignItems: 'center', justifyContent: 'flex-end' },
+  dog: { height: 40, justifyContent: 'flex-end' },
+  facingLeft: { transform: [{ scaleX: -1 }] },
+  badge: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: TOKEN_W, marginTop: -2, paddingLeft: 1, paddingRight: 6, paddingVertical: 1, borderRadius: 999, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.cream },
+  name: { flexShrink: 1, fontFamily: fonts.black, fontSize: 10, color: colors.ink },
+  face: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.note, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
   photo: { width: '100%', height: '100%' },
   more: { position: 'absolute', right: 0, top: 0, minWidth: 44, height: 44, paddingHorizontal: 8, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.cream, alignItems: 'center', justifyContent: 'center' },
   moreText: { fontFamily: fonts.black, fontSize: 13, color: colors.ink },

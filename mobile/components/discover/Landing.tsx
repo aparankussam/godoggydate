@@ -5,7 +5,7 @@
 
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { colors, fonts } from '../../constants/theme';
@@ -13,7 +13,8 @@ import type { SavedDogProfile } from '../../../shared/profile';
 import { countLine, greeting, landingButton, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
 import { skippedBackMessage } from '../../../shared/skips';
 import type { CityPost } from '../../../shared/cityFeed';
-import { DISCOVER_RADIUS_OPTIONS, type DiscoverDog } from '../../lib/discover';
+import { DISCOVER_RADIUS_OPTIONS, milesBetween, type DiscoverDog } from '../../lib/discover';
+import { fetchMatches, type MatchItem } from '../../lib/matches';
 import { deviceLocale, loadFreshBarks, takeFirstOpenToday } from '../../lib/discoverLanding';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { getHeroPhoto } from '../../lib/photos';
@@ -26,7 +27,7 @@ import TodayPanel from '../TodayPanel';
 import DogTradingCard from '../DogTradingCard';
 import { PawIcon, PrimaryButton, StickerDog, Tape } from '../sticker';
 import RadiusChips from './RadiusChips';
-import Radar from './Radar';
+import Radar, { type RadarDog } from './Radar';
 import { FreshBarks, NewToys } from './Strips';
 import { joinLocalWaitlist, leaveLocalWaitlist, readWaitlistMemo } from './waitlist';
 
@@ -87,10 +88,15 @@ export default function Landing({
   const checkVisible = () => setScrolledPast(scrollY.current > radarBottom.current || scrollY.current + screenHeight < radarTop.current);
 
   const [barks, setBarks] = useState<CityPost[]>([]);
+  // Matched dogs aren't in the deck; the radar shows the ones in range wagging.
+  const [matches, setMatches] = useState<MatchItem[]>([]);
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
       let active = true;
+      fetchMatches(uid)
+        .then((list) => { if (active) setMatches(list); })
+        .catch(() => { /* the radar just shows no matches */ });
       if (city) {
         getBlockedUserIds(uid)
           .then((blocked) => loadFreshBarks(city, blocked))
@@ -182,12 +188,21 @@ export default function Landing({
   const others = dogs.filter((d) => !(radiusApplied && d.distanceMiles !== undefined));
   const state = profile.state?.trim().toUpperCase() ?? '';
   const place = (others.length && others.every((d) => d.locality === 'city') ? city : state) || city || 'your area';
+  const walkers = new Set(barks.filter((p) => p.template === 'walk_buddy').map((p) => p.authorUid));
+  const nearbyMatches: RadarDog[] = radiusApplied ? matches.flatMap(({ dog }) => {
+    const other = dog.profile;
+    if (!other || other.memorialSince || dogs.some((d) => d.id === dog.id)) return [];
+    const distanceMiles = milesBetween(profile, other);
+    if (distanceMiles < 0 || distanceMiles > radiusMiles) return [];
+    return [{ id: dog.id, name: dog.name, size: other.size, distanceMiles, joinedAt: other.createdAt, photo: dog.heroPhoto, matched: true, walking: walkers.has(dog.id) }];
+  }) : [];
   const line = countLine({
     within: measured,
     elsewhere: dogs.length - measured,
     range: radiusApplied ? `within ${radiusText(radiusMiles, km)}` : null,
     place,
-    seen: 0,
+    // Matched dogs in range are ones already swiped.
+    seen: nearbyMatches.length,
   });
   const button = landingButton({
     dogs: dogs.length,
@@ -197,6 +212,15 @@ export default function Landing({
     waitlisted,
   });
   const waiting = waitingLine(dogs.length, barks.length);
+
+  const radar: RadarDog[] = [
+    ...dogs.map((d) => ({
+      id: d.id, name: d.name, size: d.size, joinedAt: d.joinedAt, walking: walkers.has(d.id),
+      distanceMiles: radiusApplied ? d.distanceMiles ?? -1 : -1,
+      photo: getHeroPhoto(d.photos, resolveHeroIndex(d)),
+    })),
+    ...nearbyMatches,
+  ];
 
   return (
     <ScrollView
@@ -229,7 +253,13 @@ export default function Landing({
           }}
         >
           <Text style={styles.nearbyTitle} accessibilityRole="header">Who’s nearby</Text>
-          <Radar dogs={dogs} km={km} moving={focused && !scrolledPast} onDog={onSniff} onMore={() => onSniff()} />
+          <Radar
+            dogs={radar}
+            km={km}
+            moving={focused && !scrolledPast}
+            onDog={(dog) => (dog.matched ? router.push({ pathname: '/pack/dog/[uid]', params: { uid: dog.id } }) : onSniff(dogs.find((d) => d.id === dog.id)))}
+            onMore={() => onSniff()}
+          />
           <Text style={styles.count}>{line}</Text>
           {radiusApplied && (
             <>
