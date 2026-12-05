@@ -61,7 +61,7 @@ export default function SpotRow({ uid, spot, info, max, showType, hasBlocks, lin
         )}
       </div>
       {linked && (howls.link
-        ? <Link href={`/app/places/${spot.id}`} aria-label={`${howls.text}, ${name}`} className="inline-flex min-h-[44px] items-center text-[15px] font-black text-rose underline underline-offset-2">{howls.text}</Link>
+        ? <Link href={`/app/places/${spot.id}`} aria-label={`${howls.text}, ${name}`} className="flex min-h-[48px] items-center justify-between gap-2 rounded-3xl border-2 border-brown bg-[#FF5C8D] px-4 text-[15px] font-black text-brown shadow-[inset_0_-5px_0_#D63A6B] hover:brightness-95"><span>{howls.text}</span><span aria-hidden="true">›</span></Link>
         : <p className="text-[13px] font-bold text-brown-mid">{howls.text}</p>)}
       {voting && <VoteSheet uid={uid} spotId={spot.id} initial={voting.vote} onClose={() => setVoting(null)} />}
     </li>

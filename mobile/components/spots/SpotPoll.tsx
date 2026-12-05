@@ -3,8 +3,8 @@
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { colors, fonts } from '../../constants/theme';
-import { Paper, PaperButton, type } from '../pack/kit';
+import { colors } from '../../constants/theme';
+import { Paper, PaperButton, PinkButton, type } from '../pack/kit';
 import type { Howl, PlaceDetails } from '../../lib/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 import { howlLine, type Spot, type Vote } from '../../../shared/spots';
@@ -67,9 +67,7 @@ export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Pr
               </View>
             ))}
             {howls.link ? (
-              <Pressable style={styles.name} accessibilityRole="link" accessibilityLabel={`${howls.text}, ${name}`} onPress={openPlace}>
-                <Text style={[type.strong, styles.link, styles.howls]}>{howls.text}</Text>
-              </Pressable>
+              <PinkButton small label={howls.text} accessibilityLabel={`${howls.text}, ${name}`} onPress={openPlace} />
             ) : <Text style={type.small}>{howls.text}</Text>}
           </Paper>
         );
@@ -82,7 +80,6 @@ const styles = StyleSheet.create({
   card: { gap: 8 },
   name: { minHeight: 44, justifyContent: 'center' },
   link: { textDecorationLine: 'underline' },
-  howls: { color: colors.rose, fontFamily: fonts.black },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   track: { flex: 1, height: 14, borderWidth: 1.5, borderColor: colors.ink, borderRadius: 7, overflow: 'hidden' },
   fill: { height: '100%' },

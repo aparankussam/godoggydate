@@ -271,7 +271,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         onPress={() => router.push({ pathname: '/pack/chats/[id]', params: { id: picked.id } })}
       />
     ) : next === 'pick' ? (
-      <PinkButton {...barButton} label={pickLabel(post.template)} icon={barIcon('hand-pointing-right')} style={styles.barHalf} disabled={saving} onPress={pickAgain} />
+      <PinkButton {...barButton} label={pickLabel(post.template)} style={styles.barHalf} disabled={saving} onPress={pickAgain} />
     ) : next && next !== 'chat' ? (
       <PinkButton {...barButton} label={ENDINGS[next].label} style={styles.barHalf} disabled={saving} onPress={() => confirmEnding(next, () => void end(next))} />
     ) : null;

@@ -302,7 +302,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
       </Link>
     ) : next === 'pick' ? (
       <Link href={pickHref} className={BAR_PINK}>
-        <Icon name="hand-pointing-right" />
         {pickLabel(post.template)}
       </Link>
     ) : next && next !== 'chat' ? (
