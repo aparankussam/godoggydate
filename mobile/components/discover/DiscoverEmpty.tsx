@@ -11,6 +11,7 @@ import { router } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import type { SavedDogProfile } from '../../../shared/profile';
+import { seenAllHeadline } from '../../../shared/seenAll';
 import { getHeroPhoto } from '../../lib/photos';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
 import { trackEvent } from '../../lib/analytics';
@@ -139,7 +140,7 @@ export default function DiscoverEmpty({
 
   const headline =
     deckTotal > 0
-      ? `You’ve seen all ${deckTotal} ${deckTotal === 1 ? 'dog' : 'dogs'} ${rangeText}`
+      ? seenAllHeadline(deckTotal, rangeText)
       : `No dogs ${rangeText} yet`;
   const leadWords = deckTotal > 0 ? 'That’s everyone here so far.' : `${dogName} might be the first${city ? ` in ${city}` : ''}.`;
   const restWords =

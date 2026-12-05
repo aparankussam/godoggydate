@@ -20,7 +20,7 @@ import { getBlockedUserIds } from '../../lib/blocks';
 import {
   applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, pickLabel,
   postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, seeRepliesLabel, shorten, takesNoAnswers, timeLeft, walkDayTime,
-  walkWhen,
+  walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -329,7 +329,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const age = closed ? `Closed ${ago(post.closedAtMs)}`
     : past ? `Ended ${ago(post.expiresAtMs)}`
       : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
-  const brief = [when && post.place ? `${when} · ${post.place}` : when, note].filter(Boolean).join(' — ');
+  const brief = briefLine(when, post.place, note);
   const meta = `${template.label} · ${closed || past ? age : claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
   // Your own post leads with what you wrote; a neighbor's with their dog's name.
   const compactHead = (

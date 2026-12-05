@@ -550,6 +550,11 @@ export function walkWhen(post: CityPost, nowMs: number): string {
   return walkDayTime(date, post.localTime ?? '');
 }
 
+/** A compact card's line: "Today 5:00 PM · Zilker Park — bring water". Either half may be missing. */
+export function briefLine(when: string, place: string, note: string): string {
+  return [when && place ? `${when} · ${place}` : when, note].filter(Boolean).join(' — ');
+}
+
 /** The heading a walk lists under; one already started (an earlier day) is Today. */
 export function walkGroup(post: CityPost, nowMs: number): 'Today' | 'Tomorrow' | 'This week' {
   const date = post.startsAtMs && post.localDate && LOCAL_DATE.test(post.localDate) ? post.localDate : localDateOf(walkStartMs(post));

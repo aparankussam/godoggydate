@@ -32,7 +32,7 @@ import MyBarksButton from '../../components/neighbarkhood/MyBarksButton';
 import Composer from '../../components/neighbarkhood/Composer';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
-import { packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
+import { listedPackGroups, packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
 import { newLines, type PostTemplate } from '../../../shared/cityFeed';
 
 const VIEWS: { id: 'days' | 'feed'; label: string; blurb?: string }[] = [
@@ -187,7 +187,7 @@ export default function PackDaysTab() {
   }
 
   const city = profile?.city?.trim().toLowerCase();
-  const nearbyGroups = groups.discover.filter((g) => !blocked.has(g.hostUid) && (!city || g.city.trim().toLowerCase() === city));
+  const listedGroups = listedPackGroups(groups, blocked, city);
 
   function openGroup(id: string) {
     router.push({ pathname: '/pack/group/[id]', params: { id } });
@@ -256,7 +256,7 @@ export default function PackDaysTab() {
               accessibilityLabel={v.label}
               style={[styles.chip, view === v.id && styles.chipOn]}
             >
-              <Text style={[styles.chipText, view === v.id && { color: colors.cream }]}>{v.label}</Text>
+              <Text style={[styles.chipText, view === v.id && { color: colors.cream }]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.7} maxFontSizeMultiplier={1.4}>{v.label}</Text>
             </Pressable>
           ))}
         </View>
@@ -360,10 +360,10 @@ export default function PackDaysTab() {
           </Pressable>
         )}
 
-        {events && (groups.mine.length > 0 || nearbyGroups.length > 0 || canHost) && (
+        {events && (listedGroups.length > 0 || canHost) && (
           <View style={styles.section}>
             <Heading size={22} style={styles.sectionLabel}>Standing groups</Heading>
-            {[...groups.mine, ...nearbyGroups].map((g) => (
+            {listedGroups.map((g) => (
               <Pressable
                 key={g.id}
                 onPress={() => openGroup(g.id)}
@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row', alignSelf: 'flex-start', gap: 2, padding: 3, marginBottom: 16,
     borderWidth: 2, borderColor: colors.ink, borderRadius: 999, backgroundColor: colors.cream,
   },
-  chip: { minHeight: 44, paddingHorizontal: 14, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  chip: { flexShrink: 1, minHeight: 44, paddingHorizontal: 14, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
   chipOn: { backgroundColor: colors.ink },
   chipText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   loadingBox: { paddingVertical: 64, alignItems: 'center' },

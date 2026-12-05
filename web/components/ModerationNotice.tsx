@@ -12,6 +12,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { deleteDoc, doc, onSnapshot } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
+import { listenerError } from '../lib/listenerError';
 
 // Every key the server can write, in the words the profile uses. Several keys
 // can share a label (both safety lists read as "safety notes").
@@ -95,7 +96,7 @@ export default function ModerationNotice({ uid, dogName, onEdit, onNotice }: Pro
         setDismissError(false);
         setNotice(next);
       },
-      (error) => console.warn('moderationNotice listener failed', error),
+      listenerError('moderationNotice'),
     );
   }, [uid]);
 

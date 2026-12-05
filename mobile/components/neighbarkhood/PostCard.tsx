@@ -21,7 +21,7 @@ import { openReportSheet } from '../../lib/reports';
 import {
   applyResponse, canSeePost, cardActions, closeOutcome, ENDINGS, isPostLive, isPostShown, latestActivity, pickLabel,
   postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
-  walkWhen,
+  walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
 import { PLACE_CATEGORIES } from '../../../shared/places';
@@ -309,8 +309,9 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     : past ? `Ended ${ago(post.expiresAtMs)}`
       : compact ? (claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now()))
         : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
-  // Your own compact card is headed by what you wrote instead of your dog's name.
-  const ownTitle = note || when || template.label;
+  // Your own compact card is headed by what you wrote instead of your dog's name. The
+  // heading is all it shows, so a walk's time and place go in it too.
+  const ownTitle = briefLine(when, post.place, note) || template.label;
 
   return (
     <View style={styles.wrap}>

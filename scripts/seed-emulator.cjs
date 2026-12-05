@@ -195,7 +195,7 @@ async function main() {
   await batch.commit();
 
   // Pepper's lost alert (same fields the app writes; onLostAlertCreated fills in the rest).
-  const alertRef = db.collection('lostAlerts').doc('seed_lost_pepper');
+  const alertRef = db.collection('lostAlerts').doc('seedLostPepper');
   await db.batch()
     .set(alertRef, {
       ownerId: 'test_pepper', dogId: 'test_pepper', dogName: 'Pepper', breed: 'Mini Schnauzer', size: 'S',

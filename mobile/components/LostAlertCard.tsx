@@ -6,7 +6,7 @@
 // the Neighbarkhood front screen. Mirrors web/components/LostAlertCard.tsx.
 
 import { useEffect, useState } from 'react';
-import { Image, Pressable, Share, StyleSheet, Text, View } from 'react-native';
+import { Image, Pressable, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
 import SirenIcon from './SirenIcon';
 import { Glyph } from './pack/kit';
@@ -41,6 +41,8 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
   }).slice(0, 3);
   // Blocking hides the card at once; the next load leaves it out.
   const [blocked, setBlocked] = useState(false);
+  // At large text sizes the pinned row stacks, so the buttons don't squeeze the words out.
+  const largeText = useWindowDimensions().fontScale > 1.3;
   const ownerId = typeof data.ownerId === 'string' ? data.ownerId : '';
   const flag = !mine && !!ownerId && (
     <Pressable
@@ -79,21 +81,21 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     return (
       <View style={[styles.card, styles.pinned]}>
         <Text style={styles.pinnedText}>Lost dog nearby · Pinned</Text>
-        <View style={styles.row}>
+        <View style={[styles.row, largeText && styles.rowStacked]}>
           <Pressable
             onPress={() => {
               if (mine) { router.push('/lost'); return; }
               trackEvent('lost_feed_sighting', {});
               router.push({ pathname: '/lost/[id]', params: { id } });
             }}
-            style={styles.rowMain}
+            style={[styles.rowMain, largeText && styles.rowMainStacked]}
             accessibilityRole="button"
             accessibilityLabel={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
           >
             <SirenIcon size={22} color={colors.danger} />
             <View style={styles.rowText}>
-              <Text style={styles.rowName} numberOfLines={1}>Lost: {name}</Text>
-              {!!lastSeen && <Text style={styles.fact} numberOfLines={1}>{lastSeen}</Text>}
+              <Text style={styles.rowName} numberOfLines={largeText ? undefined : 1}>Lost: {name}</Text>
+              {!!lastSeen && <Text style={styles.fact} numberOfLines={largeText ? undefined : 1}>{lastSeen}</Text>}
               {!!helping && <Text style={styles.helping}>{helping}</Text>}
             </View>
           </Pressable>
@@ -184,6 +186,8 @@ const styles = StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 10 },
   rowMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
   rowText: { flex: 1, minWidth: 0 },
+  rowStacked: { flexWrap: 'wrap' },
+  rowMainStacked: { flexBasis: '100%' },
   rowName: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
   rowHelp: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, justifyContent: 'center' },
   foundCard: { borderColor: '#2E8B57', padding: 12, gap: 4 },

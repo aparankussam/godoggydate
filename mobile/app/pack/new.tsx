@@ -419,5 +419,6 @@ const styles = StyleSheet.create({
     paddingVertical: 12,
   },
   whenPreviewText: { flex: 1, fontFamily: fonts.black, fontSize: 15, color: colors.ink },
-  smallPrint: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.brownMid },
+  // No lineHeight: with one, iOS drew only the first line here until something re-rendered it.
+  smallPrint: { fontFamily: fonts.bold, fontSize: 13, color: colors.brownMid },
 });

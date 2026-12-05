@@ -12,7 +12,7 @@ import { onAuthStateChanged, getUserDogProfile, isProfileComplete } from '../../
 import type { User, SavedDogProfile } from '../../../lib/auth';
 import { listUpcomingPackDays } from '../../../lib/packDay';
 import { listPackGroups } from '../../../lib/packGroup';
-import { packGroupScheduleLabel } from '../../../../shared/packGroup';
+import { listedPackGroups, packGroupScheduleLabel } from '../../../../shared/packGroup';
 import type { PackGroup } from '../../../../shared/packGroup';
 import { getBlockedUserIds } from '../../../lib/blocks';
 import { trackEvent } from '../../../lib/analytics';
@@ -157,7 +157,7 @@ export default function PackDaysPage() {
   const canHost = isProfileComplete(profile);
   const city = profile?.city?.trim().toLowerCase();
   const current = VIEWS.find((v) => v.id === view) ?? VIEWS[0];
-  const nearbyGroups = groups.discover.filter((g) => !blocked.has(g.hostUid) && (!city || g.city.trim().toLowerCase() === city));
+  const listedGroups = listedPackGroups(groups, blocked, city);
 
   const myCity = profile?.city?.trim() || undefined;
   const dogName = profile?.name?.trim() || 'Your dog';
@@ -317,10 +317,10 @@ export default function PackDaysPage() {
           </button>
         )}
 
-        {view === 'days' && events && (groups.mine.length > 0 || nearbyGroups.length > 0 || canHost) && (
+        {view === 'days' && events && (listedGroups.length > 0 || canHost) && (
           <section className="space-y-3">
             <h2 className="font-display text-[22px] leading-none text-brown">Standing groups</h2>
-            {[...groups.mine, ...nearbyGroups].map((g) => (
+            {listedGroups.map((g) => (
               <Link key={g.id} href={`/app/pack/group/${g.id}`} className="card block px-5 py-3.5">
                 <p className="font-display text-[20px] leading-tight text-brown break-words">{g.name}</p>
                 <p className="text-[13px] font-extrabold text-brown-mid">

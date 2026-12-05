@@ -34,6 +34,7 @@ import {
   resetDiscoverCache,
   hasSwiped,
   skippedInRange,
+  blockedSinceLoad,
   seeSkippedDogsAgain,
   DEFAULT_DISCOVER_RADIUS_MILES,
   DISCOVER_CACHE_TTL_MS,
@@ -58,6 +59,7 @@ import TodayPanel from '../../components/TodayPanel';
 import { shareOrDownloadCard } from '../../lib/shareCard';
 import { toDogSlug } from '../../lib/dogSlug';
 import { takePendingPackDay } from '../../lib/packDayPending';
+import { seenAllHeadline } from '../../../shared/seenAll';
 import BrandLogo from '../../components/BrandLogo';
 
 // ── Seed feed ─────────────────────────────────────────────────────────────────
@@ -675,7 +677,7 @@ export default function AppPage() {
   // The empty deck says which kind of empty it is: nobody here yet, or everybody
   // here already swiped. "The neighborhood's still quiet" used to cover both, which
   // told a person who had just seen every dog that none existed.
-  const inRange = deck?.inRangeCount ?? 0;
+  const inRange = deck ? deck.inRangeCount - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0) : 0;
   let emptyHeadline: string;
   let emptyBody: string;
   if (feedError) {
@@ -686,7 +688,7 @@ export default function AppPage() {
     emptyBody =
       'We can only find neighbors once we know roughly where you are. Add a city and state to your profile, or share your approximate location.';
   } else if (inRange > 0) {
-    emptyHeadline = `You’ve seen all ${inRange} ${inRange === 1 ? 'dog' : 'dogs'} ${rangeText}`;
+    emptyHeadline = seenAllHeadline(inRange, rangeText);
     emptyBody = 'That’s everyone on GoDoggyDate here so far. New dogs show up as they join.';
   } else {
     emptyHeadline = `No dogs ${rangeText} yet`;

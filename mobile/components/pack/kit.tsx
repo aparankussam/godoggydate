@@ -19,6 +19,7 @@ import {
 } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
+import { isTextOnly } from '../../lib/isTextOnly';
 
 export type GlyphName = ComponentProps<typeof MaterialCommunityIcons>['name'];
 
@@ -175,7 +176,7 @@ export function Slip({ tone = 'info', children, icon, style, live }: { tone?: 'i
       accessibilityLiveRegion={live ? 'polite' : undefined}
     >
       {glyph && <Glyph name={glyph} size={20} color={tone === 'error' ? colors.danger : tone === 'ok' ? colors.success : ink} style={styles.slipIcon} />}
-      <View style={styles.slipBody}>{typeof children === 'string' ? <Text style={styles.slipText}>{children}</Text> : children}</View>
+      <View style={styles.slipBody}>{isTextOnly(children) ? <Text style={styles.slipText}>{children}</Text> : children}</View>
     </View>
   );
 }
@@ -203,7 +204,7 @@ export function BackHeader({ title, onBack, backLabel = 'Back', right }: { title
       >
         <Glyph name="chevron-left" size={28} />
       </Pressable>
-      <Text style={styles.headerTitle} numberOfLines={1} accessibilityRole="header">{title}</Text>
+      <Text style={styles.headerTitle} numberOfLines={2} maxFontSizeMultiplier={1.5} accessibilityRole="header">{title}</Text>
       {right}
     </View>
   );

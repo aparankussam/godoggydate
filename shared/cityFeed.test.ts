@@ -53,6 +53,7 @@ import {
   walkStartProblem,
   walkStartMs,
   walkWhen,
+  briefLine,
   walkGroup,
   clockLabel,
   responseLabel,
@@ -773,4 +774,11 @@ test('a reply that was shown counts as read even if this clock runs behind', () 
 
 test('markSeen never moves a read time back', () => {
   assert.deepEqual(markSeen({ a: 200 }, 'a', 100), { a: 200 });
+});
+
+test('briefLine keeps a walk’s time and place beside its note', () => {
+  assert.equal(briefLine('Today 5:00 PM', 'Zilker Park', 'Bring water'), 'Today 5:00 PM · Zilker Park — Bring water');
+  assert.equal(briefLine('Today 5:00 PM', 'Zilker Park', ''), 'Today 5:00 PM · Zilker Park');
+  assert.equal(briefLine('Today 5:00 PM', '', ''), 'Today 5:00 PM');
+  assert.equal(briefLine('', 'Zilker Park', 'Loose dog'), 'Loose dog');
 });
