@@ -247,7 +247,7 @@ describe('city feed replies and answers', () => {
     const postId = await livePost(author, { template: 'ask' });
     pushes.length = 0;
     await server.respondCityPost.run({ postId, kind: 'same' }, { auth: { uid: answerer } });
-    assert.deepEqual(pushes.map((p) => p.body), ['A neighbor: Same question']);
+    assert.deepEqual(pushes.map((p) => p.body), ['A neighbor: Me too']);
   });
 
   test('a closed post takes a cheer, which pushes nobody', async () => {
@@ -506,7 +506,8 @@ describe('picks and private chats', () => {
     await fails(author.pick({ postId: ask, uid: asker.uid }), 'invalid-argument', 'This post doesn’t take a pick.');
     await fails(author.pick({ postId, uid: other.uid }), 'failed-precondition', 'That neighbor isn’t asking anymore.');
     const found = await livePost(author.uid, { template: 'found_dog' });
-    await seen.respond({ postId: found, kind: 'seen' });
+    // 'Saw them too' was dropped; answers stored before then stay.
+    await seed(`cityPosts/${found}/cityResponses/${seen.uid}`, { uid: seen.uid, kind: 'seen' });
     await fails(author.pick({ postId: found, uid: seen.uid }), 'failed-precondition', 'That neighbor isn’t asking anymore.');
     await blocker.respond({ postId, kind: 'want' });
     await blockee.respond({ postId, kind: 'want' });
@@ -559,8 +560,8 @@ describe('picks and private chats', () => {
   test('a picked Found a Dog still takes new answers, so the real owner can speak up', async () => {
     const p = await pickedPost('found_dog', 'mine');
     const [owner, witness] = [await member(), await member()];
-    await owner.respond({ postId: p.postId, kind: 'mine' });
-    assert.deepEqual(await witness.respond({ postId: p.postId, kind: 'seen' }), { counts: { mine: 2, seen: 1 } });
+    assert.deepEqual(await owner.respond({ postId: p.postId, kind: 'mine' }), { counts: { mine: 2 } });
+    await fails(witness.respond({ postId: p.postId, kind: 'seen' }), 'failed-precondition', 'That answer doesn’t fit this post.');
     await server.pickCityPost.run({ postId: p.postId, uid: owner.uid }, as(p.author));
   });
 

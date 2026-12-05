@@ -29,7 +29,8 @@ import {
   PAST_KEPT_MS,
   pastPostData,
   splitOwnPosts,
-  seeRepliesLabel,
+  replyButtonLabel,
+  cardAnswers,
   validateReply,
   replyGate,
   latestActivity,
@@ -137,7 +138,7 @@ test('who sees each answer (privacy contract)', () => {
       sitter_swap: [['help', 'author']],
       ask: [['same', 'none']],
       heads_up: [['seen', 'none'], ['all_clear', 'none']],
-      found_dog: [['mine', 'author'], ['seen', 'author']],
+      found_dog: [['mine', 'author']],
       recommend: [],
     },
   );
@@ -446,10 +447,8 @@ test('a standing pick stops new answers, except on Found a Dog', () => {
   const taken = { ok: false, message: 'This one is already taken care of.' };
   assert.deepEqual(responseGate({ ...g, template: 'free_lend', kind: 'want' }), taken);
   assert.deepEqual(responseGate({ ...g, template: 'sitter_swap', kind: 'help' }), taken);
-  for (const kind of ['mine', 'seen'] as const) {
-    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind }), { ok: true, visibility: 'author' });
-    assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind, claimed: true }), taken);
-  }
+  assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind: 'mine' }), { ok: true, visibility: 'author' });
+  assert.deepEqual(responseGate({ ...g, template: 'found_dog', kind: 'mine', claimed: true }), taken);
 });
 
 test('the pick button is named for the post', () => {
@@ -658,7 +657,7 @@ test('tileLabel: says the new count when the detail line replaces it', () => {
 });
 
 test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
-  const [row] = uRows({
+  const rows = uRows({
     posts: [uPost('p', { template: 'found_dog', responseCounts: { mine: 1, seen: 1 } })],
     answers: new Map([['p', [
       { uid: 'blocked', kind: 'mine', createdAtMs: 5 },
@@ -667,8 +666,8 @@ test('updateRows: a blocked answer of the pick kind is no pick waiting', () => {
     blocked: new Set(['blocked']),
     seenAtMs: U_NOW,
   });
-  assert.doesNotMatch(row.text, /Pick waiting/);
-  assert.equal(row.unread, false);
+  // The stored 'seen' answer is from before that answer was dropped: no row at all.
+  assert.deepEqual(rows, []);
 });
 
 
@@ -694,10 +693,31 @@ test('past posts: author keeps them 30 days, without place or walk time', () => 
   assert.deepEqual([own.posts.map((p) => p.id), own.past.map((p) => p.id)], [['live'], ['newer', 'old']]);
 });
 
-test('the see-replies tap target', () => {
-  assert.equal(seeRepliesLabel(1, false), 'See reply ›');
-  assert.equal(seeRepliesLabel(3, false), 'See all 3 replies ›');
-  assert.equal(seeRepliesLabel(3, true), 'See replies ›');
+test('the reply button names a count only when no block could skew it', () => {
+  assert.equal(replyButtonLabel(0, false, false), 'Reply');
+  assert.equal(replyButtonLabel(1, false, false), '1 reply');
+  assert.equal(replyButtonLabel(3, false, true), '3 replies');
+  assert.equal(replyButtonLabel(3, true, false), 'Reply');
+  assert.equal(replyButtonLabel(0, false, true), 'See replies');
+});
+
+test('card answers: one in the bar, Heads Up on its own row, Cheer once closed', () => {
+  const live = { claimed: false, pickedAtMs: 0, closedAtMs: 0 };
+  const other = { own: false, past: false, mine: null };
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'ask' } }), { row: [], pink: 'same' });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'found_dog' } }), { row: [], pink: 'mine' });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'heads_up' } }), { row: ['seen', 'all_clear'], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'recommend' } }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, own: true, post: { ...live, template: 'heads_up' } }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, post: { ...live, template: 'recommend', closedAtMs: 5 } }), { row: [], pink: 'cheer' });
+  const picked = { ...live, template: 'free_lend' as const, pickedAtMs: 3 };
+  assert.deepEqual(cardAnswers({ ...other, post: picked }), { row: [], pink: null });
+  assert.deepEqual(cardAnswers({ ...other, mine: 'want', post: picked }), { row: [], pink: 'want' });
+  // A stored 'seen' on Found a Dog, from before it was dropped.
+  assert.deepEqual(cardAnswers({ ...other, mine: 'seen', post: { ...live, template: 'found_dog' } }), { row: [], pink: 'mine' });
+  assert.equal(responseLabel({ template: 'found_dog' }, 'seen'), '');
+  assert.equal(responseLabel({ template: 'ask' }, 'same'), 'Me too');
+  assert.equal(responseLabel({ template: 'heads_up' }, 'seen'), 'Saw it too');
 });
 
 test('updateRows: a row clears once its own post is opened, others stay', () => {

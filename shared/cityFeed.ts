@@ -322,11 +322,11 @@ export function replyGate(input: {
   return { ok: true };
 }
 
-/** The tap target under a post that opens all its replies. The stored count
- *  includes replies hidden by a block, so with blocks no number is named. */
-export function seeRepliesLabel(count: number, hasBlocks: boolean): string {
-  if (hasBlocks) return 'See replies ›';
-  return count === 1 ? 'See reply ›' : `See all ${count} replies ›`;
+/** A card's button that opens a post's replies. The stored count includes replies
+ *  hidden by a block, so with blocks no number is named. */
+export function replyButtonLabel(count: number, hasBlocks: boolean, ended: boolean): string {
+  if (count > 0 && !hasBlocks) return `${count} ${count === 1 ? 'reply' : 'replies'}`;
+  return ended ? 'See replies' : 'Reply';
 }
 
 // ── One-tap answers ────────────────────────────────────────────────────────────
@@ -337,16 +337,14 @@ export type ResponseVisibility = 'everyone' | 'author' | 'none';
 export type ResponseCounts = Partial<Record<ResponseKind, number>>;
 
 export const POST_RESPONSES: Record<PostTemplate, ReadonlyArray<{ kind: ResponseKind; label: string; visibility: ResponseVisibility }>> = {
-  ask: [{ kind: 'same', label: 'Same question', visibility: 'none' }],
+  ask: [{ kind: 'same', label: 'Me too', visibility: 'none' }],
   recommend: [],
   free_lend: [{ kind: 'want', label: 'I\'d like it', visibility: 'author' }],
   walk_buddy: [{ kind: 'in', label: 'I\'m in', visibility: 'everyone' }],
-  found_dog: [
-    { kind: 'mine', label: 'Might be mine', visibility: 'author' },
-    { kind: 'seen', label: 'Saw them too', visibility: 'author' },
-  ],
+  // Older posts may still hold 'seen' answers; with no entry here they show nowhere.
+  found_dog: [{ kind: 'mine', label: 'Might be mine', visibility: 'author' }],
   heads_up: [
-    { kind: 'seen', label: 'Seen it too', visibility: 'none' },
+    { kind: 'seen', label: 'Saw it too', visibility: 'none' },
     { kind: 'all_clear', label: 'All clear now', visibility: 'none' },
   ],
   sitter_swap: [{ kind: 'help', label: 'I can help', visibility: 'author' }],
@@ -391,8 +389,25 @@ export function applyResponse(counts: ResponseCounts, previous: ResponseKind | n
   return out;
 }
 
-/** A one-tap button's label: "Yes please" answers a Sitter Swap offer. */
+/** The answers a card offers: `pink` sits in the button bar; a post with two kinds
+ *  of answer (Heads Up) puts them on a `row` of their own above it. */
+export function cardAnswers(input: {
+  post: { template: PostTemplate; claimed: boolean; pickedAtMs: number; closedAtMs: number };
+  own: boolean; past: boolean; mine: ResponseKind | null;
+}): { row: ResponseKind[]; pink: ResponseKind | null } {
+  const { post, own, past, mine } = input;
+  if (own) return { row: [], pink: null };
+  if (post.closedAtMs > 0) return { row: [], pink: 'cheer' };
+  const all = past ? [] : POST_RESPONSES[post.template] ?? [];
+  // Where new answers are refused, yours can still be removed.
+  const kinds = all.filter((o) => !takesNoAnswers(post) || mine === o.kind).map((o) => o.kind);
+  return all.length > 1 ? { row: kinds, pink: null } : { row: [], pink: kinds[0] ?? null };
+}
+
+/** A one-tap button's label: "Yes please" answers a Sitter Swap offer. Empty for
+ *  an answer this kind of post no longer takes. */
 export function responseLabel(post: Pick<CityPost, 'template' | 'swap'>, kind: ResponseKind): string {
+  if (kind === 'cheer') return 'Cheer';
   if (post.template === 'sitter_swap' && post.swap === 'offer' && kind === 'help') return 'Yes please';
   return POST_RESPONSES[post.template]?.find((r) => r.kind === kind)?.label ?? '';
 }
