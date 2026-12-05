@@ -144,6 +144,7 @@ export default function DiscoverTab() {
   const restoredRef = useRef<(Restore & { seq: number }) | null>(null);
   const locationRequestedRef = useRef(false);
   const topCardRef = useRef<SwipeCardRef>(null);
+  const swipedRef = useRef(new Set<string>());
 
   // Latest values for callbacks that outlive a render (swipe saves, AppState).
   const deckRef = useRef<DiscoverDog[]>(deck);
@@ -385,6 +386,7 @@ export default function DiscoverTab() {
   useEffect(
     () =>
       onLiked((dogId) => {
+        swipedRef.current.add(dogId);
         forgetSkip(dogId);
         const ahead = deckRef.current.findIndex((dog) => dog.id === dogId) >= indexRef.current;
         if (ahead || fartherRef.current.some((dog) => dog.id === dogId)) dropDog(dogId);
@@ -409,6 +411,7 @@ export default function DiscoverTab() {
   const handleSwipe = useCallback(
     (dog: DiscoverDog, action: 'like' | 'pass', fromDrop = false) => {
       if (!uid) return;
+      swipedRef.current.add(dog.id);
       const far = fartherRef.current.some((d) => d.id === dog.id);
       if (far) setFartherDogs((prev) => prev.filter((d) => d.id !== dog.id));
 
@@ -723,6 +726,7 @@ export default function DiscoverTab() {
             radiusApplied={radiusApplied}
             radiusMiles={radiusMiles}
             loadedRadius={loadedRadius}
+            swiped={swipedRef.current}
             // Swiped dogs in range; a farther dog opened in the deck isn't one.
             seen={seenCount + deck.filter((d) => !radiusApplied || (d.distanceMiles !== undefined && d.distanceMiles <= loadedRadius)).length}
             fartherDogs={fartherDogs}

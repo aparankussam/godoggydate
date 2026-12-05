@@ -58,36 +58,62 @@ export function packDayWhenWord(localDate: string, now: Date): string {
   return ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][new Date(Date.UTC(y, m - 1, d)).getUTCDay()] ?? '';
 }
 
-/** What the device remembers of today's drop. Ids are "dog:<id>" or "day:<id>". */
-export interface DropRecord { day: string; ids: string[]; hidden: string[] }
+/** What the device remembers of today's drop. Ids are "dog:<id>" or "day:<id>";
+ *  `done` are the ones the member swiped or joined, `hidden` the bare ids of Pack Days skipped. */
+export interface DropRecord { day: string; ids: string[]; hidden: string[]; done?: string[] }
 
 export function toDropRecord(value: unknown): DropRecord | null {
   const v = value as Partial<DropRecord> | null;
   if (!v || typeof v.day !== 'string' || !Array.isArray(v.ids) || !Array.isArray(v.hidden)) return null;
   const strings = (list: unknown[]) => list.filter((x): x is string => typeof x === 'string');
-  return { day: v.day, ids: strings(v.ids), hidden: strings(v.hidden) };
+  const record: DropRecord = { day: v.day, ids: strings(v.ids), hidden: strings(v.hidden) };
+  if (Array.isArray(v.done)) record.done = strings(v.done);
+  return record;
 }
 
-/** The drop is fixed for the day: later arrivals only fill places still free. */
-export function nextDrop(stored: DropRecord | null, today: string, dogIds: readonly string[], dayIds: readonly string[]): DropRecord {
-  const kept = stored?.day === today ? stored : { day: today, ids: [], hidden: [] };
+const keys = (prefix: 'dog' | 'day', ids: readonly string[]) => ids.map((id) => `${prefix}:${id}`);
+
+/** The drop's places that are spoken for: still available, or already used. A card
+ *  that left on its own (radius change, a nearer dog, a half-loaded read) is neither. */
+function held(record: DropRecord, dogIds: readonly string[], dayIds: readonly string[]): string[] {
+  const open = new Set([...keys('dog', dogIds), ...keys('day', dayIds), ...keys('day', record.hidden), ...(record.done ?? [])]);
+  return record.ids.filter((id) => open.has(id));
+}
+
+/** How many cards today's drop holds: the bars. */
+export function dropTotal(record: DropRecord, dogIds: readonly string[], dayIds: readonly string[]): number {
+  return held(record, dogIds, dayIds).length;
+}
+
+/** The drop is fixed for the day: later arrivals only fill places still free.
+ *  `acted` are the keys known to be swiped or joined. */
+export function nextDrop(
+  stored: DropRecord | null, today: string, dogIds: readonly string[], dayIds: readonly string[], acted: readonly string[] = [],
+): DropRecord {
+  const kept: DropRecord = stored?.day === today ? stored : { day: today, ids: [], hidden: [] };
+  const used = acted.filter((id) => kept.ids.includes(id) && !kept.done?.includes(id));
+  const marked = used.length ? { ...kept, done: [...(kept.done ?? []), ...used] } : kept;
+  const taken = held(marked, dogIds, dayIds);
   const fill = (prefix: 'dog' | 'day', available: readonly string[], max: number) => {
-    const free = max - kept.ids.filter((id) => id.startsWith(`${prefix}:`)).length;
-    return available
-      .filter((id) => !kept.hidden.includes(id))
-      .map((id) => `${prefix}:${id}`)
-      .filter((id) => !kept.ids.includes(id))
+    const free = max - taken.filter((id) => id.startsWith(`${prefix}:`)).length;
+    return keys(prefix, available.filter((id) => prefix === 'dog' || !marked.hidden.includes(id)))
+      .filter((id) => !marked.ids.includes(id))
       .slice(0, Math.max(0, free));
   };
   const added = [...fill('dog', dogIds, DROP_MAX_DOGS), ...fill('day', dayIds, DROP_MAX_PACK_DAYS)];
-  return added.length ? { ...kept, ids: [...kept.ids, ...added] } : kept;
+  return added.length ? { ...marked, ids: [...marked.ids, ...added] } : marked;
 }
 
 /** The cards still to act on: dogs first, each in the order it joined the drop. */
 export function dropLeft(record: DropRecord, dogIds: readonly string[], dayIds: readonly string[]): string[] {
-  const open = new Set([...dogIds.map((id) => `dog:${id}`), ...dayIds.filter((id) => !record.hidden.includes(id)).map((id) => `day:${id}`)]);
-  const left = record.ids.filter((id) => open.has(id));
-  return [...left.filter((id) => id.startsWith('dog:')), ...left.filter((id) => id.startsWith('day:'))];
+  const open = new Set([...keys('dog', dogIds), ...keys('day', dayIds.filter((id) => !record.hidden.includes(id)))]);
+  const of = (prefix: string, max: number) => {
+    const mine = record.ids.filter((id) => id.startsWith(prefix));
+    const gone = mine.filter((id) => !open.has(id) && record.done?.includes(id)).length;
+    // A card that left and came back after its place was refilled waits for tomorrow.
+    return mine.filter((id) => open.has(id)).slice(0, Math.max(0, max - gone));
+  };
+  return [...of('dog:', DROP_MAX_DOGS), ...of('day:', DROP_MAX_PACK_DAYS)];
 }
 
 export type DropState = 'card' | 'finished' | 'sniffed' | 'first';

@@ -16,14 +16,14 @@ import DropStack, { type DropItem } from './DropStack';
 import JoinSheet from './JoinSheet';
 import { FreshBarks, NewToys } from './Strips';
 import { greeting, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
-import { dropLeft, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
+import { dropLeft, dropTotal, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
 import type { CityPost } from '../../../shared/cityFeed';
 import type { PackDay } from '../../../shared/packDay';
-import { DISCOVER_CACHE_TTL_MS, DISCOVER_RADIUS_OPTIONS, hasSwiped, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
+import { DISCOVER_CACHE_TTL_MS, DISCOVER_RADIUS_OPTIONS, forgetPass, hasSwiped, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
 import { deviceLocale, loadDropRecord, loadFreshBarks, saveDropRecord, takeFirstOpenToday } from '../../lib/discoverLanding';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { listUpcomingPackDays } from '../../lib/packDay';
-import { LIKE_FAILED, likeDog, passDog } from '../../lib/swipeActions';
+import { LIKE_FAILED, PASS_FAILED, likeDog, passDog } from '../../lib/swipeActions';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
 import type { SavedDogProfile } from '../../lib/auth';
 
@@ -127,10 +127,13 @@ export default function Landing({
   const poolIds = pool.map((d) => d.id);
   const dayIds = days.map((e) => e.id);
 
-  // `skippedBusy`: "Second chance" empties the swipe memory before the new deck lands.
-  const ready = !!deck && deck.scope !== 'none' && events !== null && !skippedBusy;
+  const ready = !!deck && deck.scope !== 'none' && events !== null;
   const [stored, setStored] = useState<DropRecord | null>(() => loadDropRecord(uid));
-  const record = ready ? nextDrop(stored, today, poolIds, dayIds) : null;
+  // What the member has used up: swiped here or in the deck, or joined.
+  const acted = (stored?.ids ?? []).filter((id) => (id.startsWith('dog:')
+    ? hasSwiped(uid, id.slice(4))
+    : !!events?.some((e) => `day:${e.id}` === id && e.attendeeUids.includes(uid))));
+  const record = ready ? nextDrop(stored, today, poolIds, dayIds, acted) : null;
   useEffect(() => {
     if (!record || record === stored) return;
     saveDropRecord(uid, record);
@@ -144,20 +147,30 @@ export default function Landing({
     const event = days.find((e) => `day:${e.id}` === id);
     return event ? [{ kind: 'day', event }] : [];
   });
+  const total = record ? dropTotal(record, poolIds, dayIds) : 0;
   const state = record && dropState({
-    total: record.ids.length,
+    total,
     left: left.length,
     moreDogs: dogs.filter((d) => !record.ids.includes(`dog:${d.id}`)).length,
     seen,
   });
 
   const [swipeError, setSwipeError] = useState<string | null>(null);
+  function showSwipeError(message: string) {
+    setSwipeError(message);
+    setTimeout(() => setSwipeError(null), 4000);
+  }
   async function swipe(dog: DiscoverFeedDog, action: 'like' | 'pass') {
     if (hasSwiped(uid, dog.ownerId)) return;
     const ctx = { currentUserId: uid, currentDogId: uid, via: 'drop' as const };
     if (action === 'pass') {
-      void passDog(dog, ctx, { onRestore });
+      const saved = passDog(dog, ctx, { onRestore });
       onSwiped(dog);
+      if (!(await saved)) {
+        forgetPass(uid, dog.ownerId);
+        onRestore(dog);
+        showSwipeError(PASS_FAILED);
+      }
       return;
     }
     const sent = likeDog(dog, ctx);
@@ -168,8 +181,7 @@ export default function Landing({
     } catch (error) {
       console.warn('Swipe write failed:', error);
       onRestore(dog);
-      setSwipeError(LIKE_FAILED);
-      setTimeout(() => setSwipeError(null), 4000);
+      showSwipeError(LIKE_FAILED);
     }
   }
 
@@ -228,7 +240,7 @@ export default function Landing({
         {state === 'card' && record ? (
           <DropStack
             items={items}
-            total={record.ids.length}
+            total={total}
             km={km}
             onSwipe={swipe}
             onJoin={setJoining}

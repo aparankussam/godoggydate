@@ -11,7 +11,7 @@ import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, 
 import { colors, fonts } from '../../constants/theme';
 import type { SavedDogProfile } from '../../../shared/profile';
 import { greeting, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
-import { dropLeft, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
+import { dropLeft, dropTotal, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
 import { skippedBackMessage } from '../../../shared/skips';
 import type { PackDay } from '../../../shared/packDay';
 import type { CityPost } from '../../../shared/cityFeed';
@@ -50,6 +50,8 @@ interface Props {
   loadedRadius: number;
   /** Dogs in range already swiped. */
   seen: number;
+  /** Ids swiped this session, on the drop or in the deck. */
+  swiped: ReadonlySet<string>;
   onRadius: (miles: number) => void;
   /** Opens the cards, with `first` on top when given. */
   onSniff: (first?: DiscoverDog) => void;
@@ -65,7 +67,7 @@ interface Props {
 const LOGO_WIDTH = 168;
 
 export default function Landing({
-  uid, profile, dogs, fartherDogs, failed, radiusApplied, radiusMiles, loadedRadius, seen, onRadius, onSniff, onSwipe,
+  uid, profile, dogs, fartherDogs, failed, radiusApplied, radiusMiles, loadedRadius, seen, swiped, onRadius, onSniff, onSwipe,
   skippedIds, checking, onCheckAgain, onInvite,
 }: Props) {
   const km = usesKm(deviceLocale());
@@ -130,7 +132,11 @@ export default function Landing({
     : [];
   const dogIds = available.map((d) => d.id);
   const dayIds = events.map((e) => e.id);
-  const record = stored === undefined || !town || failed ? null : nextDrop(stored, today, dogIds, dayIds);
+  // What the member has used up: swiped here or in the deck, or joined.
+  const acted = (stored?.ids ?? []).filter((id) => (id.startsWith('dog:')
+    ? swiped.has(id.slice(4))
+    : !!town?.events.some((e) => `day:${e.id}` === id && e.attendeeUids.includes(uid))));
+  const record = stored === undefined || !town || failed ? null : nextDrop(stored, today, dogIds, dayIds, acted);
   useEffect(() => {
     if (!record || record === stored) return;
     setStored(record);
@@ -143,8 +149,9 @@ export default function Landing({
     const event = events.find((e) => `day:${e.id}` === id);
     return event ? [{ kind: 'day', event }] : [];
   });
+  const total = record ? dropTotal(record, dogIds, dayIds) : 0;
   const state = record
-    ? dropState({ total: record.ids.length, left: items.length, moreDogs: dogs.filter((d) => !record.ids.includes(`dog:${d.id}`)).length, seen })
+    ? dropState({ total, left: items.length, moreDogs: dogs.filter((d) => !record.ids.includes(`dog:${d.id}`)).length, seen })
     : null;
 
   const [joining, setJoining] = useState<PackDay | null>(null);
@@ -158,7 +165,7 @@ export default function Landing({
 
   function joined(event: PackDay) {
     setJoining(null);
-    setTown((prev) => prev && { ...prev, events: prev.events.filter((e) => e.id !== event.id) });
+    setTown((prev) => prev && { ...prev, events: prev.events.map((e) => (e.id === event.id ? { ...e, attendeeUids: [...e.attendeeUids, uid] } : e)) });
   }
 
   const [waitlisted, setWaitlisted] = useState(false);
@@ -271,7 +278,7 @@ export default function Landing({
         ) : state === 'card' ? (
           <DropStack
             items={items}
-            total={record.ids.length}
+            total={total}
             km={km}
             onSwipe={onSwipe}
             onJoin={setJoining}

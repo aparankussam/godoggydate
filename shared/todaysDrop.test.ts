@@ -11,7 +11,7 @@ registerHooks({
     }
   },
 });
-const { rankDropDogs, dropReason, dropSticker, dropPackDays, packDayWhenWord, nextDrop, dropLeft, dropState, toDropRecord } = await import('./todaysDrop.ts');
+const { rankDropDogs, dropReason, dropSticker, dropPackDays, packDayWhenWord, nextDrop, dropLeft, dropTotal, dropState, toDropRecord } = await import('./todaysDrop.ts');
 
 const dog = (id: string, score: number, cautions = 0) => ({ id, compat: { score, warnings: [], limits: { cautionCount: cautions } as never } });
 
@@ -61,14 +61,16 @@ test('when word', () => {
 test('the drop holds five dogs and two Pack Days, and stays that way all day', () => {
   const first = nextDrop(null, 'd1', ['a', 'b', 'c', 'd', 'e', 'f'], ['x', 'y', 'z']);
   assert.deepEqual(first.ids, ['dog:a', 'dog:b', 'dog:c', 'dog:d', 'dog:e', 'day:x', 'day:y']);
-  const later = nextDrop(first, 'd1', ['f'], []);
+  const used = ['dog:a', 'dog:b', 'dog:c', 'dog:d', 'dog:e', 'day:x', 'day:y'];
+  const later = nextDrop(first, 'd1', ['f'], [], used);
   assert.deepEqual(later.ids, first.ids);
+  assert.equal(dropTotal(later, ['f'], []), 7);
   assert.deepEqual(dropLeft(later, ['f'], []), []);
 });
 
 test('free places fill later; an undone dog returns to its place', () => {
   const first = nextDrop(null, 'd1', ['a', 'b'], []);
-  const grown = nextDrop(first, 'd1', ['b', 'n'], []);
+  const grown = nextDrop(first, 'd1', ['b', 'n'], [], ['dog:a']);
   assert.deepEqual(grown.ids, ['dog:a', 'dog:b', 'dog:n']);
   assert.deepEqual(dropLeft(grown, ['n', 'a', 'b'], []), ['dog:a', 'dog:b', 'dog:n']);
 });
@@ -89,6 +91,20 @@ test('a stored record that is not one is ignored', () => {
   assert.equal(toDropRecord(null), null);
   assert.equal(toDropRecord({ day: 'd1', ids: 'a', hidden: [] }), null);
   assert.deepEqual(toDropRecord({ day: 'd1', ids: ['dog:a', 5], hidden: [] }), { day: 'd1', ids: ['dog:a'], hidden: [] });
+});
+
+test('cards that left without being used free their places and their bars', () => {
+  // Five farther dogs, then a dog turns up in range and the farther ones drop out.
+  const far = nextDrop(null, 'd1', ['a', 'b', 'c', 'd', 'e'], []);
+  const near = nextDrop(far, 'd1', ['n'], []);
+  assert.deepEqual(dropLeft(near, ['n'], []), ['dog:n']);
+  assert.equal(dropTotal(near, ['n'], []), 1);
+  // One of the five had been swiped: it keeps its bar.
+  const swiped = nextDrop(far, 'd1', ['n'], [], ['dog:a']);
+  assert.equal(dropTotal(swiped, ['n'], []), 2);
+  // If the others come back after a refill, the drop still holds five.
+  const full = nextDrop(far, 'd1', ['p', 'q', 'r', 's'], [], ['dog:a']);
+  assert.equal(dropLeft(full, ['b', 'c', 'd', 'e', 'p', 'q', 'r', 's'], []).length, 4);
 });
 
 test('end states', () => {

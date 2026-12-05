@@ -33,14 +33,14 @@ const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)'
 
 const SIDE = 'flex h-[52px] w-[66px] shrink-0 flex-col items-center justify-center gap-px rounded-[18px] border-[2.5px] border-brown bg-cream pb-[5px] text-[12px] font-black leading-none shadow-[inset_0_-5px_0_#E3D6BA] outline-none focus-visible:ring-2 focus-visible:ring-brown focus-visible:ring-offset-2 active:translate-y-px';
 const CARD = 'absolute inset-0 flex flex-col overflow-hidden rounded-[22px] border-[2.5px] border-brown shadow-[0_6px_0_rgba(42,31,74,0.18)]';
-const STICKER = 'absolute left-3 top-3 max-w-[calc(100%-1.5rem)] -rotate-3 rounded-full border-2 border-brown bg-cream px-3 py-1 text-[13px] font-black text-brown shadow-[0_3px_0_rgba(42,31,74,0.25)] motion-reduce:rotate-0';
+const STICKER = 'absolute left-3 top-7 max-w-[calc(100%-1.5rem)] -rotate-3 rounded-full border-2 border-brown bg-cream px-3 py-1 text-[13px] font-black text-brown shadow-[0_3px_0_rgba(42,31,74,0.25)] motion-reduce:rotate-0';
 
 function Face({ item, km }: { item: DropItem; km: boolean }) {
   const [broken, setBroken] = useState(false);
   if (item.kind === 'day') {
     const { event } = item;
     return (
-      <div className="relative flex h-full flex-col items-center justify-center gap-2 overflow-hidden bg-[#EAF3DE] px-5 pt-8 text-center text-[#27500A]">
+      <div className="relative flex h-full flex-col items-center justify-center gap-2 overflow-hidden bg-[#EAF3DE] px-5 pt-12 text-center text-[#27500A]">
         <span className={STICKER}>Pack Day · {packDayWhenWord(event.localDate, new Date())}</span>
         <TreeIcon size={64} />
         <h3 className="line-clamp-3 font-display text-[30px] leading-[1.05] [overflow-wrap:anywhere]">{event.title}</h3>
@@ -96,8 +96,9 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
       if (top.kind === 'dog') onSwipe(top.dog, right ? 'like' : 'pass');
       else onHideDay(top.event);
     };
-    if (reducedMotion()) { done(); return; }
     busy.current = true;
+    // No flight with reduce motion, but a double click still must not reach the next card.
+    if (reducedMotion()) { done(); busy.current = true; window.setTimeout(() => { busy.current = false; }, FLY_MS); return; }
     setLeaving({ key, right });
     window.setTimeout(done, FLY_MS);
   }
@@ -127,11 +128,6 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
 
   return (
     <section aria-label="Today’s drop">
-      <div role="img" aria-label={`Card ${at} of ${total}`} className="mb-2 flex gap-1 px-1">
-        {Array.from({ length: total }, (_, i) => (
-          <span key={i} className={`h-1.5 flex-1 rounded-full border border-brown ${i < at ? 'bg-brown' : 'bg-cream'}`} />
-        ))}
-      </div>
       <div className="relative h-[clamp(260px,44dvh,420px)]">
         {next && (
           <div aria-hidden="true" className={`${CARD} drop-peek`}>
@@ -148,6 +144,11 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
           {flying?.right && (
             <span aria-hidden="true" className="drop-stamp absolute left-1/2 top-1/3 rounded-xl border-4 border-brown bg-primary px-4 py-1 font-display text-[40px] leading-none text-brown">WOOF!</span>
           )}
+        </div>
+        <div role="img" aria-label={`Card ${at} of ${total}`} className="pointer-events-none absolute inset-x-4 top-3 z-10 flex -rotate-[1.5deg] gap-1 motion-reduce:rotate-0">
+          {Array.from({ length: total }, (_, i) => (
+            <span key={i} className={`h-1.5 flex-1 rounded-full border border-brown ${i < at ? 'bg-primary' : 'bg-cream'}`} />
+          ))}
         </div>
       </div>
       <p aria-live="polite" className="sr-only">{name}, card {at} of {total}</p>

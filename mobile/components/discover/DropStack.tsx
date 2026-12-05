@@ -96,7 +96,7 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
           onPress={() => card.current?.act('like')}
           style={styles.main}
         />
-        <Round icon="card-account-details" label={`Details for ${name}`} onPress={() => onDetails(top)} />
+        <Round icon="card-account-details" label={`Details for ${name}`} onPress={() => { if (!card.current?.busy()) onDetails(top); }} />
       </View>
     </View>
   );
@@ -110,7 +110,7 @@ function Round({ icon, label, onPress }: { icon: 'close' | 'card-account-details
   );
 }
 
-interface TopCardRef { act: (action: 'like' | 'pass') => void }
+interface TopCardRef { act: (action: 'like' | 'pass') => void; busy: () => boolean }
 
 interface TopCardProps extends Pick<Props, 'km' | 'total' | 'onSwipe' | 'onJoin' | 'onHideDay'> {
   item: DropItem;
@@ -156,7 +156,7 @@ const TopCard = forwardRef<TopCardRef, TopCardProps>(function TopCard({ item, km
     } else tx.value = fly;
   }
 
-  useImperativeHandle(ref, () => ({ act }));
+  useImperativeHandle(ref, () => ({ act, busy: () => done.current }));
 
   const pan = Gesture.Pan()
     .activeOffsetX([-8, 8])

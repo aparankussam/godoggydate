@@ -19,6 +19,7 @@ interface SwipedDog {
 interface SwipeContext { currentUserId: string; currentDogId: string; via?: 'drop' }
 
 export const LIKE_FAILED = 'That like didn’t save — check your connection and try again.';
+export const PASS_FAILED = 'That skip didn’t save — check your connection and try again.';
 
 // Module level: the offer outlives whatever raised it (passing the last card unmounts it).
 let dismissOffer: (() => void) | null = null;
