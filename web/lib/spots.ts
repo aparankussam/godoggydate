@@ -15,7 +15,11 @@ import { rankSpots, SPOT_DETAILS_MAX } from '../../shared/spots';
 import type { Spot, SpotReply, SpotVote, Vote } from '../../shared/spots';
 import type { PlaceCategory } from '../../shared/places';
 
-export interface PlaceInfo { name: string; address: string; lat: number; lng: number }
+export interface PlaceInfo {
+  name: string; address: string; lat: number; lng: number;
+  /** The Place ID MapKit answered to; a spot may carry stale alternates. */
+  placeId?: string;
+}
 export type SpotPick = { placeId: string } | { query: PlaceInfo };
 
 function callable<Req, Res>(name: string) {
@@ -101,7 +105,7 @@ export async function lookupSpots(spots: Spot[]): Promise<{ found: Map<string, P
       for (const placeId of spot.placeIds) {
         const p = await answer<MKPlace>((done) => places.getPlace(placeId, done)).catch(() => null);
         if (p?.name) {
-          keep(spot.id, { name: p.name, address: p.formattedAddress ?? '', lat: p.coordinate.latitude, lng: p.coordinate.longitude });
+          keep(spot.id, { name: p.name, address: p.formattedAddress ?? '', lat: p.coordinate.latitude, lng: p.coordinate.longitude, placeId });
           return;
         }
       }

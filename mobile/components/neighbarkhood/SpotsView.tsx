@@ -3,7 +3,7 @@
 // one; howls are on each place's page. The tab owns the scrolling and pull to refresh.
 // Mirrors web/components/neighbarkhood/SpotsView.tsx.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
@@ -15,7 +15,7 @@ import SpotPoll, { type PollRow } from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
 import VoteSheet from '../spots/VoteSheet';
 import { listMyVotes, listSpots, spotPlaces, topHowl, type Howl, type PlaceDetails } from '../../lib/spots';
-import { getBlockedUserIds } from '../../lib/blocks';
+import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { placeErrorMessage } from '../../lib/places';
 import { useSession } from '../../lib/session';
 import { placeCityKey, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, type PlaceCategory } from '../../../shared/places';
@@ -49,6 +49,13 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   const latest = useRef(0);
 
   const reload = useCallback(() => setVersion((n) => n + 1), []);
+
+  // A block takes effect at once, even if the reload fails: no quote and no howl count until it has answered.
+  useEffect(() => onBlocksChanged(() => {
+    latest.current += 1; // a load already running read the old block list
+    setData((d) => d && { ...d, hasBlocks: true, rows: d.rows.map((r) => ({ ...r, howl: null })) });
+    reload();
+  }), [reload]);
 
   const load = useCallback(async () => {
     if (!uid || !cityKey) return;

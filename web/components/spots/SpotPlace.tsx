@@ -78,8 +78,9 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
         </div>
       )}
       {info && <SpotMap movable points={[{ lat: info.lat, lng: info.lng, title: info.name }]} />}
-      {info && !!spot.placeIds[0] && (
-        <a href={directionsUrl(spot.placeIds[0])} target="_blank" rel="noopener noreferrer" className="btn-secondary inline-flex min-h-[44px] items-center gap-2 px-4 py-1.5 text-[15px]">
+      {/* The ID alone is enough, so a failed lookup still leaves a way there; not when Apple lists nothing. */}
+      {info !== null && !!spot.placeIds[0] && (
+        <a href={directionsUrl(info?.placeId ?? spot.placeIds[0])} target="_blank" rel="noopener noreferrer" className="btn-secondary inline-flex min-h-[44px] items-center gap-2 px-4 py-1.5 text-[15px]">
           <Icon name="directions" size={20} />
           Directions
         </a>
