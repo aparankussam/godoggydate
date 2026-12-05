@@ -1,8 +1,8 @@
 'use client';
 // web/components/neighbarkhood/PostCard.tsx
-// One Neighbarkhood post: who wrote it, what it says, and one button bar: your
-// answer (or the author's next step), replies and ⋯; once closed, the outcome
-// and Cheer.
+// One Neighbarkhood post: a dog header with its colored type tag, what it says,
+// the main button (your answer, or the author's next step) and an icon row:
+// reaction, replies and ⋯. Once closed, the outcome and Cheer.
 // Mirrors mobile/components/neighbarkhood/PostCard.tsx. Answer rules and wording
 // live in shared/cityFeed.ts; reads and writes in lib/cityFeed.ts.
 
@@ -14,17 +14,19 @@ import {
 } from '../../lib/cityFeed';
 import { packDayErrorMessage } from '../../lib/packDay';
 import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
-import { ageLabel } from '../../lib/discover';
 import { getBlockedUserIds } from '../../lib/blocks';
 import {
   applyResponse, canSeePost, cardActions, cardAnswers, closeOutcome, ENDINGS, isPostLive, isPostShown, pickLabel,
-  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, replyButtonLabel, responseLabel, responseLine, shorten, takesNoAnswers, timeLeft, walkDayTime,
+  postOutcomeLine, POST_RESPONSES, POST_TEMPLATES, replyButtonLabel, responseLabel, responseLine, shorten, takesNoAnswers, walkDayTime,
   walkWhen, briefLine,
 } from '../../../shared/cityFeed';
 import type { CityChat, CityPost, EndingAction, MenuAction, ResponseKind } from '../../../shared/cityFeed';
 import { SafetySheet, type SafetySheetProps } from '../ReportProfileMenu';
 import ConfirmDialog from './ConfirmDialog';
-import ActionMenu from './ActionMenu';
+import ActionMenu, { type ActionItem } from './ActionMenu';
+import { ReplyPreview, WhosIn } from './FeedFaces';
+import { ago, Avatar, IconAction, MESSAGE, MoreButton, Tag } from './CardParts';
+import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import { Icon, type IconName } from '../icons';
 
 export interface PostCardProps {
@@ -56,13 +58,9 @@ export const BUTTON = 'chip min-h-[44px] px-4 disabled:cursor-default disabled:o
 // The card's button bar: one height, and labels that wrap on narrow screens.
 const BAR = 'flex min-h-[48px] min-w-0 flex-wrap items-center justify-center gap-1 rounded-3xl border-2 border-brown px-2 pb-2 pt-1 text-center text-sm font-extrabold text-brown transition-all hover:brightness-95 disabled:cursor-default disabled:opacity-50';
 const BAR_PINK = `${BAR} flex-1 basis-0 bg-[#FF5C8D] shadow-[inset_0_-5px_0_#D63A6B]`;
-const BAR_PAPER = `${BAR} bg-[#FFF9EC] shadow-[inset_0_-5px_0_#E3D6BA]`;
+const BAR_AMBER = `${BAR} flex-1 basis-0 bg-[#FFC56B] shadow-[inset_0_-5px_0_#E8820C]`;
 
-export function ago(ms: number): string {
-  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
-}
+export { ago }; // lives with the card pieces, so FeedFaces needn't import this file
 
 export function DogPhoto({ dog }: { dog?: Attendee }) {
   return dog?.photo ? (
@@ -94,14 +92,12 @@ export function DogLink({ uid, name, hint, children }: { uid: string; name: stri
   );
 }
 
-/** "Report or block <dog>'s human", under a post or a reply. */
+/** "⋯" beside a neighbor in "Who's in": report or block their human. */
 export function ReportHuman({ dogName, ...target }: Omit<SafetySheetProps, 'open' | 'onClose' | 'source' | 'targetName'> & { dogName: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className={BUTTON} aria-haspopup="dialog" onClick={() => setOpen(true)}>
-        Report or block {dogName}’s human
-      </button>
+      <MoreButton label={`Report or block ${dogName}’s human`} onClick={() => setOpen(true)} />
       <SafetySheet {...target} targetName={`${dogName}’s human`} source="cityfeed" open={open} onClose={() => setOpen(false)} />
     </>
   );
@@ -169,7 +165,6 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
 
   const own = post.authorUid === uid;
   const dogName = dog?.name ?? post.authorDogName;
-  const facts = dog ? [dog.dog.breed, ageLabel(dog.dog.age)].filter(Boolean).join(' · ') : '';
   const mine = answers?.mine ?? null;
   const cardFor = (id: string) => cards.find((c) => c.uid === id);
 
@@ -181,8 +176,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const picked = chat && chat.id === pickedChatId && !blocked.has(chat.pickedUid) ? chat : null;
   const pickHref = `/app/pack/pick/${post.id}`;
   const { next, more } = cardActions({ post, own, past, picked: !!picked });
-  const replyLabel = replyButtonLabel(post.replyCount, blocked.size > 0, closed || past);
   const offered = cardAnswers({ post, own, past, mine });
+  const { primary, menu: menuKinds } = splitAnswers(offered);
+  const reaction = rowKind(post, own, primary);
+  const countOf = (kind: ResponseKind) => rowCount(post.template, kind, own, counts);
+  const replyCount = blocked.size ? 0 : post.replyCount; // the count includes replies a member with blocks may not see
 
   function startSave() {
     savingRef.current = true;
@@ -281,32 +279,32 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     };
   }
 
-  const answerButton = (kind: ResponseKind) => (
+  const answerItem = (kind: ResponseKind): ActionItem => ({
+    key: kind,
+    label: `${responseLabel(post, kind) || 'Remove my answer'}${mine === kind ? ', chosen' : ''}`,
+    icon: mine === kind ? 'check' : REACTION_ICONS[kind],
+    onPress: () => void answer(kind),
+  });
+  const pink = primary ? (
     <button
-      key={kind}
-      type="button"
-      aria-pressed={mine === kind}
-      disabled={!answers || saving}
-      onClick={() => void answer(kind)}
-      className={BAR_PINK}
+      type="button" aria-pressed={mine === primary} disabled={!answers || saving}
+      onClick={() => void answer(primary)} className={primary === 'seen' ? BAR_AMBER : BAR_PINK}
     >
-      {mine === kind && <Icon name="check" />}
-      {responseLabel(post, kind) || 'Remove my answer'}
+      {mine === primary && <Icon name="check" />}
+      {answerButtonText(post, primary, countOf(primary) ?? 0)}
     </button>
-  );
-  const pink = offered.pink ? answerButton(offered.pink)
-    : next === 'chat' && picked ? (
-      <Link href={`/app/pack/chats/${picked.id}`} className={BAR_PINK}>
-        <Icon name="chat-outline" />
-        Open chat
-      </Link>
-    ) : next === 'pick' ? (
-      <Link href={pickHref} className={BAR_PINK}>
-        {pickLabel(post.template)}
-      </Link>
-    ) : next && next !== 'chat' ? (
-      <button type="button" className={BAR_PINK} disabled={saving} onClick={() => setConfirming(next)}>{ENDINGS[next].label}</button>
-    ) : null;
+  ) : next === 'chat' && picked ? (
+    <Link href={`/app/pack/chats/${picked.id}`} className={BAR_PINK}>
+      <Icon name="chat-outline" />
+      Open chat
+    </Link>
+  ) : next === 'pick' ? (
+    <Link href={pickHref} className={BAR_PINK}>
+      {pickLabel(post.template)}
+    </Link>
+  ) : next && next !== 'chat' ? (
+    <button type="button" className={BAR_PINK} disabled={saving} onClick={() => setConfirming(next)}>{ENDINGS[next].label}</button>
+  ) : null;
 
   const when = !past && post.template === 'walk_buddy' ? walkWhen(post, Date.now()) : '';
   // A walk posted without a note has its day and time as text; the line above says
@@ -314,8 +312,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const note = (when || past) && post.text === walkDayTime(post.localDate ?? '', post.localTime ?? '') ? '' : post.text;
   const text = (
     <>
-      {!!when && <p className="break-words text-[16px] font-black text-brown">{post.place ? `${when} · ${post.place}` : when}</p>}
-      {!!note && <p className="break-words text-[16px] font-bold text-brown">{note}</p>}
+      {!!when && <p className="break-words text-[15px] font-black text-brown">{post.place ? `${when} · ${post.place}` : when}</p>}
+      {!!note && <p className={MESSAGE}>{note}</p>}
       {!!post.photoUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
@@ -326,31 +324,32 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     </>
   );
 
-  const age = closed ? `Closed ${ago(post.closedAtMs)}`
+  const stamp = closed ? `Closed ${ago(post.closedAtMs)}`
     : past ? `Ended ${ago(post.expiresAtMs)}`
-      : `${ago(post.createdAtMs)} · ${claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
+      : `${ago(post.createdAtMs)}${claimed ? ' · claimed' : ''}`;
+  const meta = [dog?.dog.breed, stamp].filter(Boolean).join(' · ');
+  const left = closed || past ? null : tagTime(post.expiresAtMs, Date.now());
+  const tag = <Tag tone={TYPE_TONE[post.template]} label={left ? `${template.label} · ${left}` : template.label} />;
+  const name = (text: string) => <span className="block break-words text-[15px] font-black text-brown">{text}</span>;
+  const metaLine = <span className="block break-words text-[12px] font-semibold text-brown-mid">{meta}</span>;
   const brief = briefLine(when, post.place, note);
-  const meta = `${template.label} · ${closed || past ? age : claimed ? 'claimed' : timeLeft(post.expiresAtMs, Date.now())}`;
   // Your own post leads with what you wrote; a neighbor's with their dog's name.
   const compactHead = (
-    <Link href={`/app/pack/post/${post.id}`} className="block min-h-[44px] space-y-1">
+    <Link href={`/app/pack/post/${post.id}`} className="block min-h-[44px] space-y-1.5">
       {own ? (
         <>
-          <span className="line-clamp-2 break-words text-[16px] font-black text-brown">{brief || template.label}</span>
-          <span className="block text-[13px] font-bold text-brown-mid">{meta}</span>
+          <span className={`line-clamp-2 ${MESSAGE}`}>{brief || template.label}</span>
+          <span className="flex flex-wrap items-center gap-2">{tag}<span className="text-[12px] font-semibold text-brown-mid">{stamp}</span></span>
         </>
       ) : (
         <>
-          <span className="flex items-center gap-2">
-            {dog?.photo
-              // eslint-disable-next-line @next/next/no-img-element
-              ? <img src={dog.photo} alt="" className="h-7 w-7 flex-none rounded-full border-2 border-brown object-cover" />
-              : <Icon name="paw" size={20} className="text-brown" />}
-            <span className="min-w-0 truncate text-[16px] font-black text-brown">{dogName}</span>
-            <span className="flex-none text-[13px] font-bold text-brown-mid">· {meta}</span>
+          <span className="flex flex-wrap items-center gap-2">
+            <Avatar src={dog?.photo} name={dogName} size={28} />
+            <span className="min-w-[8rem] flex-1">{name(dogName)}{metaLine}</span>
+            {tag}
           </span>
-          {!!brief && <span className="line-clamp-2 break-words text-[16px] font-bold text-brown">{brief}</span>}
-          {!past && !!post.place && !when && <span className="block truncate text-[13px] font-bold text-brown-mid">{post.place}</span>}
+          {!!brief && <span className={`line-clamp-2 ${MESSAGE}`}>{brief}</span>}
+          {!past && !!post.place && !when && <span className="block truncate text-[12px] font-semibold text-brown-mid">{post.place}</span>}
         </>
       )}
     </Link>
@@ -369,18 +368,15 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         )}
         {compact ? compactHead : (
           <>
-            <div className="flex items-center gap-2.5">
-              <DogLink uid={post.authorUid} name={dogName} hint={facts || undefined}>
-                <DogPhoto dog={dog} />
-                <div className="min-w-0 flex-1">
-                  <p className="break-words text-[16px] font-black text-brown">{dogName}</p>
-                  {facts && <p className="break-words text-[14px] font-bold text-brown-mid">{facts}</p>}
-                </div>
-              </DogLink>
-            </div>
+            {/* The tag drops under the name when there is no room beside it. */}
             <div className="flex flex-wrap items-center gap-2">
-              <span className="rounded-full border-2 border-brown px-2.5 py-0.5 text-[13px] font-black text-brown">{template.label}</span>
-              <span className="text-[13px] font-bold text-brown-mid">{age}</span>
+              <div className="flex min-w-[10rem] flex-1">
+                <DogLink uid={post.authorUid} name={dogName} hint={meta}>
+                  <Avatar src={dog?.photo} name={dogName} size={40} />
+                  <span className="min-w-0 flex-1">{name(dogName)}{metaLine}</span>
+                </DogLink>
+              </div>
+              {tag}
             </div>
             {!closed && text}
             {!past && post.place && !when && (
@@ -391,10 +387,13 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
           </>
         )}
         <div aria-live="polite">
-          {!closed && options.map((o) => {
-            // Names only for 'in', the one answer everyone may see.
-            const inNames = o.kind === 'in' ? names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid)?.name ?? []) : [];
-            const line = responseLine(o.kind, counts[o.kind] ?? 0, inNames, post.swap);
+          {!closed && options.filter((o) => own || o.kind === 'in' || o.kind === 'all_clear').map((o) => {
+            if (o.kind === 'in') {
+              // Faces and names only here: 'in' is the one answer everyone may see.
+              const going = names.filter((n) => n.kind === 'in').flatMap((n) => cardFor(n.uid) ?? []);
+              return <WhosIn key={o.kind} count={counts.in ?? 0} dogs={going} />;
+            }
+            const line = responseLine(o.kind, counts[o.kind] ?? 0, [], post.swap);
             return line ? <p key={o.kind} className="text-[15px] font-black text-brown">{line}</p> : null;
           })}
         </div>
@@ -406,21 +405,26 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
         )}
         {picked && <p className="break-words text-[15px] font-black text-brown">You picked {picked.pickedDogName}</p>}
         {error && <p role="alert" className="text-[14px] font-black text-red-600">{error}</p>}
-        {offered.row.length > 0 && <div className="flex gap-2">{offered.row.map(answerButton)}</div>}
-        <div className="flex gap-2">
-          {pink}
-          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
-            <Link href={`/app/pack/post/${post.id}`} className={`${BAR_PAPER} flex-1 basis-0`}>
-              <Icon name="comment-outline" />
-              {replyLabel}
-            </Link>
+        {pink && <div className="flex">{pink}</div>}
+        <div className={`-mx-2 flex items-center gap-1 ${!showWho && post.replyCount > 0 ? '' : '-mb-2'}`}>
+          {reaction && (
+            <IconAction
+              icon={REACTION_ICONS[reaction]} label={responseLabel(post, reaction) || 'Remove my answer'} count={countOf(reaction)}
+              pressed={reaction === primary ? mine === reaction : undefined}
+              disabled={reaction !== primary || !answers || saving} onClick={() => void answer(reaction)}
+            />
           )}
-          <button type="button" className={`${BAR_PAPER} ml-auto w-12 flex-none`} aria-haspopup="dialog" aria-label={`More options for ${dogName}’s ${template.label}`} onClick={() => setMenu(true)}>
-            <Icon name="dots-horizontal" />
-          </button>
+          {!showWho && ((!closed && !past) || post.replyCount > 0) && (
+            <IconAction
+              icon="comment-outline" label={replyCount ? 'Replies' : replyButtonLabel(0, false, closed || past)} count={replyCount}
+              href={`/app/pack/post/${post.id}`}
+            />
+          )}
+          <MoreButton label={`More options for ${dogName}’s ${template.label}`} onClick={() => setMenu(true)} />
         </div>
+        {!showWho && post.replyCount > 0 && <ReplyPreview post={post} blocked={blocked} />}
       </article>
-      <ActionMenu open={menu} title="More options" items={more.map(menuItem)} onClose={() => setMenu(false)} />
+      <ActionMenu open={menu} title="More options" items={[...(answers ? menuKinds.map(answerItem) : []), ...more.map(menuItem)]} onClose={() => setMenu(false)} />
       {!own && (
         <SafetySheet
           targetUserId={post.authorUid} targetName={`${dogName}’s human`} postId={post.id} source="cityfeed"

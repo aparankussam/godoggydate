@@ -1,15 +1,15 @@
 // mobile/components/discover/RadiusChips.tsx
-// How far Discover looks: 10 / 25 / 50 / 100 mi, the same choices as the
-// website's Discover. Remembered on this phone (lib/discover radius helpers).
+// How far Discover looks: 10 / 25 / 50 / 100 mi (shown in km outside the US), the
+// same choices as the website's Discover.
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
+import { radiusText } from '../../../shared/discoverLanding';
 import { DISCOVER_RADIUS_OPTIONS } from '../../lib/discover';
 
-export default function RadiusChips({ value, onChange }: { value: number; onChange: (miles: number) => void }) {
+export default function RadiusChips({ value, onChange, km = false }: { value: number; onChange: (miles: number) => void; km?: boolean }) {
   return (
     <View style={styles.row} accessibilityRole="radiogroup" accessibilityLabel="Search radius">
-      <Text style={styles.label}>Radius</Text>
       {DISCOVER_RADIUS_OPTIONS.map((miles) => {
         const on = miles === value;
         return (
@@ -18,10 +18,9 @@ export default function RadiusChips({ value, onChange }: { value: number; onChan
             onPress={() => onChange(miles)}
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
-            accessibilityLabel={`${miles} miles`}
             style={[styles.chip, on && styles.chipOn]}
           >
-            <Text style={[styles.chipText, on && styles.chipTextOn]}>{miles} mi</Text>
+            <Text style={[styles.chipText, on && styles.chipTextOn]}>{radiusText(miles, km)}</Text>
           </Pressable>
         );
       })}
@@ -31,11 +30,10 @@ export default function RadiusChips({ value, onChange }: { value: number; onChan
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'center', gap: 6 },
-  label: { fontFamily: fonts.black, fontSize: 13, color: colors.ink },
   chip: {
-    minHeight: 40,
+    minHeight: 44,
     paddingHorizontal: 14,
-    borderRadius: 20,
+    borderRadius: 22,
     borderWidth: 2,
     borderColor: colors.ink,
     backgroundColor: colors.paper,

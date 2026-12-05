@@ -187,7 +187,7 @@ function Paged({ filter, uid, city, onPost, onReload }: Props) {
       {/* A page of closed posts leaves nothing to show while the next one loads. */}
       {((!feed && !failed) || (!!feed && count === 0 && !!list?.cursor && !moreFailed)) && <Spinner />}
       {feed?.pinned.map((post) => (
-        <div key={post.id} className="space-y-1.5 rounded-[1.4rem] border-[3px] border-dashed border-rose p-1.5">
+        <div key={post.id} className="space-y-1.5 rounded-[18px] border-[3px] border-amber-spine bg-gold-light p-1.5">
           <p className="flex items-center gap-1.5 px-1.5 text-[13px] font-black text-brown">
             <Icon name="pin" size={16} />
             Pinned

@@ -1,16 +1,17 @@
 'use client';
 // web/components/neighbarkhood/SpotsView.tsx
-// The signed-in Sniff Spots view of the Pack tab: type tiles, a poll of the
-// businesses in the member's city on an Apple map, and suggesting one; howls are
-// on each place's page.
+// The signed-in Sniff Spots view of the Pack tab: type tiles, the ranked
+// businesses in the member's city (a type has a locked Apple map with numbered
+// pins; All has none) and suggesting one; howls are on each place's page.
 // Mirrors mobile/components/neighbarkhood/SpotsView.tsx.
 
 import { useState } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { Icon } from '../icons';
 import { CREAM, INK, PLACE_COLORS, PlaceArt } from './TileArt';
 import SpotMap from '../spots/SpotMap';
-import SpotRow from '../spots/SpotPoll';
+import SpotCard from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
 import { useSpotDetails, useWatch, useBlocked } from '../spots/hooks';
 import { watchCitySpots } from '../../lib/spots';
@@ -79,13 +80,14 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
   const shown = category && !seeAll ? ranked.slice(0, SPOT_TOP) : ranked;
   const blocked = useBlocked(uid);
   const details = useSpotDetails(shown);
-  const max = Math.max(0, ...shown.flatMap((s) => [s.wags, s.growls]));
+  const router = useRouter();
   // Nothing is listed until Apple has been asked about it.
   const known = shown.filter((s) => details.found.has(s.id));
-  const points = known.flatMap((s) => {
+  // A pin's number is its place in the ranking, even when one above it has no pin.
+  const pins = category ? shown.flatMap((s, i) => {
     const info = details.found.get(s.id);
-    return info ? [{ lat: info.lat, lng: info.lng, title: info.name }] : [];
-  });
+    return info ? [{ id: s.id, lat: info.lat, lng: info.lng, title: info.name, rank: i + 1 }] : [];
+  }) : [];
 
   return (
     <div className="space-y-3">
@@ -107,10 +109,12 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
           <button type="button" className="chip min-h-[44px] px-4" onClick={details.retry}>Try again</button>
         </div>
       )}
-      {known.length > 0 && <SpotMap points={points} />}
+      {pins.length > 0 && <SpotMap points={pins} onOpen={(i) => router.push(`/app/places/${pins[i].id}`)} />}
       {known.length < shown.length && !details.error && <p role="status" className={`text-center ${NOTE}`}>Looking up listings…</p>}
       <ul className="space-y-2">
-        {known.map((s) => <SpotRow key={s.id} uid={uid} spot={s} info={details.found.get(s.id) ?? null} max={max} showType={!category} hasBlocks={!blocked || blocked.size > 0} />)}
+        {known.map((s) => (
+          <SpotCard key={s.id} uid={uid} spot={s} info={details.found.get(s.id) ?? null} rank={category ? shown.indexOf(s) + 1 : undefined} showType={!category} blocked={blocked} />
+        ))}
       </ul>
       {category && !seeAll && ranked.length > SPOT_TOP && (
         <button type="button" className="chip min-h-[44px] px-4" onClick={() => setSeeAll(true)}>See all {ranked.length}</button>

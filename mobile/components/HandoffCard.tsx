@@ -381,7 +381,9 @@ const styles = StyleSheet.create({
   vaxYes: { borderColor: colors.border, backgroundColor: colors.white },
   vaxNo: { borderColor: '#FECACA', backgroundColor: '#FEF2F2' },
   vaxUnstated: { borderColor: '#FDE68A', backgroundColor: '#FFFBEB' },
-  vaxTitle: { fontFamily: fonts.bold, fontSize: 14, color: colors.brown },
+  // The whole-point lineHeight matters: without it the note below starts at a
+  // fraction of a point and iOS draws it as one clipped line.
+  vaxTitle: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 20, color: colors.brown },
   vaxSub: { fontFamily: fonts.body, fontSize: 13, lineHeight: 18, color: colors.brownLight, marginTop: 2 },
   vaxNoText: { color: '#B91C1C' },
   vaxNoSub: { color: 'rgba(185,28,28,0.8)' },

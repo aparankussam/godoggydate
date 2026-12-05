@@ -5,11 +5,12 @@
 // Mirrors mobile/components/spots/HowlList.tsx.
 
 import { useEffect, useRef, useState } from 'react';
+import ActionMenu, { type ActionItem } from '../neighbarkhood/ActionMenu';
+import { Avatar, IconAction, MESSAGE, MoreButton, Tag } from '../neighbarkhood/CardParts';
 import ConfirmDialog from '../neighbarkhood/ConfirmDialog';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { ago, BUTTON, DogLink } from '../neighbarkhood/PostCard';
 import { SafetySheet } from '../ReportProfileMenu';
-import { Icon } from '../icons';
 import VoteSheet, { Sheet } from './VoteSheet';
 import { useWatch } from './hooks';
 import {
@@ -57,20 +58,15 @@ export default function HowlList({ uid, spotId, name, blocked }: { uid: string; 
   );
 }
 
-function Author({ uid, dogName, photoUrl, hint }: { uid: string; dogName: string; photoUrl: string; hint: string }) {
+function Author({ uid, dogName, photoUrl, hint, size }: { uid: string; dogName: string; photoUrl: string; hint: string; size: 40 | 28 }) {
   return (
-    <div className="flex">
-      <DogLink uid={uid} name={dogName} hint={hint}>
-        {photoUrl
-          // eslint-disable-next-line @next/next/no-img-element
-          ? <img src={photoUrl} alt="" className="h-9 w-9 flex-none rounded-full border-2 border-brown object-cover" />
-          : <Icon name="paw" size={24} className="text-brown" />}
-        <span className="min-w-0">
-          <span className="block break-words text-[15px] font-black text-brown">{dogName}</span>
-          <span className="block text-[13px] font-bold text-brown-mid">{hint}</span>
-        </span>
-      </DogLink>
-    </div>
+    <DogLink uid={uid} name={dogName} hint={hint}>
+      <Avatar src={photoUrl} name={dogName} size={size} />
+      <span className="min-w-0">
+        <span className="block break-words text-[15px] font-black text-brown">{dogName}</span>
+        <span className="block text-[12px] font-semibold text-brown-mid">{hint}</span>
+      </span>
+    </DogLink>
   );
 }
 
@@ -79,7 +75,7 @@ function Howl({ uid, vote, blocked }: { uid: string; vote: SpotVote; blocked: Se
   const own = vote.uid === uid;
   const [upvoted, setUpvoted] = useState<boolean | null>(null);
   const [open, setOpen] = useState(false);
-  const [dialog, setDialog] = useState<'edit' | 'delete' | 'report' | 'dispute' | null>(null);
+  const [dialog, setDialog] = useState<'menu' | 'edit' | 'delete' | 'report' | 'dispute' | null>(null);
   const [error, setError] = useState<string | null>(null);
   const busy = useRef(false);
 
@@ -102,44 +98,40 @@ function Howl({ uid, vote, blocked }: { uid: string; vote: SpotVote; blocked: Se
   }
 
   const close = () => setDialog(null);
+  const menu: ActionItem[] = own ? [
+    { key: 'edit', label: 'Edit', icon: 'pencil', onPress: () => setDialog('edit') },
+    { key: 'delete', label: 'Delete', icon: 'close', danger: true, onPress: () => setDialog('delete') },
+  ] : [
+    { key: 'report', label: `Report or block ${vote.dogName}’s human`, icon: 'alert', onPress: () => setDialog('report') },
+    { key: 'dispute', label: 'Dispute this howl', icon: 'help-circle', onPress: () => setDialog('dispute') },
+  ];
+  // The count includes replies a member with blocks may not see.
+  const replies = blocked.size ? 0 : vote.replyCount;
   return (
     <li className="card space-y-2 p-3">
-      <Author uid={vote.uid} dogName={vote.dogName} photoUrl={vote.photoUrl} hint={`${label(vote.vote)} · ${ago(vote.createdAtMs)}`} />
-      {!!vote.howl && <p className="break-words text-[16px] font-bold text-brown">{vote.howl}</p>}
+      <div className="flex items-center gap-2">
+        <Author uid={vote.uid} dogName={vote.dogName} photoUrl={vote.photoUrl} hint={ago(vote.createdAtMs)} size={40} />
+        <Tag tone={vote.vote === 'wag' ? 'green' : 'red'} label={label(vote.vote)} icon={vote.vote === 'wag' ? 'paw' : 'alert'} />
+      </div>
+      {!!vote.howl && <p className={MESSAGE}>{vote.howl}</p>}
       {vote.edits.map((e) => (
-        <p key={e.atMs} className="break-words text-[15px] font-bold text-brown">
-          <span className="font-black">{EDIT_PREFIX}</span> {e.text} <span className="text-[13px] text-brown-mid">({label(e.vote)}, {ago(e.atMs)})</span>
+        <p key={e.atMs} className={MESSAGE}>
+          <span className="font-black">{EDIT_PREFIX}</span> {e.text} <span className="text-[12px] font-semibold text-brown-mid">({label(e.vote)}, {ago(e.atMs)})</span>
         </p>
       ))}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button" aria-pressed={upvoted === true} aria-label={`Upvote, ${vote.upvotes}`}
+      <div className="-mx-2 flex items-center gap-1">
+        <IconAction
+          icon="bone" label="Upvote" count={vote.upvotes} pressed={upvoted === true}
           // Not your own; one given before that rule can still be taken back.
           disabled={upvoted === null || (own && !upvoted)}
           onClick={() => void run(async () => { await upvoteHowl(voteId, !upvoted); setUpvoted(!upvoted); })}
-          className={`${BUTTON} ${upvoted ? 'chip-active' : ''}`}
-        >
-          ▲ {vote.upvotes}
-        </button>
-        <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={BUTTON}>
-          <Icon name="comment-outline" />
-          {/* The count includes replies a member with blocks may not see. */}
-          {vote.replyCount && !blocked.size ? `Replies (${vote.replyCount})` : 'Reply'}
-        </button>
-        {own ? (
-          <>
-            <button type="button" className={BUTTON} onClick={() => setDialog('edit')}>Edit</button>
-            <button type="button" className={BUTTON} onClick={() => setDialog('delete')}>Delete</button>
-          </>
-        ) : (
-          <>
-            <button type="button" className={BUTTON} aria-haspopup="dialog" onClick={() => setDialog('report')}>Report</button>
-            <button type="button" className={BUTTON} aria-haspopup="dialog" onClick={() => setDialog('dispute')}>Dispute</button>
-          </>
-        )}
+        />
+        <IconAction icon="comment-outline" label={replies ? 'Replies' : 'Reply'} count={replies} expanded={open} onClick={() => setOpen((o) => !o)} />
+        <MoreButton label={`More options for ${vote.dogName}’s howl`} onClick={() => setDialog('menu')} />
       </div>
       <FormError>{error}</FormError>
       {open && <Replies uid={uid} voteId={voteId} blocked={blocked} />}
+      <ActionMenu open={dialog === 'menu'} title="More options" items={menu} onClose={() => setDialog((d) => (d === 'menu' ? null : d))} />
       {dialog === 'edit' && <VoteSheet uid={uid} spotId={vote.spotId} onClose={close} />}
       {dialog === 'delete' && (
         <ConfirmDialog
@@ -159,6 +151,7 @@ function Replies({ uid, voteId, blocked }: { uid: string; voteId: string; blocke
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [reporting, setReporting] = useState<HowlReply | null>(null);
+  const [menuFor, setMenuFor] = useState<HowlReply | null>(null);
   const busyRef = useRef(false);
 
   async function run(action: () => Promise<unknown>, after?: () => void) {
@@ -189,13 +182,19 @@ function Replies({ uid, voteId, blocked }: { uid: string; voteId: string; blocke
       {!value && !failed && <p role="status" className="text-[14px] font-extrabold text-brown-mid">Loading…</p>}
       {value?.filter((r) => !blocked.has(r.uid)).map((r) => (
         <div key={r.id} className="space-y-1">
-          <Author uid={r.uid} dogName={r.dogName} photoUrl={r.photoUrl} hint={ago(r.createdAtMs)} />
-          <p className="break-words text-[15px] font-bold text-brown">{r.text}</p>
-          {r.uid === uid
-            ? <button type="button" className={BUTTON} disabled={busy} onClick={() => void run(() => deleteHowlReply(voteId, r.id))}>Delete reply</button>
-            : <button type="button" className={BUTTON} aria-haspopup="dialog" onClick={() => setReporting(r)}>Report reply</button>}
+          <div className="flex items-center gap-2">
+            <Author uid={r.uid} dogName={r.dogName} photoUrl={r.photoUrl} hint={ago(r.createdAtMs)} size={28} />
+            <MoreButton label={`More options for ${r.dogName}’s reply`} onClick={() => setMenuFor(r)} />
+          </div>
+          <p className={MESSAGE}>{r.text}</p>
         </div>
       ))}
+      <ActionMenu
+        open={!!menuFor} title="More options" onClose={() => setMenuFor(null)}
+        items={!menuFor ? [] : menuFor.uid === uid
+          ? [{ key: 'delete', label: 'Delete reply', icon: 'close', danger: true, onPress: () => { if (!busy) void run(() => deleteHowlReply(voteId, menuFor.id)); } }]
+          : [{ key: 'report', label: 'Report reply', icon: 'alert', onPress: () => setReporting(menuFor) }]}
+      />
       <label className={LABEL} htmlFor={`reply-${voteId}`}>Your reply (public to signed-in members)</label>
       <textarea id={`reply-${voteId}`} value={text} onChange={(e) => setText(e.target.value)} maxLength={REPLY_MAX} rows={2} className={INPUT} />
       <FormError>{error}</FormError>

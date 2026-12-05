@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
 import { Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
+import * as Haptics from 'expo-haptics';
 import { colors } from '../../constants/theme';
 import { Heading, PaperButton, Slip, type } from '../pack/kit';
 import LostAlertCard from '../LostAlertCard';
@@ -15,6 +16,19 @@ import { loadCategoryCounts, loadLostAlerts, markCategorySeen, readSeen, type Ci
 import { getBlockedUserIds } from '../../lib/blocks';
 import { filterTitle, gridNewTotal } from '../../../shared/cityFeed';
 import type { CategoryCounts, FeedFilter, PostTemplate } from '../../../shared/cityFeed';
+import { liveArrivals } from '../../../shared/postCards';
+
+// Lost-dog alerts already seen this app session, per member and city: each buzzes
+// once at most, and what the first load finds is already showing.
+const seenAlerts = new Map<string, Set<string>>();
+
+/** One light tap when a new lost dog turns up while the member is here. */
+function buzzForArrivals(key: string, alerts: CityLostAlert[]) {
+  const known = seenAlerts.get(key) ?? null;
+  const lostIds = alerts.filter((a) => a.data.status !== 'found').map((a) => a.id);
+  if (liveArrivals(known, lostIds).length) Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+  seenAlerts.set(key, new Set([...(known ?? []), ...alerts.map((a) => a.id)]));
+}
 
 interface Props {
   uid: string;
@@ -66,7 +80,12 @@ export default function FrontScreen({
         try {
           const blocked = await getBlockedUserIds(uid);
           // On its own, so a failed count never hides a lost dog.
-          void loadLostAlerts(city, blocked).then((alerts) => { if (active) setLost(alerts); });
+          let unread = false;
+          void loadLostAlerts(city, blocked, Date.now(), () => { unread = true; }).then((alerts) => {
+            if (!active) return;
+            setLost(alerts);
+            if (!unread) buzzForArrivals(`${uid}.${city}`, alerts);
+          });
           const next = await loadCategoryCounts(city, uid, await readSeen(), blocked);
           if (active) setCounts(withRead(next, filterRef.current));
         } catch (error) {

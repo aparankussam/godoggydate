@@ -14,7 +14,13 @@ export const MAPKIT_ERROR_EVENT = 'gdd:mapkit-error';
 export interface MKCoordinate { latitude: number; longitude: number }
 export interface MKPlace { id?: string | null; name?: string | null; formattedAddress?: string | null; coordinate: MKCoordinate }
 export interface MKAutocompleteResult { id?: string | null; displayLines: string[]; coordinate?: MKCoordinate | null }
-export interface MKMap { showItems(items: unknown[]): void; removeAnnotations(items: unknown[]): void; destroy(): void }
+export interface MKAnnotation { coordinate: MKCoordinate }
+export interface MKMap {
+  showItems(items: MKAnnotation[]): void;
+  removeAnnotations(items: MKAnnotation[]): void;
+  convertCoordinateToPointOnPage(coordinate: MKCoordinate): { x: number; y: number };
+  destroy(): void;
+}
 /** MapKit JS 5 answers through a callback only: without one it throws, and it returns a request number, not a promise. */
 type Done<T> = (error: Error | null, data: T) => void;
 export const answer = <T>(call: (done: Done<T>) => void) =>
@@ -25,7 +31,7 @@ export interface MapKit {
   addEventListener(type: 'error', listener: () => void): void;
   Map: new (element: HTMLElement) => MKMap;
   Coordinate: new (latitude: number, longitude: number) => MKCoordinate;
-  MarkerAnnotation: new (coordinate: MKCoordinate, options: { title: string }) => unknown;
+  MarkerAnnotation: new (coordinate: MKCoordinate, options: { title: string; glyphText?: string; displayPriority?: number }) => MKAnnotation;
   PlaceLookup: new () => { getPlace(id: string, done: Done<MKPlace>): number };
   Search: new (options?: object) => {
     autocomplete(query: string, done: Done<{ results: MKAutocompleteResult[] }>, options?: object): number;

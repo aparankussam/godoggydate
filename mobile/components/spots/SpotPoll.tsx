@@ -1,16 +1,33 @@
-// A poll: two bars per business, wags and growls, scaled to the poll's largest
-// count. The count beside each bar is what screen readers hear.
+// The Sniff Spots list: each place's rank (the number on its pin), score, bar,
+// counts, top howl and your vote. The place page reuses the bar and the button.
+// Mirrors web/components/spots/SpotPoll.tsx.
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { colors } from '../../constants/theme';
-import { Paper, PaperButton, PinkButton, type } from '../pack/kit';
+import { colors, fonts } from '../../constants/theme';
+import { Glyph, Paper, PaperButton, type } from '../pack/kit';
 import type { Howl, PlaceDetails } from '../../lib/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
-import { howlLine, type Spot, type Vote } from '../../../shared/spots';
+import type { Spot } from '../../../shared/spots';
+import { countsLine, scoreLabel } from '../../../shared/spotCards';
 
 /** No `place`: Apple has no details for it, or couldn't be asked. */
-export interface PollRow { spot: Spot; place?: PlaceDetails }
+export interface PollRow { spot: Spot; place?: PlaceDetails; howl?: Howl | null; rank?: number }
+
+/** Green for wags over red for growls; the counts beside it say the numbers. */
+export function ScoreBar({ spot }: { spot: Spot }) {
+  const total = spot.wags + spot.growls;
+  return (
+    <View style={[styles.track, total > 0 && { backgroundColor: colors.danger }]} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+      <View style={[styles.fill, { width: `${total ? (spot.wags / total) * 100 : 0}%` }]} />
+    </View>
+  );
+}
+
+export function VoteButton({ voted, name, onPress }: { voted?: Howl['vote']; name: string; onPress: () => void }) {
+  const label = voted ? `You ${voted === 'wag' ? 'wagged' : 'growled'}. Edit` : 'Wag or Growl';
+  return <PaperButton small label={label} icon={voted ? 'pencil-outline' : 'paw'} accessibilityLabel={`${label}, ${name}`} onPress={onPress} />;
+}
 
 interface Props {
   rows: PollRow[];
@@ -19,56 +36,54 @@ interface Props {
   showType?: boolean;
   /** With any block, no howl count is named. */
   hasBlocks?: boolean;
-  /** Without it (an unfinished profile) the poll is read only. */
-  onVote?: (row: PollRow, vote?: Vote) => void;
-}
-
-function Bar({ count, most, word, color }: { count: number; most: number; word: string; color: string }) {
-  const label = `${count} ${word}${count === 1 ? '' : 's'}`;
-  return (
-    <View style={styles.barRow} accessible accessibilityLabel={label}>
-      <View style={styles.track}><View style={[styles.fill, { width: `${(count / most) * 100}%`, backgroundColor: color }]} /></View>
-      <Text style={[type.small, styles.count]}>{label}</Text>
-    </View>
-  );
+  /** Without it (an unfinished profile) the list is read only. */
+  onVote?: (row: PollRow) => void;
 }
 
 export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Props) {
-  const most = Math.max(1, ...rows.flatMap((r) => [r.spot.wags, r.spot.growls]));
   return (
     <>
       {rows.map((row) => {
-        const { spot, place } = row;
-        const voted = mine.get(spot.id)?.vote;
-        const name = place?.name ?? 'this listing';
-        const howls = howlLine(spot, hasBlocks);
-        const openPlace = () => router.push({ pathname: '/places/[id]', params: { id: spot.id } });
+        const { spot, place, howl, rank } = row;
+        const name = place?.name ?? 'Details unavailable';
+        const counts = countsLine(spot, hasBlocks);
+        const quote = howl ? `“${howl.howl}” by ${howl.dogName}${howl.upvotes ? `, ${howl.upvotes} ${howl.upvotes === 1 ? 'bone' : 'bones'}` : ''}` : '';
+        const spoken = [rank && `Number ${rank}`, showType && PLACE_CATEGORIES[spot.category]?.label, name, place?.address, scoreLabel(spot), counts, quote]
+          .filter(Boolean).join(', ');
         return (
           <Paper key={spot.id} style={styles.card}>
-            {showType && <Text style={type.small}>{PLACE_CATEGORIES[spot.category]?.label}</Text>}
             <Pressable
-              style={styles.name} accessibilityRole="link"
-              onPress={openPlace}
+              style={styles.body} accessibilityRole="link" accessibilityLabel={spoken}
+              onPress={() => router.push({ pathname: '/places/[id]', params: { id: spot.id } })}
             >
-              <Text style={[type.strong, styles.link]}>{place?.name ?? 'Details unavailable'}</Text>
-              <Text style={type.small}>{place?.address ?? 'Apple Maps has no details for this one right now.'}</Text>
-            </Pressable>
-            <Bar count={spot.wags} most={most} word="wag" color={colors.success} />
-            <Bar count={spot.growls} most={most} word="growl" color={colors.danger} />
-            {onVote && (voted ? (
-              <PaperButton
-                small label={`You ${voted === 'wag' ? 'wagged' : 'growled'}. Edit`} icon="pencil-outline"
-                accessibilityLabel={`Edit your vote on ${name}`} onPress={() => onVote(row)}
-              />
-            ) : (
-              <View style={styles.buttons}>
-                <PaperButton small label="Wag" icon="thumb-up-outline" accessibilityLabel={`Wag at ${name}`} onPress={() => onVote(row, 'wag')} style={styles.button} />
-                <PaperButton small label="Growl" icon="thumb-down-outline" accessibilityLabel={`Growl at ${name}`} onPress={() => onVote(row, 'growl')} style={styles.button} />
+              <View style={styles.head}>
+                {!!rank && <View style={styles.rank}><Text style={styles.rankText} allowFontScaling={false}>{rank}</Text></View>}
+                <View style={styles.grow}>
+                  {showType && <Text style={type.small}>{PLACE_CATEGORIES[spot.category]?.label}</Text>}
+                  <Text style={type.strong}>{name}</Text>
+                  <Text style={type.small}>{place?.address ?? 'Apple Maps has no details for this one right now.'}</Text>
+                </View>
+                <Text style={styles.score}>{scoreLabel(spot)}</Text>
               </View>
-            ))}
-            {howls.link ? (
-              <PinkButton small label={howls.text} accessibilityLabel={`${howls.text}, ${name}`} onPress={openPlace} />
-            ) : <Text style={type.small}>{howls.text}</Text>}
+              <ScoreBar spot={spot} />
+              <Text style={type.small}>{counts}</Text>
+              {!!howl && (
+                <View style={styles.quote}>
+                  <Text style={styles.howl} numberOfLines={3}>“{howl.howl}”</Text>
+                  <View style={styles.by}>
+                    <Text style={[type.small, styles.shrink]}>{howl.dogName}</Text>
+                    {howl.upvotes > 0 && (
+                      <>
+                        <Text style={type.small}>·</Text>
+                        <Glyph name="bone" size={14} color={colors.brownMid} />
+                        <Text style={type.small}>{howl.upvotes}</Text>
+                      </>
+                    )}
+                  </View>
+                </View>
+              )}
+            </Pressable>
+            {onVote && <VoteButton voted={mine.get(spot.id)?.vote} name={name} onPress={() => onVote(row)} />}
           </Paper>
         );
       })}
@@ -78,12 +93,16 @@ export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Pr
 
 const styles = StyleSheet.create({
   card: { gap: 8 },
-  name: { minHeight: 44, justifyContent: 'center' },
-  link: { textDecorationLine: 'underline' },
-  barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  track: { flex: 1, height: 14, borderWidth: 1.5, borderColor: colors.ink, borderRadius: 7, overflow: 'hidden' },
-  fill: { height: '100%' },
-  count: { minWidth: 70 },
-  buttons: { flexDirection: 'row', gap: 8 },
-  button: { flex: 1 },
+  body: { gap: 8, minHeight: 44 },
+  head: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
+  rank: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
+  rankText: { fontFamily: fonts.black, fontSize: 14, color: colors.cream },
+  grow: { flex: 1 },
+  shrink: { flexShrink: 1 },
+  score: { fontFamily: fonts.black, fontSize: 17, color: colors.ink },
+  track: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.creamDark },
+  fill: { height: '100%', backgroundColor: colors.success },
+  quote: { borderLeftWidth: 2, borderColor: colors.primary, paddingLeft: 10, gap: 2 },
+  howl: { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink },
+  by: { flexDirection: 'row', alignItems: 'center', gap: 4 },
 });

@@ -70,6 +70,16 @@
       ]
     },
     {
+      "collectionGroup": "spotVotes",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "spotId", "order": "ASCENDING" },
+        { "fieldPath": "upvotes", "order": "DESCENDING" },
+        { "fieldPath": "createdAtMs", "order": "DESCENDING" },
+        { "fieldPath": "howl", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "packDays",
       "queryScope": "COLLECTION",
       "fields": [

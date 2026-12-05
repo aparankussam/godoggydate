@@ -3,9 +3,12 @@
 // the author's edit and delete.
 
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, StyleSheet, Text, TextInput, View } from 'react-native';
 import { colors } from '../../constants/theme';
-import { Heading, Paper, PaperButton, PinkButton, Slip, Tag, type } from '../pack/kit';
+import { Heading, Paper, PaperButton, PinkButton, Slip, type } from '../pack/kit';
+import ActionSheet, { type ActionItem } from '../neighbarkhood/ActionSheet';
+import { Avatar, IconAction, message, MoreButton, Tag } from '../neighbarkhood/CardParts';
+import { ago } from '../neighbarkhood/PostCard';
 import { formStyles } from '../neighbarkhood/templates';
 import Sheet from './Sheet';
 import { confirmDeleteVote } from './VoteSheet';
@@ -91,6 +94,8 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [disputing, setDisputing] = useState(false);
+  const [menu, setMenu] = useState(false);
+  const [menuFor, setMenuFor] = useState<HowlReply | null>(null); // a reply's "⋯"
   const busyRef = useRef(false); // state alone lets a same-frame double tap through
 
   useEffect(() => {
@@ -144,57 +149,67 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
   ]);
 
   // The count includes blocked members' replies, so with any block it isn't shown.
-  const repliesLabel = replyCount > 0 && blocked.size === 0 ? `Replies · ${replyCount}` : 'Reply';
+  const count = blocked.size === 0 ? replyCount : 0;
+
+  const items: ActionItem[] = own ? [
+    { key: 'edit', label: 'Edit', icon: 'pencil-outline', onPress: () => onEdit(howl) },
+    { key: 'delete', label: 'Delete', icon: 'trash-can-outline', danger: true, onPress: () => confirmDeleteVote(howl.spotId, onChanged) },
+  ] : [
+    {
+      key: 'report', label: `Report or block ${howl.dogName}’s human`, icon: 'flag', danger: true,
+      onPress: () => openReportSheet({ reporterId: uid, targetUserId: howl.uid, source: 'howl', voteId: howl.id }, { name: howl.dogName }),
+    },
+    { key: 'dispute', label: 'Dispute this howl', icon: 'help-circle-outline', onPress: () => setDisputing(true) },
+  ];
+
+  const replyItems = (r: HowlReply): ActionItem[] => (r.uid === uid
+    ? [{ key: 'delete', label: 'Delete reply', icon: 'trash-can-outline', danger: true, onPress: () => removeReply(r.id) }]
+    : [{
+      key: 'report', label: 'Report reply', icon: 'flag', danger: true,
+      onPress: () => openReportSheet({ reporterId: uid, targetUserId: r.uid, source: 'howlReply', voteId: howl.id, messageId: r.id }, { name: r.dogName }),
+    }]);
 
   return (
     <Paper style={styles.card}>
       <View style={styles.head}>
-        {!!howl.photoUrl && <Image source={{ uri: howl.photoUrl }} style={styles.photo} />}
-        <Text style={[type.strong, styles.grow]}>{howl.dogName}</Text>
-        <Tag label={howl.vote === 'wag' ? 'Wag' : 'Growl'} icon={howl.vote === 'wag' ? 'thumb-up-outline' : 'thumb-down-outline'} />
+        <Avatar src={howl.photoUrl} name={howl.dogName} size={40} />
+        <View style={styles.grow}>
+          <Text style={type.strong}>{howl.dogName}</Text>
+          <Text style={type.small}>{ago(howl.createdAtMs)}</Text>
+        </View>
+        <Tag tone={howl.vote === 'wag' ? 'green' : 'red'} label={howl.vote === 'wag' ? 'Wag' : 'Growl'} icon={howl.vote === 'wag' ? 'paw' : 'alert'} />
       </View>
-      {!!howl.howl && <Text style={type.body}>{howl.howl}</Text>}
+      {!!howl.howl && <Text style={message}>{howl.howl}</Text>}
       {howl.edits.map((e, i) => (
         <View key={i}>
-          <Text style={type.body}>{EDIT_PREFIX} {e.text}</Text>
+          <Text style={message}><Text style={type.strong}>{EDIT_PREFIX}</Text> {e.text}</Text>
           <Text style={type.small}>{new Date(e.atMs).toLocaleDateString()}</Text>
         </View>
       ))}
-      <View style={styles.buttons}>
-        <PaperButton
-          small label={`Upvote · ${upvotes}`} icon="arrow-up-bold-outline" selected={!!upvoted}
+      <View style={styles.actions}>
+        <IconAction
+          icon="bone" label="Upvote" count={upvotes} pressed={!!upvoted}
           disabled={upvoted === null || busy || ((own || !canTalk) && !upvoted)} onPress={() => void toggleUpvote()}
         />
-        <PaperButton small label={repliesLabel} icon="comment-outline" expanded={!!replies} disabled={busy} onPress={() => (replies ? setReplies(null) : void openReplies())} />
-        {own ? (
-          <>
-            <PaperButton small label="Edit" icon="pencil-outline" onPress={() => onEdit(howl)} />
-            <PaperButton small label="Delete" icon="trash-can-outline" onPress={() => confirmDeleteVote(howl.spotId, onChanged)} />
-          </>
-        ) : (
-          <>
-            <PaperButton
-              small label="Report" icon="flag-outline" accessibilityLabel={`Report or block ${howl.dogName}’s human`}
-              onPress={() => openReportSheet({ reporterId: uid, targetUserId: howl.uid, source: 'howl', voteId: howl.id }, { name: howl.dogName })}
-            />
-            <PaperButton small label="Dispute" onPress={() => setDisputing(true)} />
-          </>
-        )}
+        <IconAction
+          icon="comment-outline" label={count ? 'Replies' : 'Reply'} count={count} expanded={!!replies} disabled={busy}
+          onPress={() => (replies ? setReplies(null) : void openReplies())}
+        />
+        <MoreButton label={`More options for ${howl.dogName}’s howl`} onPress={() => setMenu(true)} />
       </View>
       {replies && (
         <View style={styles.replies}>
           {replies.map((r) => (
             <View key={r.id} style={styles.reply}>
-              <Text style={type.strong}>{r.dogName}</Text>
-              <Text style={type.body}>{r.text}</Text>
-              {r.uid === uid ? (
-                <PaperButton small label="Delete reply" disabled={busy} onPress={() => removeReply(r.id)} />
-              ) : (
-                <PaperButton
-                  small label="Report" icon="flag-outline" accessibilityLabel={`Report or block ${r.dogName}’s human`}
-                  onPress={() => openReportSheet({ reporterId: uid, targetUserId: r.uid, source: 'howlReply', voteId: howl.id, messageId: r.id }, { name: r.dogName })}
-                />
-              )}
+              <View style={styles.head}>
+                <Avatar src={r.photoUrl} name={r.dogName} size={28} />
+                <View style={styles.grow}>
+                  <Text style={type.strong}>{r.dogName}</Text>
+                  <Text style={type.small}>{ago(r.createdAtMs)}</Text>
+                </View>
+                <MoreButton label={`More options for ${r.dogName}’s reply`} onPress={() => setMenuFor(r)} />
+              </View>
+              <Text style={message}>{r.text}</Text>
             </View>
           ))}
           {canTalk ? (
@@ -209,6 +224,8 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
           ) : <Text style={type.small}>Finish your dog’s profile to reply.</Text>}
         </View>
       )}
+      <ActionSheet visible={menu} title="More options" items={items} onClose={() => setMenu(false)} />
+      <ActionSheet visible={!!menuFor} title="More options" items={menuFor ? replyItems(menuFor) : []} onClose={() => setMenuFor(null)} />
       <Sheet visible={disputing} onClose={() => setDisputing(false)}>
         <DisputeForm voteId={howl.id} onClose={() => setDisputing(false)} />
       </Sheet>
@@ -268,9 +285,9 @@ const styles = StyleSheet.create({
   list: { gap: 10 },
   card: { gap: 8 },
   head: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  photo: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: colors.ink },
-  grow: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
+  actions: { flexDirection: 'row', alignItems: 'center', gap: 4, marginHorizontal: -8 },
   buttons: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   replies: { gap: 10, paddingLeft: 12, borderLeftWidth: 2, borderColor: colors.ink },
-  reply: { gap: 4, alignItems: 'flex-start' },
+  reply: { gap: 4 },
 });
