@@ -78,7 +78,7 @@ export default function Landing({
     let active = true;
     getBlockedUserIds(uid)
       .then((blocked) => loadFreshBarks(city, blocked))
-      .then((posts) => { if (active) setBarks(posts); })
+      .then(({ open }) => { if (active) setBarks(open.slice(0, 4)); })
       .catch(() => { /* the strip stays hidden */ });
     return () => { active = false; };
   }, [uid, city]);

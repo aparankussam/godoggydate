@@ -2,7 +2,8 @@
 // Today's drop, the one card stack on the Discover landing: which dogs and Pack
 // Days go in, what a card says, and what shows when it runs out.
 
-import { cautionCountOf, type CompatibilityResult } from './utils/matchingEngine';
+import { cautionCountOf } from './utils/matchingEngine';
+import type { CompatibilityResult } from './types';
 import { isPast, sameCity, spotsLeft, type PackDay } from './packDay';
 import { radiusText } from './discoverLanding';
 

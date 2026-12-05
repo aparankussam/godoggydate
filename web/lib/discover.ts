@@ -576,6 +576,8 @@ export interface DiscoverDeck {
   beyondRadiusCount: number;
   /** Distances of those not swiped yet: what "Start sniffing" would widen to. */
   beyondRadiusMiles: number[];
+  /** Up to 5 of those, nearest first: Today's drop when nobody is in range. */
+  fartherDogs: DiscoverFeedDog[];
   /** Real dogs found for the viewer's state/area at all (any distance). */
   candidateCount: number;
   /** When the dog list was read from the server. */
@@ -624,6 +626,7 @@ export async function loadDiscoverDeck(
   const isKnown = (miles: number) => typeof miles === 'number' && miles >= 0;
   let beyondRadiusCount = 0;
   const beyondRadiusMiles: number[] = [];
+  const farther: { dog: (typeof candidates.dogs)[number]; miles: number }[] = [];
   let seenCount = 0;
   let seenWithinCount = 0;
   const skippedIds: string[] = [];
@@ -639,7 +642,10 @@ export async function loadDiscoverDeck(
       else {
         beyondRadiusCount += 1;
         const swipe = swipes.get(dog.id);
-        if (!swipe || isExpiredSkip(swipe.action, swipe.at)) beyondRadiusMiles.push(miles);
+        if (!swipe || isExpiredSkip(swipe.action, swipe.at)) {
+          beyondRadiusMiles.push(miles);
+          farther.push({ dog, miles });
+        }
       }
     } else {
       locality = sharedPlace(viewerCity, viewerState, dog);
@@ -680,6 +686,10 @@ export async function loadDiscoverDeck(
     skippedIds,
     beyondRadiusCount,
     beyondRadiusMiles,
+    fartherDogs: farther
+      .sort((a, b) => a.miles - b.miles)
+      .slice(0, 5)
+      .map(({ dog }) => toFeedDog(baseDog, dog, false, 'near')),
     candidateCount: candidates.dogs.length,
     fetchedAt: candidates.at,
   };

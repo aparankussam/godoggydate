@@ -107,6 +107,8 @@ export interface DiscoverFeedResult {
   beyondRadiusCount: number;
   /** Their distances: what "Start sniffing" would widen to. */
   beyondRadiusMiles: number[];
+  /** Up to 5 of those, nearest first: Today's drop when nobody is in range. */
+  fartherDogs: DiscoverDog[];
   /** Dogs in range already swiped (with a radius, only measured ones). */
   seenCount: number;
   /** Dogs in range that a skip is hiding ("Sniff again"). */
@@ -253,7 +255,7 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], seenCount: 0, skippedIds: [], returningCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], fartherDogs: [], seenCount: 0, skippedIds: [], returningCount: 0 };
   if (!userId) return nothing;
 
   const { db } = getFirebase();
@@ -276,6 +278,7 @@ export async function fetchDiscoverFeed(
 
   const viewer = viewerPlace(currentSaved);
   const beyondRadiusMiles: number[] = [];
+  const farther: DiscoverDog[] = [];
   const skippedIds: string[] = [];
   let seenCount = 0;
   const ranked: { dog: DiscoverDog; locality: Locality; returning: boolean }[] = [];
@@ -299,7 +302,10 @@ export async function fetchDiscoverFeed(
     if (typeof dog.distanceMiles !== 'number') {
       locality = unmeasuredLocality(viewer, saved);
     } else if (applyRadius && dog.distanceMiles > radiusMiles) {
-      if (!swipe || returning) beyondRadiusMiles.push(dog.distanceMiles);
+      if (!swipe || returning) {
+        beyondRadiusMiles.push(dog.distanceMiles);
+        farther.push({ ...dog, locality: 'near' });
+      }
       locality = null;
     }
     if (!locality) continue;
@@ -321,7 +327,8 @@ export async function fetchDiscoverFeed(
   const dogs = ranked.sort((a, b) => compareRanked(rankOf(a), rankOf(b))).map((r) => r.dog);
 
   const returningCount = ranked.filter((r) => r.returning).length;
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, seenCount, skippedIds, returningCount };
+  const fartherDogs = farther.sort((a, b) => (a.distanceMiles ?? 0) - (b.distanceMiles ?? 0)).slice(0, 5);
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, fartherDogs, seenCount, skippedIds, returningCount };
 }
 
 /**

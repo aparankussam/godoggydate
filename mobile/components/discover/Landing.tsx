@@ -104,7 +104,7 @@ export default function Landing({
       if (city) {
         getBlockedUserIds(uid)
           .then((blocked) => loadFreshBarks(city, blocked))
-          .then((posts) => { if (active) setBarks(posts); })
+          .then(({ open }) => { if (active) setBarks(open.slice(0, 4)); })
           .catch(() => { /* the strip stays as it was */ });
       }
       return () => { active = false; setFocused(false); };
