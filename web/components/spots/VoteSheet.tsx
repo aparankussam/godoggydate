@@ -1,19 +1,25 @@
 'use client';
 // web/components/spots/VoteSheet.tsx
-// Wag or growl, with a howl: a first vote, or an edit to yours. Also the
+// Two big buttons, Wag or Growl, with a howl: a first vote, or an edit to yours. Also the
 // "already suggested" pop-up, which is this with another title.
 // Mirrors mobile/components/spots/VoteSheet.tsx.
 
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import ConfirmDialog from '../neighbarkhood/ConfirmDialog';
-import { FormError, INPUT, LABEL, RadioChips } from '../neighbarkhood/formParts';
+import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
+import { Icon } from '../icons';
 import SpotMap from './SpotMap';
 import { useMyVote, useSpotDetails, useWatch } from './hooks';
 import { deleteSpotVote, editSpotVote, voteSpot, watchSpot } from '../../lib/spots';
 import { placeErrorMessage } from '../../lib/places';
 import { HOWL_MAX, HOWL_PROMPT, validateHowl, type Spot, type Vote } from '../../../shared/spots';
+import { sendVoteLabel } from '../../../shared/spotCards';
+import { TAG_COLORS } from '../../../shared/postCards';
 
-export const VOTE_OPTIONS: ReadonlyArray<{ value: Vote; label: string }> = [{ value: 'wag', label: 'Wag' }, { value: 'growl', label: 'Growl' }];
+const VOTES = [
+  { value: 'wag', label: 'Wag', icon: 'paw', color: TAG_COLORS.green },
+  { value: 'growl', label: 'Growl', icon: 'emoticon-angry-outline', color: TAG_COLORS.red },
+] as const;
 
 /** A modal form over the page. Escape closes it. */
 export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -71,7 +77,7 @@ export default function VoteSheet({ uid, spotId, initial, title, onClose }: {
   }
 
   function submit() {
-    if (!vote) { setError('Pick wag or growl.'); return; }
+    if (!vote) return;
     const checked = validateHowl(text, HOWL_MAX);
     if ('message' in checked) { setError(checked.message); return; }
     if (mine && !checked.value && vote === mine.vote) { setError('Change your vote or add a comment.'); return; }
@@ -95,7 +101,21 @@ export default function VoteSheet({ uid, spotId, initial, title, onClose }: {
       )}
       {mine === undefined ? <p role="status" className="text-[14px] font-extrabold text-brown-mid">Loading…</p> : (
         <>
-          <RadioChips<Vote> label="Your vote" options={VOTE_OPTIONS} value={vote} onChange={setPicked} />
+          <div role="group" aria-label="Your vote" className="grid grid-cols-2 gap-3">
+            {VOTES.map((o) => {
+              const on = vote === o.value;
+              return (
+                <button
+                  key={o.value} type="button" aria-pressed={on} onClick={() => setPicked(o.value)}
+                  className="flex min-h-[96px] flex-col items-center justify-center gap-1 rounded-2xl border-[3px] text-[18px] font-black"
+                  style={{ borderColor: o.color.text, backgroundColor: on ? o.color.text : o.color.bg, color: on ? '#fff' : o.color.text }}
+                >
+                  <Icon name={o.icon} size={32} />
+                  {o.label}
+                </button>
+              );
+            })}
+          </div>
           <label className={LABEL} htmlFor="spot-howl">{HOWL_PROMPT}</label>
           <textarea id="spot-howl" value={text} onChange={(e) => setText(e.target.value)} maxLength={HOWL_MAX} rows={3} className={INPUT} />
           <p className="text-[13px] font-bold text-brown-mid">
@@ -107,8 +127,8 @@ export default function VoteSheet({ uid, spotId, initial, title, onClose }: {
       )}
       <FormError>{error}</FormError>
       <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={submit} disabled={busy || mine === undefined} className="btn-primary min-h-[44px] flex-1 px-5 py-2 disabled:opacity-50">
-          {busy ? 'Saving…' : mine ? 'Save' : 'Vote'}
+        <button type="button" onClick={submit} disabled={busy || !vote || mine === undefined} className="btn-primary min-h-[44px] flex-1 px-5 py-2 disabled:opacity-50">
+          {busy ? 'Sending…' : sendVoteLabel(vote)}
         </button>
         <button type="button" onClick={onClose} className="btn-secondary min-h-[44px] px-4 py-2 text-[15px]">Not now</button>
       </div>

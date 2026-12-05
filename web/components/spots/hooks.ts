@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { BLOCKS_CHANGED_EVENT, getBlockedUserIds } from '../../lib/blocks';
-import { lookupSpots, watchVote, type PlaceInfo } from '../../lib/spots';
+import { lookupSpots, topHowl, watchVote, type PlaceInfo } from '../../lib/spots';
 import { spotVoteId, type Spot, type SpotVote } from '../../../shared/spots';
 
 /** A live Firestore read. `value` is undefined until it arrives. */
@@ -67,4 +67,19 @@ export function useSpotDetails(spots: Spot[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key, version]);
   return { ...state, retry: () => setVersion((v) => v + 1) };
+}
+
+/** The howl a list card quotes; null while reading, without one, or if the read fails. */
+export function useTopHowl(spot: Spot, blocked: Set<string> | null): SpotVote | null {
+  const [state, setState] = useState<{ id: string; howl: SpotVote | null }>({ id: spot.id, howl: null });
+  useEffect(() => {
+    if (!blocked || spot.howls === 0) { setState({ id: spot.id, howl: null }); return undefined; }
+    let active = true;
+    void topHowl(spot.id, blocked)
+      .catch(() => { console.warn('Sniff Spots top howl unavailable'); return null; })
+      .then((howl) => { if (active) setState({ id: spot.id, howl }); });
+    return () => { active = false; };
+  }, [spot.id, spot.howls, spot.wags, spot.growls, blocked]);
+  // A howl by someone just blocked goes at once.
+  return state.id === spot.id && state.howl && blocked && !blocked.has(state.howl.uid) ? state.howl : null;
 }

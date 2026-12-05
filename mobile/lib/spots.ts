@@ -9,7 +9,7 @@ import { canLookUp, lookup } from '../modules/apple-place-search';
 import { getFirebase } from './firebase';
 import { makeSpotDetails, type PlaceDetails } from './spotDetails';
 import type { PlaceCategory } from '../../shared/places';
-import { rankSpots, SPOT_DETAILS_MAX, sortHowls } from '../../shared/spots';
+import { rankSpots, SPOT_DETAILS_MAX, sortHowls, spotVoteId } from '../../shared/spots';
 import type { Spot, SpotReply, SpotVote, Vote } from '../../shared/spots';
 
 export type { PlaceDetails };
@@ -74,6 +74,22 @@ export async function listHowls(spotId: string, blocked: ReadonlySet<string>): P
   // shortcut: reads every vote on the business; page by upvotes once that gets slow.
   const snap = await getDocs(query(collection(getFirebase().db, 'spotVotes'), where('spotId', '==', spotId)));
   return sortHowls(snap.docs.map((d) => toHowl(d.id, d.data())).filter((v) => !blocked.has(v.uid))) as Howl[];
+}
+
+/** The most upvoted howl on a business, skipping blocked members; one read without blocks. */
+export async function topHowl(spotId: string, blocked: ReadonlySet<string>): Promise<Howl | null> {
+  // shortcut: with blocks, looks only at the top 10; page further if one member blocks that many howlers.
+  const snap = await getDocs(query(
+    collection(getFirebase().db, 'spotVotes'), where('spotId', '==', spotId), where('howl', '>', ''),
+    orderBy('upvotes', 'desc'), orderBy('createdAtMs', 'desc'), orderBy('howl', 'desc'), limit(blocked.size ? 10 : 1),
+  ));
+  return snap.docs.map((d) => toHowl(d.id, d.data())).find((v) => !blocked.has(v.uid)) ?? null;
+}
+
+/** This member's vote on one business. */
+export async function getMyVote(uid: string, spotId: string): Promise<Howl | null> {
+  const snap = await getDoc(doc(getFirebase().db, 'spotVotes', spotVoteId(uid, spotId)));
+  return snap.exists() ? toHowl(snap.id, snap.data()) : null;
 }
 
 export async function listReplies(voteId: string, blocked: ReadonlySet<string>): Promise<HowlReply[]> {

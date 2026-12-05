@@ -16,7 +16,7 @@ registerHooks({
 });
 const { CONTENT_FILTER_MESSAGE } = await import('./contentFilter.ts');
 const {
-  duplicateLine, hasWords, HOWL_MAX, HOWL_PROMPT, howlLine, rankSpots, sortHowls, SPOT_CONTACT_MESSAGE, spotVoteId, tally, validateHowl,
+  duplicateLine, hasWords, HOWL_MAX, HOWL_PROMPT, rankSpots, sortHowls, SPOT_CONTACT_MESSAGE, spotVoteId, tally, validateHowl,
 } = await import('./spots.ts');
 
 test('tally moves a vote without drifting', () => {
@@ -46,16 +46,6 @@ test('howls: most upvoted first, newest breaks a tie, wordless votes dropped', (
 
 test('a vote has words once it carries a howl or an edit', () => {
   assert.deepEqual([{ howl: '', edits: [] }, {}, { howl: 'x' }, { howl: '', edits: [1] }].map(hasWords), [false, false, true, true]);
-});
-
-test('the list’s howl line, with and without a stored count', () => {
-  assert.deepEqual(howlLine({ howls: 3, wags: 3, growls: 0 }, true), { text: 'See howls', link: true });
-  const line = (howls: number | undefined, wags = 1) => howlLine({ howls, wags, growls: 0 });
-  assert.deepEqual(line(0), { text: 'No howls yet', link: false });
-  assert.deepEqual(line(1), { text: '1 howl · See all', link: true });
-  assert.deepEqual(line(4), { text: '4 howls · See all', link: true });
-  assert.deepEqual(line(undefined), { text: 'See howls', link: true });
-  assert.deepEqual(line(undefined, 0), { text: 'No howls yet', link: false });
 });
 
 test('howl text is trimmed, capped and filtered', () => {

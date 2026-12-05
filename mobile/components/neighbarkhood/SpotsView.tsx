@@ -1,8 +1,9 @@
-// The Pack tab's Sniff Spots view: type tiles, a poll of the city's businesses
-// and suggesting one; howls are on each place's page. The tab owns the scrolling and pull to refresh.
-// Every list of names sits with an Apple map (Apple's license).
+// The Pack tab's Sniff Spots view: type tiles, the city's ranked businesses (a
+// type has a locked Apple map with numbered pins; All has none) and suggesting
+// one; howls are on each place's page. The tab owns the scrolling and pull to refresh.
+// Mirrors web/components/neighbarkhood/SpotsView.tsx.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
@@ -13,12 +14,12 @@ import SpotMap from '../spots/SpotMap';
 import SpotPoll, { type PollRow } from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
 import VoteSheet from '../spots/VoteSheet';
-import { listMyVotes, listSpots, spotPlaces, type Howl, type PlaceDetails } from '../../lib/spots';
-import { getBlockedUserIds } from '../../lib/blocks';
+import { listMyVotes, listSpots, spotPlaces, topHowl, type Howl, type PlaceDetails } from '../../lib/spots';
+import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { placeErrorMessage } from '../../lib/places';
 import { useSession } from '../../lib/session';
 import { placeCityKey, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, type PlaceCategory } from '../../../shared/places';
-import { duplicateLine, SPOT_TOP, type Vote } from '../../../shared/spots';
+import { duplicateLine, SPOT_TOP } from '../../../shared/spots';
 
 // No tile for 'other': those spots still show under All.
 const FILTERS = [
@@ -31,7 +32,7 @@ interface Loaded {
   /** Some listings couldn't be looked up. */
   lookupError: string | null;
 }
-type Open = { kind: 'suggest' } | { kind: 'vote'; spotId: string; place?: PlaceDetails; vote?: Vote; notice?: string };
+type Open = { kind: 'suggest' } | { kind: 'vote'; spotId: string; place?: PlaceDetails; notice?: string };
 
 export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   const { user, profile, profileComplete } = useSession();
@@ -49,6 +50,13 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
 
   const reload = useCallback(() => setVersion((n) => n + 1), []);
 
+  // A block takes effect at once, even if the reload fails: no quote and no howl count until it has answered.
+  useEffect(() => onBlocksChanged(() => {
+    latest.current += 1; // a load already running read the old block list
+    setData((d) => d && { ...d, hasBlocks: true, rows: d.rows.map((r) => ({ ...r, howl: null })) });
+    reload();
+  }), [reload]);
+
   const load = useCallback(async () => {
     if (!uid || !cityKey) return;
     const run = ++latest.current;
@@ -63,8 +71,16 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
       ]);
       const all = lists.flat();
       const shown = filter && !expanded ? all.slice(0, SPOT_TOP) : all;
-      const { found, error } = await spotPlaces(shown);
-      const rows = shown.map((spot) => ({ spot, place: found.get(spot.id) }));
+      const [{ found, error }, howls] = await Promise.all([
+        spotPlaces(shown),
+        // The quote is a bonus: without it (say, its index isn't deployed yet) the card still shows.
+        Promise.all(shown.map((spot) => (spot.howls === 0 ? null : topHowl(spot.id, blocked).catch(() => {
+          console.warn('Sniff Spots top howl unavailable');
+          return null;
+        })))),
+      ]);
+      // All has no map, so no rank to match one.
+      const rows = shown.map((spot, i) => ({ spot, place: found.get(spot.id), howl: howls[i], rank: filter ? i + 1 : undefined }));
       const lookupError = error ? placeErrorMessage(error, 'We couldn’t get these listings from Apple Maps. Try again.') : null;
       if (run === latest.current) setData({ filter, rows, total: all.length, mine, hasBlocks: blocked.size > 0, lookupError });
     } catch (error) {
@@ -89,10 +105,11 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   }
 
   const current = data && data.filter === filter ? data : null;
-  const places = current?.rows.flatMap((r) => (r.place ? [r.place] : [])) ?? [];
+  // A pin keeps its row's rank, even when one above it has no pin.
+  const pins = filter ? current?.rows.flatMap((r) => (r.place && r.rank ? [{ id: r.spot.id, rank: r.rank, place: r.place }] : [])) ?? [] : [];
   const close = () => setOpen(null);
   const saved = () => { close(); reload(); };
-  const vote = (row: PollRow, choice?: Vote) => setOpen({ kind: 'vote', spotId: row.spot.id, place: row.place, vote: choice });
+  const vote = (row: PollRow) => setOpen({ kind: 'vote', spotId: row.spot.id, place: row.place });
 
   return (
     <View style={styles.wrap}>
@@ -130,7 +147,12 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
               <PaperButton small label="Try again" icon="refresh" onPress={() => void load()} />
             </>
           )}
-          {places.length > 0 && <SpotMap places={places} />}
+          {pins.length > 0 && (
+            <SpotMap
+              places={pins.map((p) => p.place)} ranks={pins.map((p) => p.rank)}
+              onOpen={(i) => router.push({ pathname: '/places/[id]', params: { id: pins[i].id } })}
+            />
+          )}
           {current.rows.length === 0 && !failed && (
             <Slip tone="info">{filter ? 'Nobody has suggested one here yet. Be the first.' : 'No spots here yet. Pick a type to suggest one.'}</Slip>
           )}
@@ -159,7 +181,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
         {open?.kind === 'vote' && (
           <VoteSheet
             key={open.spotId} spotId={open.spotId} place={open.place} mine={data?.mine.get(open.spotId)}
-            vote={open.vote} notice={open.notice} onSaved={saved} onClose={close}
+            notice={open.notice} onSaved={saved} onClose={close}
           />
         )}
       </Sheet>

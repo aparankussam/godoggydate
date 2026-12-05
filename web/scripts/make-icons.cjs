@@ -12,7 +12,7 @@ dog email export-variant fire flashlight heart help-circle hospital-box image im
 medal message-text note-edit note-text palette paw pencil phone-alert gesture-tap puzzle star star-outline tennis-ball
 trophy tree microphone sticker-emoji content-cut home school
 view-grid gift handshake chat-question magnify dog-side comment-outline dots-horizontal account-circle hand-pointing-right chat-outline alarm-light camera-outline map-marker-outline plus store
-fire-hydrant home-heart bullhorn medical-bag bed whistle account-heart pin walk hand-back-right eye party-popper check-circle-outline`.split(/\s+/).filter(Boolean);
+fire-hydrant home-heart bullhorn medical-bag bed whistle account-heart pin walk hand-back-right eye party-popper check-circle-outline emoticon-angry-outline directions`.split(/\s+/).filter(Boolean);
 
 const u16 = (o) => buf.readUInt16BE(o), i16 = (o) => buf.readInt16BE(o), u32 = (o) => buf.readUInt32BE(o);
 const tables = {};

@@ -106,16 +106,6 @@ export function hasWords(vote: { howl?: unknown; edits?: unknown[] }): boolean {
   return !!(vote.howl || vote.edits?.length);
 }
 
-/** A listed spot's howl line; `link` when it leads to them. A spot not counted yet gets no number. */
-export function howlLine(spot: { howls?: number; wags: number; growls: number }, hasBlocks = false): { text: string; link: boolean } {
-  const { howls } = spot;
-  if (howls === undefined && spot.wags + spot.growls > 0) return { text: 'See howls', link: true };
-  if (!howls) return { text: 'No howls yet', link: false };
-  // The stored count includes howls a block hides, so with blocks no number is named.
-  if (hasBlocks) return { text: 'See howls', link: true };
-  return { text: `${howls} howl${howls === 1 ? '' : 's'} · See all`, link: true };
-}
-
 /** Votes that said something, most upvoted first, then newest. */
 export function sortHowls(votes: SpotVote[]): SpotVote[] {
   return votes.filter(hasWords)
