@@ -152,3 +152,25 @@ test('new toys strip', () => {
   assert.equal(all.cards.at(-1)?.kind, 'playroom');
   assert.ok(all.cards.every((c) => c.kind !== 'toy' || !c.isNew));
 });
+
+const { pickBark, seeAllBarks, oneToy } = await import('./discoverLanding.ts');
+const p = (id: string, template: 'free_lend' | 'sitter_swap' | 'ask' | 'heads_up') => ({ id, template });
+
+test('the bark shown asks for an answer, else the newest', () => {
+  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'sitter_swap'), p('3', 'ask')])?.id, '2');
+  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'heads_up')])?.id, '1');
+  assert.equal(pickBark([]), null);
+});
+
+test('see all barks', () => {
+  assert.equal(seeAllBarks(4, false), 'See all · 4');
+  assert.equal(seeAllBarks(12, true), 'See all · 12+');
+});
+
+test('one toy', () => {
+  const toys = [{ id: 'barkle' }, { id: 'a' }, { id: 'b' }] as never[];
+  const pick = (earned: string[], done: boolean) => oneToy(toys, earned, done) as { kind: string; toy: { id: string } } | null;
+  assert.equal(pick([], false)?.kind, 'barkle');
+  assert.equal(pick(['a'], true)?.toy.id, 'b');
+  assert.equal(pick(['a', 'b'], true), null);
+});

@@ -4,6 +4,7 @@
 
 import { MAX_TRIES } from './barkle';
 import type { CharmInfo } from './charms';
+import type { PostTemplate } from './cityFeed';
 import { seenAllHeadline } from './seenAll';
 
 /** Exact up to 20, then rounded down, so it never claims more than was loaded. */
@@ -208,4 +209,24 @@ export function toyStrip<T extends CharmInfo>(toys: readonly T[], earned: readon
   }
   if (!untried.length) cards.push({ kind: 'playroom' });
   return { title: untried.length ? 'New toys' : 'Your toys', cards };
+}
+
+const ASKS: readonly PostTemplate[] = ['ask', 'walk_buddy', 'sitter_swap'];
+
+/** The one bark the landing shows: the newest that asks for an answer, else the newest. */
+export function pickBark<T extends { template: PostTemplate }>(open: readonly T[]): T | null {
+  return open.find((p) => ASKS.includes(p.template)) ?? open[0] ?? null;
+}
+
+/** "See all · 4", or "See all · 12+" when the read stopped before the end. */
+export function seeAllBarks(count: number, capped: boolean): string {
+  return `See all · ${countLabel(count)}${capped ? '+' : ''}`;
+}
+
+/** The one toy the landing shows: Barkle until played, then an untried toy. */
+export function oneToy<T extends CharmInfo>(toys: readonly T[], earned: readonly string[], barkleDone: boolean): { kind: 'barkle' | 'toy'; toy: T } | null {
+  const barkle = toys.find((t) => t.id === 'barkle');
+  if (barkle && !barkleDone) return { kind: 'barkle', toy: barkle };
+  const toy = toys.find((t) => t.id !== 'barkle' && !earned.includes(t.id));
+  return toy ? { kind: 'toy', toy } : null;
 }
