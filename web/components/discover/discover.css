@@ -1,0 +1,15 @@
+/* The Discover landing's motion. All of it stops with reduce motion. */
+.radar-pulse { transform-origin: 100px 100px; animation: radar-pulse 3s ease-out infinite; }
+@keyframes radar-pulse {
+  from { transform: scale(0.1); opacity: 0.9; }
+  to { transform: scale(1); opacity: 0; }
+}
+.polaroid-sway { transform-origin: 50% 0; animation: polaroid-sway 5s ease-in-out infinite; }
+@keyframes polaroid-sway {
+  0%, 100% { transform: rotate(-6deg); }
+  50% { transform: rotate(-1deg); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .radar-pulse { animation: none; opacity: 0; }
+  .polaroid-sway { animation: none; transform: rotate(-4deg); }
+}

@@ -13,7 +13,7 @@ registerHooks({
 });
 const {
   barklePlayed, countLabel, countLine, greeting, landingButton, radarAngles, radarDogs, radarPoint, radarRings,
-  radiusText, toyStrip, usesKm, validRadius, waitingLine,
+  radiusText, RING_AT, toyStrip, usesKm, validRadius, waitingLine,
 } = await import('./discoverLanding.ts');
 const { CHARM_LIST } = await import('./charms.ts');
 
@@ -64,10 +64,15 @@ test('angles are random, kept, spread out and inside the half circle', () => {
   assert.notDeepEqual(radarAngles(['a'], {}, () => 0), radarAngles(['a'], {}, () => 0.99));
 });
 
-test('radius is the real distance, clamped to stay visible', () => {
-  assert.ok(Math.abs(radarPoint(25, 50, 90).y - 0.5) < 1e-9);
-  assert.ok(Math.abs(radarPoint(0, 50, 90).y - 0.32) < 1e-9);
-  assert.ok(Math.abs(radarPoint(50, 50, 90).y - 0.9) < 1e-9);
+test('a dog sits between the rings its real distance falls between', () => {
+  const at = (d: number) => radarPoint(d, [10, 25, 50], 90).y;
+  const near = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} != ${b}`);
+  near(at(0), 0.3);
+  near(at(10), RING_AT[0]);
+  near(at(25), RING_AT[1]);
+  near(at(50), RING_AT[2]);
+  near(at(500), RING_AT[2]);
+  assert.ok(at(12) > RING_AT[0] && at(12) < RING_AT[1]);
 });
 
 test('greeting and what is waiting', () => {

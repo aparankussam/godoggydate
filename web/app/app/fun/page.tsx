@@ -22,28 +22,8 @@ import { usePlayroomGlimpses } from '../../../lib/playroomGlimpses';
 import { getHeroPhoto, getRenderablePhotos, resolveHeroIndex } from '../../../lib/photos';
 import { Icon } from '../../../components/icons';
 import TodayCard from '../../../components/playroom/TodayCard';
-import { useCharms } from '../../../lib/charms';
+import { CHARM_PAGES, useCharms } from '../../../lib/charms';
 import { CHARM_LIST, pickOfDay, type CharmInfo } from '../../../../shared/charms';
-
-// Every toy opens its own page now. Trading card is the one exception: it IS
-// the Pupfile's share sheet, so it opens that instead of a near-duplicate page.
-const CHARM_PAGES: Record<string, string> = {
-  barkle: '/barkle',
-  snoot: '/app/fun/snoot',
-  'sticker-studio': '/app/fun/sticker-studio',
-  card: '/app/profile?share=1',
-  excuse: '/excuse',
-  roast: '/app/fun/roast',
-  texts: '/app/fun/texts',
-  quiz: '/app/fun/quiz',
-  apology: '/app/fun/apology',
-  review: '/app/fun/review',
-  plaque: '/app/fun/plaque',
-  lifestage: '/app/fun/lifestage',
-  letter: '/app/fun/letter',
-  wanted: '/app/fun/wanted',
-  adventures: '/app/fun/adventures',
-};
 
 export default function FunPage() {
   const [authUser, setAuthUser] = useState<User | null>(null);

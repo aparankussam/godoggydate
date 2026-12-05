@@ -1,4 +1,4 @@
-import { collection, doc, getDoc, getDocs } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
 import { isProfileComplete, toFullProfile, type SavedDogProfile } from '../../shared/profile';
 import { calculateCompatibility, cautionCountOf } from '../../shared/utils/matchingEngine';
 import { compareRanked, unmeasuredLocality, viewerPlace, type Locality } from './discoverRank';
@@ -7,6 +7,7 @@ import { getFirebase } from './firebase';
 import { getBlockedUserIds } from './blocks';
 import { getRenderablePhotos } from './photos';
 import { isExpiredSkip } from '../../shared/skips';
+import { validRadius } from '../../shared/discoverLanding';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface DiscoverDog {
@@ -62,15 +63,33 @@ const RADIUS_KEY = 'gdd.discover.radius';
 /** The radius this person last picked on this phone, or the default. */
 export async function loadDiscoverRadius(): Promise<number> {
   try {
-    const saved = Number(await AsyncStorage.getItem(RADIUS_KEY));
-    return (DISCOVER_RADIUS_OPTIONS as readonly number[]).includes(saved) ? saved : DEFAULT_DISCOVER_RADIUS_MILES;
+    return validRadius(Number(await AsyncStorage.getItem(RADIUS_KEY)), DISCOVER_RADIUS_OPTIONS) ?? DEFAULT_DISCOVER_RADIUS_MILES;
   } catch {
     return DEFAULT_DISCOVER_RADIUS_MILES; // storage unavailable: the default stays
   }
 }
 
-export function saveDiscoverRadius(miles: number): void {
-  AsyncStorage.setItem(RADIUS_KEY, String(miles)).catch(() => { /* per-person convenience only */ });
+// One radius per account, kept in the owner's private docs so web and iPhone
+// agree. The copy on this phone covers a failed read. Mirrors web/lib/discover.ts.
+const radiusDoc = (uid: string) => doc(getFirebase().db, 'users', uid, 'private', 'discover');
+const saveLocalRadius = (miles: number) => {
+  AsyncStorage.setItem(RADIUS_KEY, String(miles)).catch(() => { /* storage unavailable */ });
+};
+
+/** The account's radius, or null when none is saved or it can't be read. */
+export async function loadAccountRadius(uid: string): Promise<number | null> {
+  try {
+    const miles = validRadius((await getDoc(radiusDoc(uid))).data()?.radiusMiles, DISCOVER_RADIUS_OPTIONS);
+    if (miles) saveLocalRadius(miles);
+    return miles;
+  } catch {
+    return null;
+  }
+}
+
+export function saveDiscoverRadius(uid: string | undefined, miles: number): void {
+  saveLocalRadius(miles);
+  if (uid) setDoc(radiusDoc(uid), { radiusMiles: miles }, { merge: true }).catch(() => { /* this phone still remembers */ });
 }
 
 export interface FetchDiscoverFeedOptions {
@@ -82,6 +101,8 @@ export interface DiscoverFeedResult {
   radiusApplied: boolean;
   /** Dogs left out only because they are farther than the radius (for "try a wider radius"). */
   beyondRadiusCount: number;
+  /** Their distances: what "Start sniffing" would widen to. */
+  beyondRadiusMiles: number[];
   /** Dogs in range that a skip is hiding ("Sniff again"). */
   skippedIds: string[];
   /** Of `dogs`, the ones whose skip expired (they are at the end). */
@@ -225,7 +246,7 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, skippedIds: [], returningCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], skippedIds: [], returningCount: 0 };
   if (!userId) return nothing;
 
   const { db } = getFirebase();
@@ -247,7 +268,7 @@ export async function fetchDiscoverFeed(
   const applyRadius = baseHasCoords && radiusMiles > 0;
 
   const viewer = viewerPlace(currentSaved);
-  let beyondRadiusCount = 0;
+  const beyondRadiusMiles: number[] = [];
   const skippedIds: string[] = [];
   const ranked: { dog: DiscoverDog; locality: Locality; returning: boolean }[] = [];
 
@@ -270,7 +291,7 @@ export async function fetchDiscoverFeed(
     if (typeof dog.distanceMiles !== 'number') {
       locality = unmeasuredLocality(viewer, saved);
     } else if (applyRadius && dog.distanceMiles > radiusMiles) {
-      if (!swipe || returning) beyondRadiusCount += 1;
+      if (!swipe || returning) beyondRadiusMiles.push(dog.distanceMiles);
       locality = null;
     }
     if (!locality) continue;
@@ -290,7 +311,7 @@ export async function fetchDiscoverFeed(
   const dogs = ranked.sort((a, b) => compareRanked(rankOf(a), rankOf(b))).map((r) => r.dog);
 
   const returningCount = ranked.filter((r) => r.returning).length;
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount, skippedIds, returningCount };
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, skippedIds, returningCount };
 }
 
 /**

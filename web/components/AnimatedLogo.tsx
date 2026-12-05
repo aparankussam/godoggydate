@@ -3,14 +3,16 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 // Kaju runs in and becomes "Doggy". Plays, rests on the full logo (the last
 // frame), then replays — only while on screen. Hover or tap replays at once.
-// Reduce Motion gets the still logo instead.
+// `loop={false}` plays once and stays; `autoPlay={false}` starts as the still
+// logo. Reduce Motion gets the still logo instead.
 const HOLD_MS = 5000;
 const POSTER = '/brand/godoggydate-logo-cutout.webp';
 
-export default function AnimatedLogo({ className = '' }: { className?: string }) {
+export default function AnimatedLogo({ className = '', autoPlay = true, loop = true }: { className?: string; autoPlay?: boolean; loop?: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visible = useRef(false);
+  const wanted = useRef(autoPlay);
   const [reduceMotion, setReduceMotion] = useState(false);
 
   useEffect(() => {
@@ -30,6 +32,7 @@ export default function AnimatedLogo({ className = '' }: { className?: string })
     const v = videoRef.current;
     if (!v) return;
     clearHold();
+    wanted.current = true;
     v.currentTime = 0;
     v.play().catch(() => {}); // autoplay can be refused; the poster still shows the logo
   }, [clearHold]);
@@ -39,12 +42,13 @@ export default function AnimatedLogo({ className = '' }: { className?: string })
     if (!v || reduceMotion) return;
     const onEnded = () => {
       clearHold();
-      if (visible.current) timer.current = setTimeout(replay, HOLD_MS);
+      if (!loop) wanted.current = false;
+      else if (visible.current) timer.current = setTimeout(replay, HOLD_MS);
     };
     v.addEventListener('ended', onEnded);
     const io = new IntersectionObserver(([entry]) => {
       visible.current = entry.isIntersecting;
-      if (entry.isIntersecting) {
+      if (entry.isIntersecting && wanted.current) {
         if (v.ended) replay();
         else v.play().catch(() => {});
       } else {
@@ -58,7 +62,7 @@ export default function AnimatedLogo({ className = '' }: { className?: string })
       io.disconnect();
       clearHold();
     };
-  }, [reduceMotion, replay, clearHold]);
+  }, [reduceMotion, replay, clearHold, loop]);
 
   if (reduceMotion) {
     // eslint-disable-next-line @next/next/no-img-element

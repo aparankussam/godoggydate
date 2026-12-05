@@ -68,10 +68,17 @@ export function radarAngles(ids: readonly string[], previous: Readonly<Record<st
   return out;
 }
 
+/** Where the three rings are drawn, as parts of the radar's radius. They are
+ *  spaced for reading, and a dog is placed between them by its distance. */
+export const RING_AT = [0.5, 0.73, 0.94] as const;
+const CENTER_AT = 0.3; // clear of the middle, so close dogs don't pile up
+
 /** Where a dog sits on the half circle, in units of its radius: x from -1 to 1, y up from the base. */
-export function radarPoint(distance: number, outerRing: number, angleDeg: number): { x: number; y: number } {
-  // Kept off the centre and inside the outer ring so a token is never cut off.
-  const r = Math.min(0.9, Math.max(0.32, distance / outerRing));
+export function radarPoint(distance: number, rings: readonly [number, number, number], angleDeg: number): { x: number; y: number } {
+  const miles = [0, ...rings];
+  const at = [CENTER_AT, ...RING_AT];
+  const i = rings.findIndex((ring) => distance <= ring);
+  const r = i < 0 ? at[3] : at[i] + ((distance - miles[i]) / (miles[i + 1] - miles[i])) * (at[i + 1] - at[i]);
   const rad = (angleDeg * Math.PI) / 180;
   return { x: r * Math.cos(rad), y: r * Math.sin(rad) };
 }

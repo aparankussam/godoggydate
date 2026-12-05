@@ -12,7 +12,6 @@ export function isExpiredSkip(action: unknown, atMs: number | null | undefined, 
   return action === 'pass' && typeof atMs === 'number' && nowMs - atMs >= SKIP_EXPIRY_MS;
 }
 
-export const NO_SKIPPED_DOGS = 'No skipped dogs';
 export const SNIFF_AGAIN_HELPER = 'Dogs change. A pup you skipped might be worth another sniff.';
 
 export function sniffAgainLabel(count: number): string {
