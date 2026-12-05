@@ -10,8 +10,7 @@ import { loadDogCards, type Attendee } from '../../lib/packDayAttendees';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
 import { seeAllText, whosInStack, type FaceDog } from '../../../shared/feedFaces';
 import { Icon } from '../icons';
-import { Avatar, MESSAGE } from './CardParts';
-import { ago } from './PostCard';
+import { ago, Avatar, MESSAGE } from './CardParts';
 
 const FACE = 'h-[22px] w-[22px] flex-none rounded-full border-2 border-white';
 

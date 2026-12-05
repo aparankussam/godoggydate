@@ -12,6 +12,12 @@ export const MESSAGE = 'break-words text-[15px] font-normal leading-[1.45] text-
 
 const ACTION = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2 text-[14px] font-black disabled:opacity-60';
 
+export function ago(ms: number): string {
+  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+}
+
 export function Avatar({ src, name, size }: { src?: string; name: string; size: 40 | 28 }) {
   const box = `${size === 40 ? 'h-10 w-10' : 'h-7 w-7'} flex-none rounded-full border-2 border-white ring-2 ring-primary`;
   return src ? (

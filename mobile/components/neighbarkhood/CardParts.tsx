@@ -7,10 +7,17 @@ import { colors, fonts } from '../../constants/theme';
 import { TAG_COLORS, type TagTone } from '../../../shared/postCards';
 import { Glyph, type GlyphName } from '../pack/kit';
 
+export function ago(ms: number): string {
+  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+}
+
 export function Avatar({ src, name, size }: { src?: string | null; name: string; size: 40 | 28 }) {
   const inner = { width: size - 4, height: size - 4, borderRadius: size / 2 };
+  // Sized outright: in a row it would otherwise stretch to its neighbor's height.
   return (
-    <View style={[styles.ring, { borderRadius: size }]}>
+    <View style={[styles.ring, { width: size + 4, height: size + 4, borderRadius: size }]}>
       <View style={styles.gap}>
         {src ? (
           <Image source={{ uri: src }} style={inner} accessibilityLabel={`Photo of ${name}`} />

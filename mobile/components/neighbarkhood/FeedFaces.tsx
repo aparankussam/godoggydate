@@ -10,8 +10,7 @@ import { loadNewestReply } from '../../lib/cityFeed';
 import { loadDogCards, type PackDayAttendee } from '../../lib/packDay';
 import type { CityPost, CityReply } from '../../../shared/cityFeed';
 import { seeAllText, whosInStack, type FaceDog } from '../../../shared/feedFaces';
-import { Avatar, message } from './CardParts';
-import { ago } from './PostCard';
+import { ago, Avatar, message } from './CardParts';
 
 export function WhosIn({ count, dogs }: { count: number; dogs: FaceDog[] }) {
   const stack = whosInStack(count, dogs);
@@ -64,7 +63,10 @@ export function ReplyPreview({ post, blocked }: { post: CityPost; blocked: Reado
       <Pressable onPress={open} style={styles.reply} accessibilityRole="button" accessibilityHint="Opens the post">
         <Avatar src={card?.photo} name={name} size={28} />
         <View style={styles.grow}>
-          <Text style={type.strong} numberOfLines={1}>{name} <Text style={type.small}>{ago(reply.createdAtMs)}</Text></Text>
+          <View style={styles.byline}>
+            <Text style={[type.strong, styles.name]} numberOfLines={1}>{name}</Text>
+            <Text style={type.small}>{ago(reply.createdAtMs)}</Text>
+          </View>
           <Text style={message} numberOfLines={2}>{reply.text}</Text>
         </View>
       </Pressable>
@@ -87,5 +89,7 @@ const styles = StyleSheet.create({
   grow: { flex: 1, minWidth: 0 },
   preview: { borderTopWidth: 1, borderColor: colors.border, paddingTop: 8 },
   reply: { flexDirection: 'row', gap: 8, minHeight: 44 },
+  byline: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  name: { flexShrink: 1 },
   all: { alignSelf: 'flex-start', minHeight: 44, justifyContent: 'center' },
 });

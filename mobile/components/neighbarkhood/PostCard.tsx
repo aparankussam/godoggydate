@@ -11,7 +11,7 @@ import { colors } from '../../constants/theme';
 import { Glyph, Heading, Paper, PaperButton, PinkButton, Slip, Tag, type } from '../pack/kit';
 import ActionSheet, { type ActionItem } from './ActionSheet';
 import { ReplyPreview, WhosIn } from './FeedFaces';
-import { Avatar, IconAction, message, MoreButton, Tag as TypeTag } from './CardParts';
+import { ago, Avatar, IconAction, message, MoreButton, Tag as TypeTag } from './CardParts';
 import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import {
   emitPostChanged, loadChat, loadPost, loadResponses, respondCityPost, updateCityPost,
@@ -46,11 +46,7 @@ export interface PostCardProps {
 
 type Answers = Awaited<ReturnType<typeof loadResponses>>;
 
-export function ago(ms: number): string {
-  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
-}
+export { ago }; // lives with the card pieces, so FeedFaces needn't import this file
 
 export function DogPhoto({ dog }: { dog?: PackDayAttendee }) {
   return dog?.photo

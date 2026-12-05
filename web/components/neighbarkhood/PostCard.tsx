@@ -25,7 +25,7 @@ import { SafetySheet, type SafetySheetProps } from '../ReportProfileMenu';
 import ConfirmDialog from './ConfirmDialog';
 import ActionMenu, { type ActionItem } from './ActionMenu';
 import { ReplyPreview, WhosIn } from './FeedFaces';
-import { Avatar, IconAction, MESSAGE, MoreButton, Tag } from './CardParts';
+import { ago, Avatar, IconAction, MESSAGE, MoreButton, Tag } from './CardParts';
 import { answerButtonText, REACTION_ICONS, rowCount, rowKind, splitAnswers, tagTime, TYPE_TONE } from '../../../shared/postCards';
 import { Icon, type IconName } from '../icons';
 
@@ -60,11 +60,7 @@ const BAR = 'flex min-h-[48px] min-w-0 flex-wrap items-center justify-center gap
 const BAR_PINK = `${BAR} flex-1 basis-0 bg-[#FF5C8D] shadow-[inset_0_-5px_0_#D63A6B]`;
 const BAR_AMBER = `${BAR} flex-1 basis-0 bg-[#FFC56B] shadow-[inset_0_-5px_0_#E8820C]`;
 
-export function ago(ms: number): string {
-  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
-  if (mins < 60) return `${mins}m ago`;
-  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
-}
+export { ago }; // lives with the card pieces, so FeedFaces needn't import this file
 
 export function DogPhoto({ dog }: { dog?: Attendee }) {
   return dog?.photo ? (

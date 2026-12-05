@@ -98,19 +98,22 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             {helping && <span className="block text-[13px] font-black text-red-600">{helping}</span>}
           </span>
         </Link>
-        {!mine && (
-          <button
-            type="button"
-            onClick={toggleHelping}
-            aria-pressed={helpers.mine}
-            aria-label={`I’m helping look for ${name}`}
-            className={`flex min-h-[44px] flex-none items-center gap-1 rounded-full border-2 border-brown px-3 text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
-          >
-            {helpers.mine && <Icon name="check" size={16} />}
-            I’m helping
-          </button>
-        )}
-        {report}
+        {/* Together, so on a narrow screen they drop to the next line as a pair. */}
+        <div className="ml-auto flex items-center gap-2">
+          {!mine && (
+            <button
+              type="button"
+              onClick={toggleHelping}
+              aria-pressed={helpers.mine}
+              aria-label={`I’m helping look for ${name}`}
+              className={`flex min-h-[44px] flex-none items-center gap-1 rounded-full border-2 border-brown px-3 text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
+            >
+              {helpers.mine && <Icon name="check" size={16} />}
+              I’m helping
+            </button>
+          )}
+          {report}
+        </div>
       </div>
     );
   }
