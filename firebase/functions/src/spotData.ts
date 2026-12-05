@@ -3,16 +3,30 @@
 // firebase-admin or uses FieldValue sentinels, so scripts can run it with their
 // own copy of the library.
 
-import { tally } from './spotRules';
+import { hasWords, tally } from './spotRules';
 
 type Db = FirebaseFirestore.Firestore;
 // Per transaction; anything past it is swept right after.
 const SWEEP = 200;
 
-/** Deletes a vote's replies and upvotes with `write` to the vote itself, in one transaction. */
+/** The spot's howl count once `voteId` goes from having words (`had`) to `has`.
+ *  A spot from before the count was kept has its votes counted. Reads in `tx`, so call before any write. */
+export async function howlsAfter(
+  db: Db, tx: FirebaseFirestore.Transaction, spot: FirebaseFirestore.DocumentSnapshot, voteId: string, had: boolean, has: boolean,
+): Promise<number> {
+  const stored: unknown = spot.get('howls');
+  if (typeof stored === 'number') return Math.max(0, stored + Number(has) - Number(had));
+  const votes = await tx.get(db.collection('spotVotes').where('spotId', '==', spot.id));
+  return votes.docs.filter((d) => d.id !== voteId && hasWords(d.data())).length + Number(has);
+}
+
+/** Deletes a vote's words, replies and upvotes with `write` to the vote itself, in one transaction. */
 async function dropThread(
   db: Db, voteId: string,
-  write: (tx: FirebaseFirestore.Transaction, vote: FirebaseFirestore.DocumentSnapshot, spot: FirebaseFirestore.DocumentSnapshot) => void,
+  write: (
+    tx: FirebaseFirestore.Transaction, vote: FirebaseFirestore.DocumentSnapshot, spot: FirebaseFirestore.DocumentSnapshot,
+    howls: number, // the spot's count without this vote's words
+  ) => void,
 ): Promise<void> {
   const ref = db.doc(`spotVotes/${voteId}`);
   const threads = [ref.collection('replies'), ref.collection('upvotes')];
@@ -20,10 +34,11 @@ async function dropThread(
     const vote = await tx.get(ref);
     if (!vote.exists) return false;
     const spot = await tx.get(db.doc(`spots/${vote.get('spotId')}`));
+    const howls = spot.exists ? await howlsAfter(db, tx, spot, voteId, hasWords(vote.data()!), false) : 0;
     const found = [];
     for (const thread of threads) found.push(await tx.get(thread.limit(SWEEP)));
     found.forEach((snap) => snap.docs.forEach((d) => tx.delete(d.ref)));
-    write(tx, vote, spot);
+    write(tx, vote, spot, howls);
     return found.some((snap) => snap.size === SWEEP);
   });
   if (more) for (const thread of threads) await db.recursiveDelete(thread);
@@ -31,10 +46,13 @@ async function dropThread(
 
 /** The whole entry: vote, howl, edits, replies and upvotes. The spot's totals follow. */
 export async function removeSpotVote(db: Db, voteId: string): Promise<void> {
-  await dropThread(db, voteId, (tx, vote, spot) => {
+  await dropThread(db, voteId, (tx, vote, spot, howls) => {
     tx.delete(vote.ref);
     if (spot.exists) {
-      tx.update(spot.ref, tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, vote.get('vote'), null));
+      tx.update(spot.ref, {
+        ...tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, vote.get('vote'), null),
+        howls,
+      });
     }
   });
 }
@@ -54,7 +72,10 @@ export async function removeSpot(db: Db, spotId: string): Promise<void> {
 
 /** Only the words: howl, edits, replies and their upvotes. The vote still counts. */
 export async function clearSpotText(db: Db, voteId: string): Promise<void> {
-  await dropThread(db, voteId, (tx, vote) => tx.update(vote.ref, { howl: '', edits: [], upvotes: 0, replyCount: 0 }));
+  await dropThread(db, voteId, (tx, vote, spot, howls) => {
+    tx.update(vote.ref, { howl: '', edits: [], upvotes: 0, replyCount: 0 });
+    if (spot.exists) tx.update(spot.ref, { howls });
+  });
 }
 
 /** Removes one reply or upvote and takes it off the vote's count. Returns the count left. */

@@ -3,11 +3,11 @@
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
-import { colors } from '../../constants/theme';
+import { colors, fonts } from '../../constants/theme';
 import { Paper, PaperButton, type } from '../pack/kit';
 import type { Howl, PlaceDetails } from '../../lib/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
-import type { Spot, Vote } from '../../../shared/spots';
+import { howlLine, type Spot, type Vote } from '../../../shared/spots';
 
 /** No `place`: Apple has no details for it, or couldn't be asked. */
 export interface PollRow { spot: Spot; place?: PlaceDetails }
@@ -39,12 +39,14 @@ export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
         const { spot, place } = row;
         const voted = mine.get(spot.id)?.vote;
         const name = place?.name ?? 'this listing';
+        const howls = howlLine(spot);
+        const openPlace = () => router.push({ pathname: '/places/[id]', params: { id: spot.id } });
         return (
           <Paper key={spot.id} style={styles.card}>
             {showType && <Text style={type.small}>{PLACE_CATEGORIES[spot.category]?.label}</Text>}
             <Pressable
               style={styles.name} accessibilityRole="link"
-              onPress={() => router.push({ pathname: '/places/[id]', params: { id: spot.id } })}
+              onPress={openPlace}
             >
               <Text style={[type.strong, styles.link]}>{place?.name ?? 'Details unavailable'}</Text>
               <Text style={type.small}>{place?.address ?? 'Apple Maps has no details for this one right now.'}</Text>
@@ -62,6 +64,11 @@ export default function SpotPoll({ rows, mine, showType, onVote }: Props) {
                 <PaperButton small label="Growl" icon="thumb-down-outline" accessibilityLabel={`Growl at ${name}`} onPress={() => onVote(row, 'growl')} style={styles.button} />
               </View>
             ))}
+            {howls.link ? (
+              <Pressable style={styles.name} accessibilityRole="link" accessibilityLabel={`${howls.text}, ${name}`} onPress={openPlace}>
+                <Text style={[type.strong, styles.link, styles.howls]}>{howls.text}</Text>
+              </Pressable>
+            ) : <Text style={type.small}>{howls.text}</Text>}
           </Paper>
         );
       })}
@@ -73,6 +80,7 @@ const styles = StyleSheet.create({
   card: { gap: 8 },
   name: { minHeight: 44, justifyContent: 'center' },
   link: { textDecorationLine: 'underline' },
+  howls: { color: colors.rose, fontFamily: fonts.black },
   barRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   track: { flex: 1, height: 14, borderWidth: 1.5, borderColor: colors.ink, borderRadius: 7, overflow: 'hidden' },
   fill: { height: '100%' },

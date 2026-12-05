@@ -1,18 +1,18 @@
 'use client';
 // web/components/neighbarkhood/SpotsView.tsx
 // The signed-in Sniff Spots view of the Pack tab: type tiles, a poll of the
-// businesses in the member's city on an Apple map, suggesting one, and the howls.
+// businesses in the member's city on an Apple map, and suggesting one; howls are
+// on each place's page.
 // Mirrors mobile/components/neighbarkhood/SpotsView.tsx.
 
 import { useState } from 'react';
 import Link from 'next/link';
 import { Icon } from '../icons';
 import { CREAM, INK, PLACE_COLORS, PlaceArt } from './TileArt';
-import HowlList from '../spots/HowlList';
 import SpotMap from '../spots/SpotMap';
 import SpotRow from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
-import { useBlocked, useSpotDetails, useWatch } from '../spots/hooks';
+import { useSpotDetails, useWatch } from '../spots/hooks';
 import { watchCitySpots } from '../../lib/spots';
 import { placeErrorMessage } from '../../lib/places';
 import { SPOT_TOP, type Spot } from '../../../shared/spots';
@@ -21,7 +21,8 @@ import { placeCityKey, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, type PlaceCategory
 interface Props { uid: string; city: string | undefined; state: string | undefined; lat?: number; lng?: number }
 
 const NOTE = 'text-[15px] font-extrabold text-brown-mid';
-const TILES = [null, ...PLACE_CATEGORY_KEYS];
+// No tile for 'other': those spots still show under All.
+const TILES = [null, ...PLACE_CATEGORY_KEYS.filter((key) => key !== 'other')];
 
 export default function SpotsView({ uid, city, state, lat, lng }: Props) {
   const [category, setCategory] = useState<PlaceCategory | null>(null); // null: All
@@ -36,7 +37,7 @@ export default function SpotsView({ uid, city, state, lat, lng }: Props) {
   const near = typeof lat === 'number' && typeof lng === 'number' ? { lat, lng } : undefined;
   return (
     <div className="space-y-3">
-      <div role="group" aria-label="Place category" className="mx-auto grid w-full max-w-xs grid-cols-3 gap-2">
+      <div role="group" aria-label="Place category" className="mx-auto grid w-full max-w-md grid-cols-4 gap-2">
         {TILES.map((key) => {
           const selected = category === key;
           const color = selected ? CREAM : INK;
@@ -73,8 +74,6 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
   const types = category ? [category] : PLACE_CATEGORY_KEYS;
   const { value, failed, retry } = useWatch<Spot[][]>(`${cityKey}/${category ?? 'all'}`, (next, fail) => watchTypes(types, cityKey, next, fail));
   const [seeAll, setSeeAll] = useState(false);
-  const [opened, setOpened] = useState<string[]>([]); // howls asked for below the top few
-  const blocked = useBlocked(uid);
   // All shows the top business of each type that has one.
   const ranked = category ? value?.[0] ?? [] : (value ?? []).flatMap((spots) => spots.slice(0, 1));
   const shown = category && !seeAll ? ranked.slice(0, SPOT_TOP) : ranked;
@@ -116,14 +115,6 @@ function Poll({ uid, city, cityKey, category, near }: { uid: string; city: strin
         <button type="button" className="chip min-h-[44px] px-4" onClick={() => setSeeAll(true)}>See all {ranked.length}</button>
       )}
       {category && <SuggestSpot uid={uid} category={category} near={near} />}
-      {/* Howls are read for the top few; the rest only when asked, to save reads. */}
-      {category && blocked && known.map((s) => {
-        const name = details.found.get(s.id)?.name ?? 'an unavailable listing';
-        const asked = opened.includes(s.id);
-        if (asked || ranked.indexOf(s) < SPOT_TOP) return <HowlList key={s.id} uid={uid} spotId={s.id} name={name} blocked={blocked} showEmpty={asked} />;
-        if (s.wags + s.growls === 0) return null;
-        return <button key={s.id} type="button" className="chip min-h-[44px] px-4" onClick={() => setOpened((ids) => [...ids, s.id])}>Show howls for {name}</button>;
-      })}
     </div>
   );
 }

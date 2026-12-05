@@ -1,7 +1,7 @@
 // Sniff Spots: suggest a business, wag or growl at it, discuss it in howls.
 // Every write is here; firestore.rules lets members read and never write.
 //
-//   spots/{spotId}                     Apple Place IDs, type, cities, totals
+//   spots/{spotId}                     Apple Place IDs, type, cities, totals, howl count
 //   spotAliases/{category}__{placeId}  → {spotId}: one business per id and type,
 //                                      or {removed: true} once taken down
 //   spotVotes/{uid}__{spotId}          one member's vote, howl and edits
@@ -22,9 +22,9 @@ import { isOwnStoragePhotoUrl } from './photoUrl';
 import type { PhotoUrlPolicy } from './photoUrl';
 import { isPlaceCategory, placeCityKey } from './placeKeys';
 import type { PlaceCategory } from './placeKeys';
-import { removeFromHowl, removeSpotVote } from './spotData';
+import { howlsAfter, removeFromHowl, removeSpotVote } from './spotData';
 import {
-  addsCity, HOWL_MAX, isVote, REPLY_MAX, SPOT_DAILY_LIMITS, SPOT_DETAILS_MAX, SPOT_MAX_EDITS, spotVoteId, tally, validateHowl,
+  addsCity, hasWords, HOWL_MAX, isVote, REPLY_MAX, SPOT_DAILY_LIMITS, SPOT_DETAILS_MAX, SPOT_MAX_EDITS, spotVoteId, tally, validateHowl,
 } from './spotRules';
 import type { Vote } from './spotRules';
 
@@ -201,7 +201,8 @@ export function makeSpotFunctions(deps: SpotDeps) {
       } else {
         spend(tx, quota, uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
         tx.set(spotRef, {
-          id: spotRef.id, category, placeIds: found.ids, cityKeys: [cityKey], wags: 0, growls: 0, score: 0, createdAtMs: Date.now(),
+          id: spotRef.id, category, placeIds: found.ids, cityKeys: [cityKey], wags: 0, growls: 0, score: 0, howls: 0,
+          createdAtMs: Date.now(),
         });
       }
       aliases.forEach((a) => { if (!a.exists || !known?.exists) tx.set(a.ref, { spotId: spotRef.id }); });
@@ -280,6 +281,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
       const [spot, mine, quota] = await tx.getAll(db.doc(`spots/${spotId}`), db.doc(`spotVotes/${voteId}`), quotaRef(uid));
       if (!spot.exists) throw new HttpsError('not-found', 'That spot is gone.');
       if (mine.exists) throw new HttpsError('already-exists', 'You’ve already voted here. Edit your vote instead.');
+      const howls = await howlsAfter(db, tx, spot, voteId, false, !!howl);
       spend(tx, quota, uid, 'spotVotes', SPOT_DAILY_LIMITS.votes);
       tx.set(mine.ref, {
         uid, spotId, vote, howl, edits: [], upvotes: 0, replyCount: 0, dogName: me.dogName, photoUrl: me.photoUrl, createdAtMs: Date.now(),
@@ -287,6 +289,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
       const cityKeys: string[] = spot.get('cityKeys') ?? [];
       tx.update(spot.ref, {
         ...tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, null, vote),
+        howls,
         ...(addsCity(cityKeys, me.cityKey) ? { cityKeys: [...cityKeys, me.cityKey] } : {}),
       });
     });
@@ -311,13 +314,14 @@ export function makeSpotFunctions(deps: SpotDeps) {
       if (text && howl && edits.length >= SPOT_MAX_EDITS) {
         throw new HttpsError('resource-exhausted', 'This vote has all the edits it can hold.');
       }
+      const had = hasWords({ howl, edits });
+      const howls = await howlsAfter(db, tx, spot, voteId, had, had || !!text);
       spend(tx, quota, uid, 'spotVotes', SPOT_DAILY_LIMITS.votes);
-      const wordless = !howl && edits.length === 0;
       tx.update(mine.ref, {
         vote,
-        ...(!text ? {} : wordless ? { howl: text } : { edits: [...edits, { text, vote, atMs: Date.now() }] }),
+        ...(!text ? {} : !had ? { howl: text } : { edits: [...edits, { text, vote, atMs: Date.now() }] }),
       });
-      tx.update(spot.ref, tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, was, vote));
+      tx.update(spot.ref, { ...tally({ wags: Number(spot.get('wags') ?? 0), growls: Number(spot.get('growls') ?? 0) }, was, vote), howls });
     });
     return { voteId };
   });
@@ -330,7 +334,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
 
   /** A vote someone said something on; wordless votes can't be replied to, upvoted or disputed. */
   function requireHowl(vote: FirebaseFirestore.DocumentSnapshot) {
-    if (!vote.exists || !(vote.get('howl') || vote.get('edits')?.length)) throw new HttpsError('not-found', HOWL_GONE);
+    if (!vote.exists || !hasWords(vote.data()!)) throw new HttpsError('not-found', HOWL_GONE);
   }
 
   /** Refused between members who blocked each other. The author never changes, so this needn't be in the transaction. */

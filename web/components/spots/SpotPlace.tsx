@@ -1,7 +1,7 @@
 'use client';
 // web/components/spots/SpotPlace.tsx
-// A Sniff Spots business's page: map, votes, map link, a park's Pack Days, howls
-// and "Report this place".
+// A Sniff Spots business's page: name and votes, map link, map, howls, a park's
+// Pack Days and "Report this place".
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -62,7 +62,6 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
       {info === undefined && !details.error && <p role="status" className="text-center font-extrabold text-brown-mid">Looking up the listing…</p>}
       {info !== undefined && (
         <>
-          {info && <SpotMap points={[{ lat: info.lat, lng: info.lng, title: info.name }]} />}
           <ul><SpotRow uid={uid} spot={spot} info={info} max={Math.max(spot.wags, spot.growls)} showType linked={false} /></ul>
         </>
       )}
@@ -72,9 +71,10 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
       >
         Open in Maps
       </a>
-      {spot.category === 'park' && info && <PackDaysHere park={park} />}
+      {info && <SpotMap points={[{ lat: info.lat, lng: info.lng, title: info.name }]} />}
       {/* Howls stay readable, and disputable, without the listing. */}
       {blocked && (info !== undefined || !!details.error) && <HowlList uid={uid} spotId={spotId} name={info?.name ?? 'this listing'} blocked={blocked} />}
+      {spot.category === 'park' && info && <PackDaysHere park={park} />}
       <button
         type="button" className="btn-secondary min-h-[44px] px-4 py-1.5 text-[15px]"
         onClick={() => void reportPlace(uid, spotId).then((ok) => setNotice(ok ? 'Report sent. Thanks, we review every report within 24 hours.' : 'That didn’t go through. Please check your connection and try again.'))}

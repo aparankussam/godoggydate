@@ -1,6 +1,7 @@
 'use client';
 // web/components/spots/SpotPoll.tsx
-// One business in a poll: its wags and growls as two bars, and your vote.
+// One business in a poll: its wags and growls as two bars, your vote, and in a
+// list the link to its howls.
 // Mirrors mobile/components/spots/SpotPoll.tsx.
 
 import { useState } from 'react';
@@ -8,7 +9,7 @@ import Link from 'next/link';
 import VoteSheet, { VOTE_OPTIONS } from './VoteSheet';
 import { useMyVote } from './hooks';
 import type { PlaceInfo } from '../../lib/spots';
-import type { Spot, Vote } from '../../../shared/spots';
+import { howlLine, type Spot, type Vote } from '../../../shared/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
 function Bar({ one, many, count, max, color }: { one: string; many: string; count: number; max: number; color: string }) {
@@ -31,6 +32,7 @@ export default function SpotRow({ uid, spot, info, max, showType, linked = true 
   const mine = useMyVote(uid, spot.id);
   const [voting, setVoting] = useState<{ vote?: Vote } | null>(null);
   const name = info?.name ?? 'Listing unavailable';
+  const howls = howlLine(spot);
   const heading = (
     <>
       <span className="block break-words text-[16px] font-black text-brown">{name}</span>
@@ -58,6 +60,9 @@ export default function SpotRow({ uid, spot, info, max, showType, linked = true 
           </>
         )}
       </div>
+      {linked && (howls.link
+        ? <Link href={`/app/places/${spot.id}`} aria-label={`${howls.text}, ${name}`} className="inline-flex min-h-[44px] items-center text-[15px] font-black text-rose underline underline-offset-2">{howls.text}</Link>
+        : <p className="text-[13px] font-bold text-brown-mid">{howls.text}</p>)}
       {voting && <VoteSheet uid={uid} spotId={spot.id} initial={voting.vote} onClose={() => setVoting(null)} />}
     </li>
   );

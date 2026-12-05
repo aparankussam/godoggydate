@@ -1,6 +1,6 @@
 'use client';
 // web/components/spots/HowlList.tsx
-// The howls for one business, most upvoted first: upvote, one level of replies,
+// "Howls (N)" on a place's page: All/Wags/Growls, most upvoted first, upvote, one level of replies,
 // report, dispute, and edit or delete your own.
 // Mirrors mobile/components/spots/HowlList.tsx.
 
@@ -25,7 +25,7 @@ const FAILED = 'That didn’t go through. Please try again.';
 const label = (vote: Vote) => (vote === 'wag' ? 'Wag' : 'Growl');
 
 /** `name` is the business, looked up by the caller, whose screen has the map. */
-export default function HowlList({ uid, spotId, name, blocked, showEmpty }: { uid: string; spotId: string; name: string; blocked: Set<string>; showEmpty?: boolean }) {
+export default function HowlList({ uid, spotId, name, blocked }: { uid: string; spotId: string; name: string; blocked: Set<string> }) {
   const { value, failed, retry } = useWatch<SpotVote[]>(spotId, (next, fail) => watchSpotVotes(spotId, next, fail));
   const [filter, setFilter] = useState<Vote | null>(null);
   const howls = sortHowls((value ?? []).filter((v) => !blocked.has(v.uid)));
@@ -37,20 +37,19 @@ export default function HowlList({ uid, spotId, name, blocked, showEmpty }: { ui
       </div>
     );
   }
-  // `showEmpty`: someone asked for these, so say so when there are none.
-  if (!howls.length) {
-    return showEmpty ? <p role="status" className="card break-words p-4 text-[15px] font-extrabold text-brown-mid">{value ? `No howls for ${name} yet.` : 'Loading howls…'}</p> : null;
-  }
+  if (!value) return <p role="status" className="card p-4 text-[15px] font-extrabold text-brown-mid">Loading howls…</p>;
   const shown = howls.filter((v) => !filter || v.vote === filter);
   return (
     <section className="space-y-2">
-      <h2 className="break-words font-display text-[20px] leading-tight text-brown">Howls for {name}</h2>
-      <div role="group" aria-label={`Filter howls for ${name}`} className="flex gap-2">
-        {FILTERS.map((f) => (
-          <button key={f.label} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)} className={`chip min-h-[44px] flex-1 justify-center ${filter === f.value ? 'chip-active' : ''}`}>{f.label}</button>
-        ))}
-      </div>
-      {shown.length === 0 && <p className="card p-4 text-[15px] font-extrabold text-brown-mid">No {filter}s with a howl yet.</p>}
+      <h2 className="font-display text-[20px] leading-tight text-brown">Howls ({howls.length})</h2>
+      {howls.length === 0 ? <p className="card p-4 text-[15px] font-extrabold text-brown-mid">No howls yet.</p> : (
+        <div role="group" aria-label={`Filter howls for ${name}`} className="flex gap-2">
+          {FILTERS.map((f) => (
+            <button key={f.label} type="button" aria-pressed={filter === f.value} onClick={() => setFilter(f.value)} className={`chip min-h-[44px] flex-1 justify-center ${filter === f.value ? 'chip-active' : ''}`}>{f.label}</button>
+          ))}
+        </div>
+      )}
+      {howls.length > 0 && shown.length === 0 && <p className="card p-4 text-[15px] font-extrabold text-brown-mid">No {filter}s with a howl yet.</p>}
       <ul className="space-y-2">
         {shown.map((v) => <Howl key={v.uid} uid={uid} vote={v} blocked={blocked} />)}
       </ul>

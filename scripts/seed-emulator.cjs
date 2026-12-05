@@ -43,7 +43,7 @@ const admin = require('firebase-admin');
 const { postExpiresAtMs, localDateOf } = require('../firebase/functions/lib/cityFeedRules.js');
 const { placeCityKey, placeIdFor } = require('../firebase/functions/lib/placeKeys.js');
 const { FAKE_BUSINESSES } = require('../firebase/functions/lib/emulatorApple.js');
-const { spotVoteId, tally } = require('../firebase/functions/lib/spotRules.js');
+const { hasWords, spotVoteId, tally } = require('../firebase/functions/lib/spotRules.js');
 
 admin.initializeApp({ projectId: PROJECT_ID, storageBucket: BUCKET });
 const db = admin.firestore();
@@ -139,7 +139,9 @@ function seedSpots(batch, cityKey, photosByUid, dogName, now) {
       repliers.forEach(([by, text], k) => batch.set(ref.collection('replies').doc(`seed_reply_${k + 1}`), { ...voter(by), text, createdAtMs: atMs + HOUR_MS }));
       upvoters.forEach((by) => batch.set(ref.collection('upvotes').doc(by), { uid: by, createdAtMs: atMs }));
     });
-    batch.set(db.doc(`spots/${spotId}`), { id: spotId, category, placeIds: ids, cityKeys: [cityKey], ...totals, createdAtMs });
+    batch.set(db.doc(`spots/${spotId}`), { id: spotId, category, placeIds: ids, cityKeys: [cityKey], ...totals,
+      howls: votes.filter(([, , howl, more]) => hasWords({ howl, edits: more?.edit ? [more.edit] : [] })).length, createdAtMs,
+    });
     ids.forEach((id) => batch.set(db.doc(`spotAliases/${category}__${encodeURIComponent(id)}`), { spotId }));
   });
 }

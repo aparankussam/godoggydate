@@ -1,6 +1,6 @@
 // mobile/app/places/[id].tsx
 // One Sniff Spots business: its name and address with an Apple map, a map link,
-// for a park the Pack Days there, and "Report this place". The name is looked
+// its howls, for a park the Pack Days there, and "Report this place". The name is looked
 // up from the spot's Place ID each time; only the id travels in the link.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -8,44 +8,55 @@ import { ActivityIndicator, Alert, Linking, Pressable, SafeAreaView, ScrollView,
 import { router, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { BackHeader, Gingham, Heading, InkLink, Paper, PaperButton, Slip, type } from '../../components/pack/kit';
+import HowlList from '../../components/spots/HowlList';
+import Sheet from '../../components/spots/Sheet';
 import SpotMap from '../../components/spots/SpotMap';
+import VoteSheet from '../../components/spots/VoteSheet';
+import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { useSession } from '../../lib/session';
 import { listCityPackDays, reportPlace } from '../../lib/places';
-import { getSpot, spotPlaces, type PlaceDetails } from '../../lib/spots';
+import { getSpot, spotPlaces, type Howl, type PlaceDetails } from '../../lib/spots';
 import { formatPackDayWhen } from '../../../shared/packDay';
 import { PLACE_CATEGORIES, type PackDayPark, packDayParkNamed } from '../../../shared/places';
 import type { Spot } from '../../../shared/spots';
 
 type Events = Awaited<ReturnType<typeof listCityPackDays>>;
-interface Loaded { spot: Spot; place: PlaceDetails; park?: PackDayPark<Events[number]> }
+/** No `place`: Apple has no details for it, or couldn't be asked. Its howls stay readable. */
+interface Loaded { spot: Spot; place?: PlaceDetails; park?: PackDayPark<Events[number]>; blocked: Set<string> }
 
 export default function PlaceScreen() {
   const params = useLocalSearchParams<{ id?: string | string[] }>();
   const id = (Array.isArray(params.id) ? params.id[0] : params.id) ?? '';
-  const { user, profile } = useSession();
+  const { user, profile, profileComplete } = useSession();
+  const uid = user?.uid;
   const city = profile?.city?.trim() ?? '';
   // undefined while loading, null when it isn't listed.
   const [data, setData] = useState<Loaded | null | undefined>(undefined);
   const [error, setError] = useState(false);
 
+  const [editing, setEditing] = useState<Howl | null>(null);
+  const [version, setVersion] = useState(0); // bumped after a vote change or a block
+  const reload = useCallback(() => setVersion((n) => n + 1), []);
+  useEffect(() => onBlocksChanged(reload), [reload]);
+
   const load = useCallback(async () => {
+    if (!uid) return;
     setError(false);
     try {
-      const spot = await getSpot(id);
-      const looked = spot ? await spotPlaces([spot]) : undefined;
-      if (looked?.error) throw looked.error;
-      const place = spot ? looked?.found.get(spot.id) : undefined;
+      const [spot, blocked] = await Promise.all([getSpot(id), getBlockedUserIds(uid)]);
       if (!spot) { setData(null); return; }
+      const looked = await spotPlaces([spot]);
+      const place = looked.found.get(spot.id);
       // Listed, but Apple gave no details: worth another try, not "gone".
-      if (!place) throw new Error('No details for this listing');
+      if (looked.error || !place) setError(true);
       const events = spot.category === 'park' && city ? await listCityPackDays(city).catch(() => []) : [];
-      setData({ spot, place, park: packDayParkNamed(events, place.name, Date.now()) });
+      setData({ spot, place, blocked, park: place && packDayParkNamed(events, place.name, Date.now()) });
     } catch {
       setError(true);
     }
-  }, [id, city]);
+  }, [id, city, uid]);
 
-  useEffect(() => { if (user) void load(); }, [user, load]);
+  useEffect(() => { void load(); }, [load, version]);
 
   async function handleReport() {
     if (!user) return;
@@ -55,6 +66,7 @@ export default function PlaceScreen() {
   }
 
   const park = data?.park;
+  const place = data?.place;
   return (
     <SafeAreaView style={styles.safe}>
       <Gingham />
@@ -72,21 +84,28 @@ export default function PlaceScreen() {
           </>
         )}
         {data === null && !error && <Slip tone="info">This place isn’t listed any more.</Slip>}
-        {data && (
+        {data && !!uid && (
           <>
             <Paper>
-              <Heading size={26}>{data.place.name}</Heading>
-              <Text style={type.soft}>{data.place.address}</Text>
+              <Heading size={26}>{place?.name ?? 'Details unavailable'}</Heading>
+              {place && <Text style={type.soft}>{place.address}</Text>}
               <Text style={type.small}>Wags: {data.spot.wags} · Growls: {data.spot.growls}</Text>
-              <InkLink
-                label="Open in Maps"
-                onPress={() => Linking.openURL(`https://maps.apple.com/?q=${encodeURIComponent(data.place.name)}&ll=${data.place.lat},${data.place.lng}`)
-                  .catch(() => undefined)}
-              />
+              {place && (
+                <InkLink
+                  label="Open in Maps"
+                  onPress={() => Linking.openURL(`https://maps.apple.com/?q=${encodeURIComponent(place.name)}&ll=${place.lat},${place.lng}`)
+                    .catch(() => undefined)}
+                />
+              )}
             </Paper>
-            <SpotMap places={[data.place]} />
+            {place && <SpotMap places={[place]} />}
 
-            {data.spot.category === 'park' && (
+            <HowlList
+              spotId={id} version={version} uid={uid} blocked={data.blocked} canTalk={profileComplete}
+              onEdit={setEditing} onChanged={reload}
+            />
+
+            {data.spot.category === 'park' && place && (
               <Paper>
                 <Heading size={20}>Pack Days here</Heading>
                 <Text style={type.body}>
@@ -104,6 +123,14 @@ export default function PlaceScreen() {
             <PaperButton icon="flag-outline" label="Report this place" onPress={handleReport} />
           </>
         )}
+        <Sheet visible={!!editing} onClose={() => setEditing(null)}>
+          {editing && (
+            <VoteSheet
+              spotId={id} place={place} mine={editing} onClose={() => setEditing(null)}
+              onSaved={() => { setEditing(null); reload(); }}
+            />
+          )}
+        </Sheet>
       </ScrollView>
     </SafeAreaView>
   );

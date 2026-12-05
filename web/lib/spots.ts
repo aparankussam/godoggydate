@@ -58,8 +58,8 @@ export function watchVote(voteId: string, next: (vote: SpotVote | null) => void,
 
 /** Every vote on a business; sortHowls picks the ones that said something. */
 export function watchSpotVotes(spotId: string, next: (votes: SpotVote[]) => void, fail: Fail): Unsubscribe {
-  // shortcut: 200 votes per business, unordered; order by upvotes (new index) once one passes that.
-  return onSnapshot(query(collection(db(), 'spotVotes'), where('spotId', '==', spotId), limit(200)),
+  // shortcut: reads every vote on the business; page by upvotes (new index) once that gets slow.
+  return onSnapshot(query(collection(db(), 'spotVotes'), where('spotId', '==', spotId)),
     (snap) => next(snap.docs.map((d) => d.data() as SpotVote)), fail);
 }
 
