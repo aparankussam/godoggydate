@@ -64,7 +64,7 @@ export function coatFor(id: string): Coat {
   return COATS[hash % COATS.length];
 }
 
-const SCALE: Record<string, number> = { S: 0.8, M: 0.95, L: 1.1, XL: 1.22 };
+const SCALE: Record<string, number> = { S: 0.68, M: 0.8, L: 0.93, XL: 1.05 };
 export const dogScale = (size: string | undefined): number => SCALE[size ?? ''] ?? SCALE.M;
 
 const WEEK = 7 * 24 * 60 * 60 * 1000;

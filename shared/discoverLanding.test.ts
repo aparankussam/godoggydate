@@ -54,14 +54,20 @@ test('six closest measured dogs, newer on ties, the rest are +N', () => {
   assert.equal(extra, 4);
 });
 
-test('angles are random, kept, spread out and inside the half circle', () => {
-  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
-  const first = radarAngles(ids, {});
-  assert.ok(Object.values(first).every((a) => a >= 22 && a <= 158));
-  const sorted = Object.values(first).sort((a, b) => a - b);
-  assert.ok(sorted.every((a, i) => i === 0 || a - sorted[i - 1] >= 12));
-  assert.deepEqual(radarAngles(['a'], first), first);
-  assert.notDeepEqual(radarAngles(['a'], {}, () => 0), radarAngles(['a'], {}, () => 0.99));
+test('bearings are random, kept, kept apart and inside the half circle', () => {
+  const rings = [10, 25, 50] as const;
+  const dogs = ['a', 'b', 'c'].map((id) => ({ id, distance: 20 }));
+  const first = radarAngles(dogs, rings, {});
+  assert.ok(Object.values(first).every((a) => a >= 18 && a <= 162));
+  const at = dogs.map((d) => radarPoint(d.distance, rings, first[d.id]));
+  for (let i = 0; i < at.length; i++) {
+    for (let j = i + 1; j < at.length; j++) assert.ok(Math.abs(at[i].x - at[j].x) >= 0.46 || Math.abs(at[i].y - at[j].y) >= 0.37);
+  }
+  assert.deepEqual(radarAngles(dogs, rings, first), first);
+  let n = 0;
+  assert.notDeepEqual(radarAngles(dogs, rings, {}, () => 0), radarAngles(dogs, rings, {}, () => ((n += 7) % 25) / 25));
+  // A crowd still all gets a place.
+  assert.equal(Object.keys(radarAngles(Array.from({ length: 6 }, (_, i) => ({ id: String(i), distance: 0 })), rings, {})).length, 6);
 });
 
 test('a dog sits between the rings its real distance falls between', () => {

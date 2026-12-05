@@ -151,6 +151,8 @@ export default function AppPage() {
   const radiusChosenRef = useRef(false);
   useEffect(() => { setRadiusMiles(loadLocalRadius()); }, []);
   useEffect(() => {
+    // A choice belongs to the account that made it, not the next one on this browser.
+    radiusChosenRef.current = false;
     if (!authUser) return;
     let active = true;
     void loadAccountRadius(authUser.uid).then((miles) => {

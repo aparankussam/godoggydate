@@ -259,6 +259,8 @@ export default function DiscoverTab() {
   // One radius per account; this phone's copy until (or unless) it can be read.
   const radiusChosenRef = useRef(false);
   useEffect(() => {
+    // A choice belongs to the account that made it, not the next one on this phone.
+    radiusChosenRef.current = false;
     let active = true;
     const apply = (miles: number | null) => {
       if (!active || !miles || radiusChosenRef.current || miles === radiusRef.current) return;

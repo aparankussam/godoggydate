@@ -122,7 +122,7 @@ export default function Landing({
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-8 pt-2">
-      <div className="mx-auto aspect-[351/192] w-[168px]">
+      <div className="mx-auto aspect-[2/1] w-[184px] overflow-hidden rounded-xl">
         {playLogo !== null && <AnimatedLogo autoPlay={playLogo} loop={false} className="!h-full object-cover" />}
       </div>
 

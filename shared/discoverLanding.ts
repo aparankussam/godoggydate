@@ -50,25 +50,6 @@ export function radarDogs<T extends RadarCandidate>(dogs: readonly T[]): { shown
   return { shown, extra: dogs.length - shown.length };
 }
 
-const ANGLE_SLOTS = [28, 53, 78, 102, 127, 152];
-
-/** A random bearing per dog, kept for as long as `previous` is. It comes from
- *  `random` alone, never from coordinates, so the radar can't point at a home. */
-export function radarAngles(ids: readonly string[], previous: Readonly<Record<string, number>>, random: () => number = Math.random): Record<string, number> {
-  const out: Record<string, number> = { ...previous };
-  const slotOf = (angle: number) => ANGLE_SLOTS.findIndex((slot) => Math.abs(slot - angle) <= 6);
-  const taken = new Set(ids.filter((id) => id in out).map((id) => slotOf(out[id])));
-  for (const id of ids) {
-    if (id in out) continue;
-    const free = ANGLE_SLOTS.map((_, i) => i).filter((i) => !taken.has(i));
-    const pool = free.length ? free : ANGLE_SLOTS.map((_, i) => i);
-    const slot = pool[Math.floor(random() * pool.length)];
-    taken.add(slot);
-    out[id] = ANGLE_SLOTS[slot] + (random() * 12 - 6);
-  }
-  return out;
-}
-
 /** Where the three rings are drawn, as parts of the radar's radius. They are
  *  spaced for reading, and a dog is placed between them by its distance. */
 export const RING_AT = [0.5, 0.73, 0.94] as const;
@@ -82,6 +63,38 @@ export function radarPoint(distance: number, rings: readonly [number, number, nu
   const r = i < 0 ? at[3] : at[i] + ((distance - miles[i]) / (miles[i + 1] - miles[i])) * (at[i + 1] - at[i]);
   const rad = (angleDeg * Math.PI) / 180;
   return { x: r * Math.cos(rad), y: r * Math.sin(rad) };
+}
+
+/** The room one dog and its badge take, in units of the radar's radius. */
+const TOKEN = { w: 0.46, h: 0.37 };
+
+/** A bearing per dog, kept for as long as `previous` is. Tried in random order,
+ *  the first that doesn't cover another dog wins. It comes from `random` and the
+ *  drawn distances alone, never from coordinates, so the radar can't point at a
+ *  home. */
+export function radarAngles(
+  dogs: readonly { id: string; distance: number }[],
+  rings: readonly [number, number, number],
+  previous: Readonly<Record<string, number>>,
+  random: () => number = Math.random,
+): Record<string, number> {
+  const out: Record<string, number> = { ...previous };
+  const placed = dogs.filter((d) => d.id in out).map((d) => radarPoint(d.distance, rings, out[d.id]));
+  for (const dog of dogs) {
+    if (dog.id in out) continue;
+    const choices = Array.from({ length: 25 }, (_, i) => ({ angle: 18 + i * 6, order: random() })).sort((a, b) => a.order - b.order);
+    let best = { angle: choices[0].angle, room: -1 };
+    for (const { angle } of choices) {
+      const at = radarPoint(dog.distance, rings, angle);
+      // 1 or more means the two tokens don't touch.
+      const room = Math.min(2, ...placed.map((o) => Math.max(Math.abs(at.x - o.x) / TOKEN.w, Math.abs(at.y - o.y) / TOKEN.h)));
+      if (room > best.room) best = { angle, room };
+      if (room >= 1) break;
+    }
+    out[dog.id] = best.angle;
+    placed.push(radarPoint(dog.distance, rings, best.angle));
+  }
+  return out;
 }
 
 export function greeting(hour: number): string {

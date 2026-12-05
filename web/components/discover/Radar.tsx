@@ -38,7 +38,7 @@ export default function Radar({ dogs, km, onDog, onMore }: {
   const { shown } = radarDogs(dogs);
   const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
   const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
-  bearings = radarAngles(shown.map((d) => d.id), bearings);
+  bearings = radarAngles(shown.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
   const unit = km ? 'km' : 'mi';
   const now = Date.now();
 
@@ -68,7 +68,7 @@ export default function Radar({ dogs, km, onDog, onMore }: {
           </svg>
           {/* Ring distances, along the base. */}
           {rings.map((ring, i) => (
-            <span key={ring} aria-hidden="true" className="absolute top-full mt-3 -translate-x-1/2 text-[10px] font-black text-brown-mid" style={{ left: `${50 + RING_AT[i] * 50}%` }}>
+            <span key={ring} aria-hidden="true" className="absolute top-full mt-3 -translate-x-1/2 whitespace-nowrap text-[10px] font-black text-brown-mid" style={{ left: `${50 + RING_AT[i] * 50}%` }}>
               {ring}{i === 2 ? ` ${unit}` : ''}
             </span>
           ))}
@@ -88,7 +88,7 @@ export default function Radar({ dogs, km, onDog, onMore }: {
                     className="flex min-h-11 min-w-11 flex-col items-center"
                   >
                     {/* Dogs face the middle. */}
-                    <span className={`flex h-[40px] items-end ${at.x > 0 ? '-scale-x-100' : ''}`}>
+                    <span className={`flex h-[34px] items-end ${at.x > 0 ? '-scale-x-100' : ''}`}>
                       <CartoonDog id={dog.id} size={dog.size} matched={dog.matched} walking={dog.walking} sparkling={sparkling} moving={moving} />
                     </span>
                     <Badge dog={dog} />
@@ -116,7 +116,7 @@ export default function Radar({ dogs, km, onDog, onMore }: {
 function Badge({ dog }: { dog: RadarDog }) {
   const [broken, setBroken] = useState(false);
   return (
-    <span className="-mt-0.5 flex max-w-[76px] items-center gap-1 rounded-full border-[1.5px] border-brown bg-cream py-px pl-px pr-1.5 text-brown">
+    <span className="-mt-0.5 flex max-w-[68px] items-center gap-1 rounded-full border-[1.5px] border-brown bg-cream py-px pl-px pr-1.5 text-brown">
       <span className="flex h-[18px] w-[18px] shrink-0 items-center justify-center overflow-hidden rounded-full bg-note">
         {dog.photo && !broken ? (
           // eslint-disable-next-line @next/next/no-img-element

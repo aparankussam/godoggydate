@@ -29,8 +29,8 @@ export interface RadarDog {
 
 // Bearings last for the visit: a dog doesn't jump about between renders.
 let bearings: Record<string, number> = {};
-const TOKEN_W = 76;
-const TOKEN_H = 58;
+const TOKEN_W = 68;
+const TOKEN_H = 52;
 const HEAD = 22; // room above the arc and under the base, so tokens stay whole
 const FOOT = 34;
 
@@ -49,7 +49,7 @@ export default function Radar({ dogs, km, moving, onDog, onMore }: {
   const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
   const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
   const now = Date.now();
-  bearings = radarAngles(shown.map((d) => d.id), bearings);
+  bearings = radarAngles(shown.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
   const unit = km ? 'km' : 'mi';
 
   return (
@@ -146,7 +146,7 @@ const styles = StyleSheet.create({
   me: { position: 'absolute', width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.primary },
   ringLabel: { position: 'absolute', width: 44, textAlign: 'center', fontFamily: fonts.black, fontSize: 10, color: colors.brownMid },
   token: { position: 'absolute', width: TOKEN_W, height: TOKEN_H, alignItems: 'center', justifyContent: 'flex-end' },
-  dog: { height: 40, justifyContent: 'flex-end' },
+  dog: { height: 34, justifyContent: 'flex-end' },
   facingLeft: { transform: [{ scaleX: -1 }] },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 3, maxWidth: TOKEN_W, marginTop: -2, paddingLeft: 1, paddingRight: 6, paddingVertical: 1, borderRadius: 999, borderWidth: 1.5, borderColor: colors.ink, backgroundColor: colors.cream },
   name: { flexShrink: 1, fontFamily: fonts.black, fontSize: 10, color: colors.ink },
