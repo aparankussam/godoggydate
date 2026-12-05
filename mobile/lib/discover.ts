@@ -53,6 +53,8 @@ export interface DiscoverDog {
   coverFocusX?: number | null;
   coverFocusY?: number | null;
   compat: CompatibilityResult;
+  /** How the deck knows this dog is close; set on deck dogs only. */
+  locality?: Locality;
 }
 
 export const DEFAULT_DISCOVER_RADIUS_MILES = 50;
@@ -296,7 +298,7 @@ export async function fetchDiscoverFeed(
     }
     if (!locality) continue;
     if (swipe && !returning) skippedIds.push(id);
-    else ranked.push({ dog, locality, returning });
+    else ranked.push({ dog: { ...dog, locality }, locality, returning });
   }
 
   // The same order as web/lib/discover.ts, so a person sees the same deck on
