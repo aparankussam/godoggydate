@@ -1,36 +1,32 @@
-// The Pack tab's Sniff Spots view: type tiles, a poll of the city's businesses,
-// suggesting one, and the howls. The tab owns the scrolling and pull to refresh.
+// The Pack tab's Sniff Spots view: type tiles, a poll of the city's businesses
+// and suggesting one; howls are on each place's page. The tab owns the scrolling and pull to refresh.
 // Every list of names sits with an Apple map (Apple's license).
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
 import { PaperButton, PinkButton, Slip, type } from '../pack/kit';
 import { PLACE_TINTS, PlaceArt, TemplateArt } from './TileArt';
-import HowlList, { type HowlFilter } from '../spots/HowlList';
 import Sheet from '../spots/Sheet';
 import SpotMap from '../spots/SpotMap';
 import SpotPoll, { type PollRow } from '../spots/SpotPoll';
 import SuggestSpot from '../spots/SuggestSpot';
 import VoteSheet from '../spots/VoteSheet';
 import { listMyVotes, listSpots, spotPlaces, type Howl, type PlaceDetails } from '../../lib/spots';
-import { getBlockedUserIds, onBlocksChanged } from '../../lib/blocks';
 import { placeErrorMessage } from '../../lib/places';
 import { useSession } from '../../lib/session';
 import { placeCityKey, PLACE_CATEGORIES, PLACE_CATEGORY_KEYS, type PlaceCategory } from '../../../shared/places';
 import { duplicateLine, SPOT_TOP, type Vote } from '../../../shared/spots';
 
+// No tile for 'other': those spots still show under All.
 const FILTERS = [
   { key: null, label: 'All' },
-  ...PLACE_CATEGORY_KEYS.map((key) => ({ key, label: PLACE_CATEGORIES[key].label })),
-];
-const HOWL_FILTERS: { id: HowlFilter; label: string }[] = [
-  { id: 'all', label: 'All' }, { id: 'wag', label: 'Wags' }, { id: 'growl', label: 'Growls' },
+  ...PLACE_CATEGORY_KEYS.filter((key) => key !== 'other').map((key) => ({ key, label: PLACE_CATEGORIES[key].label })),
 ];
 
 interface Loaded {
-  filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>; blocked: Set<string>;
+  filter: PlaceCategory | null; rows: PollRow[]; total: number; mine: Map<string, Howl>;
   /** Some listings couldn't be looked up. */
   lookupError: string | null;
 }
@@ -44,25 +40,21 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
   const cityKey = city && state ? placeCityKey(city, state) : null;
   const [filter, setFilter] = useState<PlaceCategory | null>(null); // null: All
   const [expanded, setExpanded] = useState(false); // "See all" tapped
-  const [opened, setOpened] = useState<string[]>([]); // howls asked for below the top few
   const [data, setData] = useState<Loaded | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  const [howlFilter, setHowlFilter] = useState<HowlFilter>('all');
   const [open, setOpen] = useState<Open | null>(null);
-  const [version, setVersion] = useState(0); // bumped after a vote or a block
+  const [version, setVersion] = useState(0); // bumped after a vote
   const latest = useRef(0);
 
   const reload = useCallback(() => setVersion((n) => n + 1), []);
-  useEffect(() => onBlocksChanged(reload), [reload]);
 
   const load = useCallback(async () => {
     if (!uid || !cityKey) return;
     const run = ++latest.current;
     setFailed(null);
     try {
-      const [mine, blocked, lists] = await Promise.all([
+      const [mine, lists] = await Promise.all([
         listMyVotes(uid),
-        getBlockedUserIds(uid),
         // All: each type's top business; types with none drop out.
         filter ? listSpots(filter, cityKey).then((list) => [list])
           : Promise.all(PLACE_CATEGORY_KEYS.map((c) => listSpots(c, cityKey, 20).then((list) => list.slice(0, 1)))),
@@ -72,7 +64,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
       const { found, error } = await spotPlaces(shown);
       const rows = shown.map((spot) => ({ spot, place: found.get(spot.id) }));
       const lookupError = error ? placeErrorMessage(error, 'We couldn’t get these listings from Apple Maps. Try again.') : null;
-      if (run === latest.current) setData({ filter, rows, total: all.length, mine, blocked, lookupError });
+      if (run === latest.current) setData({ filter, rows, total: all.length, mine, lookupError });
     } catch (error) {
       // Without the error itself: nothing about a business is logged.
       console.warn('Failed to load Sniff Spots');
@@ -110,7 +102,7 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
           return (
             <Pressable
               key={f.label} accessibilityRole="button" accessibilityState={{ selected }} accessibilityLabel={f.label}
-              onPress={() => { setFilter(f.key); setExpanded(false); setOpened([]); setHowlFilter('all'); }}
+              onPress={() => { setFilter(f.key); setExpanded(false); }}
               style={({ pressed }) => [styles.cell, pressed && styles.pressed]}
             >
               <View style={[styles.tile, { backgroundColor: selected ? colors.ink : f.key ? PLACE_TINTS[f.key] : colors.cream }]}>
@@ -148,34 +140,6 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
           {filter && profileComplete && (
             <PinkButton label={`Suggest a ${PLACE_CATEGORIES[filter].noun}`} onPress={() => setOpen({ kind: 'suggest' })} />
           )}
-          {filter && current.rows.length > 0 && (
-            <>
-              <View style={styles.chips}>
-                {HOWL_FILTERS.map((f) => (
-                  <PaperButton
-                    key={f.id} small label={f.label} accessibilityLabel={`Show ${f.label.toLowerCase()} howls`}
-                    selected={howlFilter === f.id} onPress={() => setHowlFilter(f.id)}
-                  />
-                ))}
-              </View>
-              {/* Howls are read for the top few; the rest only when asked, to save reads. */}
-              {current.rows.map((row, i) => {
-                const { id, wags, growls } = row.spot;
-                const name = row.place?.name ?? 'an unavailable listing';
-                const asked = opened.includes(id);
-                if (asked || i < SPOT_TOP) {
-                  return (
-                    <HowlList
-                      key={id} spotId={id} name={name} filter={howlFilter} version={version} showEmpty={asked}
-                      uid={uid} blocked={current.blocked} canTalk={profileComplete} onEdit={() => vote(row)} onChanged={reload}
-                    />
-                  );
-                }
-                if (wags + growls === 0) return null;
-                return <PaperButton key={id} small label={`Show howls for ${name}`} onPress={() => setOpened((ids) => [...ids, id])} />;
-              })}
-            </>
-          )}
         </>
       )}
       {/* One pop-up for both steps: iOS can't swap one modal for another in a single frame. */}
@@ -204,9 +168,8 @@ export default function SpotsView({ reloadToken }: { reloadToken: number }) {
 const styles = StyleSheet.create({
   wrap: { gap: 10, marginBottom: 12 },
   grid: { flexDirection: 'row', flexWrap: 'wrap', marginHorizontal: -3, rowGap: 6 },
-  cell: { width: '33.33%', paddingHorizontal: 3 },
-  tile: { aspectRatio: 1, borderWidth: 2, borderColor: colors.ink, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 4 },
+  cell: { width: '25%', paddingHorizontal: 3 },
+  tile: { aspectRatio: 1, borderWidth: 2, borderColor: colors.ink, borderRadius: 12, alignItems: 'center', justifyContent: 'center', gap: 4, paddingHorizontal: 3 },
   tileLabel: { alignSelf: 'stretch', textAlign: 'center', fontFamily: fonts.black, fontSize: 12 },
   pressed: { opacity: 0.7 },
-  chips: { flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
 });

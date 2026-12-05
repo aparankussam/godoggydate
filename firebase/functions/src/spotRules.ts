@@ -24,6 +24,8 @@ export interface Spot {
   wags: number;
   growls: number;
   score: number;
+  /** Votes that said something. Missing on spots saved before it was counted. */
+  howls?: number;
   createdAtMs: number;
 }
 
@@ -99,9 +101,22 @@ export function tally(t: { wags: number; growls: number }, from: Vote | null, to
   return { wags, growls, score: wags - growls };
 }
 
+/** A vote someone said something on. */
+export function hasWords(vote: { howl?: unknown; edits?: unknown[] }): boolean {
+  return !!(vote.howl || vote.edits?.length);
+}
+
+/** A listed spot's howl line; `link` when it leads to them. A spot not counted yet gets no number. */
+export function howlLine(spot: { howls?: number; wags: number; growls: number }): { text: string; link: boolean } {
+  const { howls } = spot;
+  if (howls === undefined && spot.wags + spot.growls > 0) return { text: 'See howls', link: true };
+  if (!howls) return { text: 'No howls yet', link: false };
+  return { text: `${howls} howl${howls === 1 ? '' : 's'} · See all`, link: true };
+}
+
 /** Votes that said something, most upvoted first, then newest. */
 export function sortHowls(votes: SpotVote[]): SpotVote[] {
-  return votes.filter((v) => v.howl || v.edits.length > 0)
+  return votes.filter(hasWords)
     .sort((a, b) => b.upvotes - a.upvotes || b.createdAtMs - a.createdAtMs);
 }
 

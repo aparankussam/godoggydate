@@ -151,6 +151,7 @@ const totals = async (spotId) => {
   return { wags, growls, score };
 };
 const voteId = (m, spotId) => `${m.uid}__${spotId}`;
+const howlCount = async (spotId) => (await read(`spots/${spotId}`)).howls;
 const today = () => new Date().toISOString().slice(0, 10);
 const quotaPath = (uid) => `cityQuotas/${uid}_${today()}`;
 const appleCallsPath = () => `cityQuotas/appleCalls_${today()}`;
@@ -229,7 +230,7 @@ describe('suggestSpot', () => {
     const { spotId, exists } = await suggest(m, p);
     assert.equal(exists, false);
     const spot = await read(`spots/${spotId}`);
-    assert.deepEqual(Object.keys(spot).sort(), ['category', 'cityKeys', 'createdAtMs', 'growls', 'id', 'placeIds', 'score', 'wags']);
+    assert.deepEqual(Object.keys(spot).sort(), ['category', 'cityKeys', 'createdAtMs', 'growls', 'howls', 'id', 'placeIds', 'score', 'wags']);
     assert.deepEqual(
       [spot.id, spot.category, spot.placeIds, spot.cityKeys, spot.wags, spot.growls, spot.score],
       [spotId, 'vet', [p.id, alt], ['farburg-tx'], 0, 0, 0],
@@ -572,6 +573,47 @@ describe('votes', () => {
     await refuses(m.do('editSpotVote', { spotId, vote: 'growl', text: '  ' }), 'invalid-argument');
   });
 
+  test('the spot counts only votes with words, through edits and deletes', async () => {
+    const [a, b] = [await member(), await member()];
+    const spotId = await spotFor(a);
+    assert.equal(await howlCount(spotId), 0);
+    await a.do('voteSpot', { spotId, vote: 'wag', howl: 'Great' });
+    await b.do('voteSpot', { spotId, vote: 'wag' });
+    assert.equal(await howlCount(spotId), 1);
+    await b.do('editSpotVote', { spotId, vote: 'growl', text: '' });
+    assert.equal(await howlCount(spotId), 1, 'switching a wordless vote says nothing');
+    await b.do('editSpotVote', { spotId, vote: 'growl', text: 'Late words' });
+    await b.do('editSpotVote', { spotId, vote: 'growl', text: 'More words' });
+    await a.do('editSpotVote', { spotId, vote: 'growl', text: 'An edit' });
+    assert.equal(await howlCount(spotId), 2, 'one per vote, however many edits');
+    await b.do('deleteSpotVote', { spotId });
+    await b.do('deleteSpotVote', { spotId });
+    assert.equal(await howlCount(spotId), 1);
+    await b.do('voteSpot', { spotId, vote: 'wag' });
+    await b.do('deleteSpotVote', { spotId });
+    assert.equal(await howlCount(spotId), 1);
+  });
+
+  test('a spot saved without a howl count gets it from its votes on the next change', async () => {
+    const [a, b, c] = [await member(), await member(), await member()];
+    const spotId = await spotFor(a);
+    await a.do('voteSpot', { spotId, vote: 'wag', howl: 'Great' });
+    await b.do('voteSpot', { spotId, vote: 'wag' });
+    const uncounted = async () => {
+      const { howls: _, ...old } = await read(`spots/${spotId}`);
+      await seed(`spots/${spotId}`, old);
+    };
+    await uncounted();
+    await c.do('voteSpot', { spotId, vote: 'growl', howl: 'No' });
+    assert.equal(await howlCount(spotId), 2);
+    await uncounted();
+    await b.do('editSpotVote', { spotId, vote: 'wag', text: 'Now with words' });
+    assert.equal(await howlCount(spotId), 3);
+    await uncounted();
+    await a.do('deleteSpotVote', { spotId });
+    assert.equal(await howlCount(spotId), 2);
+  });
+
   test('a first comment on a wordless vote is the howl, not an edit', async () => {
     const m = await member();
     const spotId = await spotFor(m);
@@ -746,6 +788,7 @@ describe('disputes', () => {
   test('script: text removes the words and replies, and the vote still counts', async () => {
     const { id, spotId, disputeId } = await disputed();
     script(disputeId, '--remove', 'text', '--apply');
+    assert.equal(await howlCount(spotId), 0);
     const vote = await read(`spotVotes/${id}`);
     assert.deepEqual([vote.howl, vote.edits, vote.replyCount, vote.upvotes, vote.vote], ['', [], 0, 0, 'growl']);
     assert.deepEqual([await list(`spotVotes/${id}/replies`), await list(`spotVotes/${id}/upvotes`)], [[], []]);
@@ -755,6 +798,7 @@ describe('disputes', () => {
   test('script: all removes the entry and corrects the totals', async () => {
     const { id, spotId, disputeId } = await disputed();
     script(disputeId, '--remove', 'all', '--apply');
+    assert.equal(await howlCount(spotId), 0);
     assert.equal(await read(`spotVotes/${id}`), undefined);
     assert.deepEqual(await list(`spotVotes/${id}/replies`), []);
     assert.deepEqual(await totals(spotId), { wags: 0, growls: 0, score: 0 });
@@ -839,6 +883,7 @@ describe('account deletion', () => {
     assert.deepEqual(await list(`spotVotes/${theirs}/upvotes`), []);
     assert.equal(await read(`spotDisputes/${disputeId}`), undefined);
     assert.deepEqual(await totals(spotId), { wags: 0, growls: 1, score: -1 });
+    assert.equal(await howlCount(spotId), 1);
     await remove(leaver.uid);
     assert.deepEqual(await totals(spotId), { wags: 0, growls: 1, score: -1 });
   });

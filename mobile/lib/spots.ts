@@ -31,7 +31,8 @@ export const spotPlaces = makeSpotDetails({
 function toSpot(id: string, d: Record<string, unknown>): Spot {
   return {
     id, category: d.category as PlaceCategory, placeIds: (d.placeIds as string[]) ?? [], cityKeys: (d.cityKeys as string[]) ?? [],
-    wags: Number(d.wags ?? 0), growls: Number(d.growls ?? 0), score: Number(d.score ?? 0), createdAtMs: Number(d.createdAtMs ?? 0),
+    wags: Number(d.wags ?? 0), growls: Number(d.growls ?? 0), score: Number(d.score ?? 0),
+    howls: typeof d.howls === 'number' ? d.howls : undefined, createdAtMs: Number(d.createdAtMs ?? 0),
   };
 }
 
@@ -70,8 +71,8 @@ export async function listMyVotes(uid: string): Promise<Map<string, Howl>> {
 
 /** A business's howls, most upvoted first, without blocked members (their votes still count). */
 export async function listHowls(spotId: string, blocked: ReadonlySet<string>): Promise<Howl[]> {
-  // shortcut: 200 votes per business, unordered; page by upvotes once one passes that.
-  const snap = await getDocs(query(collection(getFirebase().db, 'spotVotes'), where('spotId', '==', spotId), limit(200)));
+  // shortcut: reads every vote on the business; page by upvotes once that gets slow.
+  const snap = await getDocs(query(collection(getFirebase().db, 'spotVotes'), where('spotId', '==', spotId)));
   return sortHowls(snap.docs.map((d) => toHowl(d.id, d.data())).filter((v) => !blocked.has(v.uid))) as Howl[];
 }
 

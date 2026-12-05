@@ -1,5 +1,6 @@
-// "Howls for <business>": what voters wrote, most upvoted first, each with an
-// upvote, one level of replies, report, dispute, and the author's edit and delete.
+// "Howls (N)" on a place's page: All/Wags/Growls, then what voters wrote, most
+// upvoted first, each with an upvote, one level of replies, report, dispute, and
+// the author's edit and delete.
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, StyleSheet, Text, TextInput, View } from 'react-native';
@@ -15,31 +16,32 @@ import { placeErrorMessage } from '../../lib/places';
 import { openReportSheet } from '../../lib/reports';
 import { EDIT_PREFIX, REPLY_MAX, validateHowl, type Vote } from '../../../shared/spots';
 
-export type HowlFilter = 'all' | Vote;
+type HowlFilter = 'all' | Vote;
+const FILTERS: { id: HowlFilter; label: string }[] = [
+  { id: 'all', label: 'All' }, { id: 'wag', label: 'Wags' }, { id: 'growl', label: 'Growls' },
+];
 
 interface Shared {
   uid: string;
   blocked: ReadonlySet<string>;
   /** A finished dog profile: may upvote and reply. */
   canTalk: boolean;
-  onEdit: () => void;
-  /** A vote was deleted: the poll has changed. */
+  /** The author's own howl, to change. */
+  onEdit: (howl: Howl) => void;
+  /** A vote was deleted: the counts have changed. */
   onChanged: () => void;
 }
 
 interface Props extends Shared {
   spotId: string;
-  name: string;
-  filter: HowlFilter;
   /** A new one reads the howls again. */
   version: number;
-  /** Someone asked for these, so say so when there are none. */
-  showEmpty?: boolean;
 }
 
-export default function HowlList({ spotId, name, filter, version, showEmpty, ...shared }: Props) {
+export default function HowlList({ spotId, version, ...shared }: Props) {
   const { blocked } = shared;
   const [howls, setHowls] = useState<Howl[] | null>(null);
+  const [filter, setFilter] = useState<HowlFilter>('all');
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
 
@@ -53,19 +55,28 @@ export default function HowlList({ spotId, name, filter, version, showEmpty, ...
   }, [spotId, blocked, version, retry]);
 
   const shown = (howls ?? []).filter((h) => filter === 'all' || h.vote === filter);
-  if (!error && (!howls || howls.length === 0)) {
-    return showEmpty ? <Text style={type.soft}>{howls ? `No howls for ${name} yet.` : 'Loading howls…'}</Text> : null;
-  }
   return (
     <View style={styles.list}>
-      <Heading size={20}>Howls for {name}</Heading>
+      <Heading size={20}>{howls ? `Howls (${howls.length})` : 'Howls'}</Heading>
       {error && (
         <>
           <Slip tone="error">We couldn’t load these howls.</Slip>
           <PaperButton small label="Try again" icon="refresh" onPress={() => setRetry((n) => n + 1)} />
         </>
       )}
-      {!error && shown.length === 0 && <Text style={type.soft}>No {filter} howls yet.</Text>}
+      {!howls && !error && <Text style={type.soft}>Loading howls…</Text>}
+      {howls?.length === 0 && <Text style={type.soft}>No howls yet.</Text>}
+      {!!howls?.length && (
+        <View style={styles.buttons}>
+          {FILTERS.map((f) => (
+            <PaperButton
+              key={f.id} small label={f.label} accessibilityLabel={`Show ${f.label.toLowerCase()} howls`}
+              selected={filter === f.id} onPress={() => setFilter(f.id)}
+            />
+          ))}
+        </View>
+      )}
+      {!!howls?.length && shown.length === 0 && <Text style={type.soft}>No {filter} howls yet.</Text>}
       {shown.map((h) => <HowlCard key={`${h.id}.${version}`} howl={h} {...shared} />)}
     </View>
   );
@@ -157,7 +168,7 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
         <PaperButton small label={repliesLabel} icon="comment-outline" expanded={!!replies} disabled={busy} onPress={() => (replies ? setReplies(null) : void openReplies())} />
         {own ? (
           <>
-            <PaperButton small label="Edit" icon="pencil-outline" onPress={onEdit} />
+            <PaperButton small label="Edit" icon="pencil-outline" onPress={() => onEdit(howl)} />
             <PaperButton small label="Delete" icon="trash-can-outline" onPress={() => confirmDeleteVote(howl.spotId, onChanged)} />
           </>
         ) : (
