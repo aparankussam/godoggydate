@@ -1,70 +1,72 @@
 // mobile/components/discover/Landing.tsx
 // What Discover opens on, and what it shows when the cards run out: the logo, a
-// due reminder, a greeting, the radar and its one button, fresh barks and new
-// toys. Mirrors web/components/discover/Landing.tsx.
+// due reminder, a greeting, Today's drop, one fresh bark and one toy.
+// Mirrors web/components/discover/Landing.tsx.
 
-import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
-import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, Alert, AppState, Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useFocusEffect } from 'expo-router';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 import { colors, fonts } from '../../constants/theme';
 import type { SavedDogProfile } from '../../../shared/profile';
-import { countLine, greeting, landingButton, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
+import { greeting, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
+import { dropLeft, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
 import { skippedBackMessage } from '../../../shared/skips';
+import type { PackDay } from '../../../shared/packDay';
 import type { CityPost } from '../../../shared/cityFeed';
-import { DISCOVER_RADIUS_OPTIONS, milesBetween, type DiscoverDog } from '../../lib/discover';
-import { fetchMatches, type MatchItem } from '../../lib/matches';
-import { deviceLocale, loadFreshBarks, takeFirstOpenToday } from '../../lib/discoverLanding';
+import type { DiscoverDog } from '../../lib/discover';
+import { deviceLocale, loadDropRecord, loadFreshBarks, saveDropRecord, takeFirstOpenToday } from '../../lib/discoverLanding';
+import { listUpcomingPackDays } from '../../lib/packDay';
 import { getBlockedUserIds } from '../../lib/blocks';
 import { getHeroPhoto } from '../../lib/photos';
-import { resolveHeroIndex } from '../../lib/coverPhoto';
+import { resolveHeroFocus, resolveHeroIndex } from '../../lib/coverPhoto';
 import { resetPasses } from '../../lib/matching';
 import { trackEvent } from '../../lib/analytics';
 import { getPushPermissionState, maybeAskForPushPermission } from '../../lib/push';
 import AnimatedLogo from '../AnimatedLogo';
 import TodayPanel from '../TodayPanel';
-import DogTradingCard from '../DogTradingCard';
-import { PawIcon, PrimaryButton, StickerDog, Tape } from '../sticker';
+import { CoverImage } from '../CoverPhotoEditor';
+import { PawIcon, Tape } from '../sticker';
+import { PaperButton, PinkButton } from '../pack/kit';
+import DropStack, { useDropCardHeight, type DropItem } from './DropStack';
+import JoinSheet from './JoinSheet';
 import RadiusChips from './RadiusChips';
-import Radar, { type RadarDog } from './Radar';
 import { FreshBarks, NewToys } from './Strips';
 import { joinLocalWaitlist, leaveLocalWaitlist, readWaitlistMemo } from './waitlist';
 
 interface Props {
   uid: string;
   profile: SavedDogProfile;
-  /** Dogs still to meet. */
+  /** Dogs within the radius still to meet. */
   dogs: DiscoverDog[];
+  /** Dogs just past the radius: the drop when nobody is within it. */
+  fartherDogs: DiscoverDog[];
   /** The last load failed and there is nothing to show from before. */
   failed: boolean;
   radiusApplied: boolean;
   radiusMiles: number;
   /** The radius `dogs` were loaded with. */
   loadedRadius: number;
-  /** Dogs in range already swiped, for when there is nobody left to meet. */
+  /** Dogs in range already swiped. */
   seen: number;
-  /** Distances of dogs to meet beyond the radius. */
-  beyondRadiusMiles: number[];
   onRadius: (miles: number) => void;
   /** Opens the cards, with `first` on top when given. */
   onSniff: (first?: DiscoverDog) => void;
+  /** A WOOF or skip made on the drop. */
+  onSwipe: (dog: DiscoverDog, action: 'like' | 'pass') => void;
   /** Skipped dogs in range; null until a deck has loaded. */
   skippedIds: string[] | null;
   checking: boolean;
-  lastCheckedLabel: string | null;
   onCheckAgain: () => void;
   onInvite: () => void;
-  onShareCard: () => void;
-  sharingCard: boolean;
-  recruitCardRef: RefObject<View | null>;
 }
 
 const LOGO_WIDTH = 168;
 
 export default function Landing({
-  uid, profile, dogs, failed, radiusApplied, radiusMiles, loadedRadius, seen, beyondRadiusMiles, onRadius, onSniff,
-  skippedIds, checking, lastCheckedLabel, onCheckAgain, onInvite, onShareCard, sharingCard, recruitCardRef,
+  uid, profile, dogs, fartherDogs, failed, radiusApplied, radiusMiles, loadedRadius, seen, onRadius, onSniff, onSwipe,
+  skippedIds, checking, onCheckAgain, onInvite,
 }: Props) {
   const km = usesKm(deviceLocale());
   const dogName = profile.name?.trim() || 'your dog';
@@ -72,6 +74,7 @@ export default function Landing({
   const heroPhoto = getHeroPhoto(profile.photos, resolveHeroIndex(profile));
   const [showRadius, setShowRadius] = useState(false);
   const [skippedBusy, setSkippedBusy] = useState(false);
+  const cardHeight = useDropCardHeight();
 
   // The logo plays on the first Discover open of the day, and not again.
   const [playLogo, setPlayLogo] = useState<boolean | null>(null);
@@ -82,34 +85,81 @@ export default function Landing({
     void takeFirstOpenToday().then(setPlayLogo);
   }, []);
 
-  // Motion runs only while the radar can be seen: this tab showing, not scrolled past.
   const [focused, setFocused] = useState(true);
-  const [scrolledPast, setScrolledPast] = useState(false);
-  const radarBottom = useRef(Number.MAX_SAFE_INTEGER);
-  const radarTop = useRef(0);
-  const { height: screenHeight } = useWindowDimensions();
-  const scrollY = useRef(0);
-  const checkVisible = () => setScrolledPast(scrollY.current > radarBottom.current || scrollY.current + screenHeight < radarTop.current);
-
-  const [barks, setBarks] = useState<CityPost[]>([]);
-  // Matched dogs aren't in the deck; the radar shows the ones in range wagging.
-  const [matches, setMatches] = useState<MatchItem[]>([]);
+  const [today, setToday] = useState(() => new Date().toDateString());
+  const [barks, setBarks] = useState<{ open: CityPost[]; capped: boolean }>({ open: [], capped: false });
+  // Pack Days and who is hidden from this member; null until both have been read.
+  const [town, setTown] = useState<{ events: PackDay[]; blocked: Set<string> } | null>(null);
   useFocusEffect(
     useCallback(() => {
       setFocused(true);
       let active = true;
-      fetchMatches(uid)
-        .then((list) => { if (active) setMatches(list); })
-        .catch(() => { /* the radar just shows no matches */ });
-      if (city) {
-        getBlockedUserIds(uid)
-          .then((blocked) => loadFreshBarks(city, blocked))
-          .then(({ open }) => { if (active) setBarks(open.slice(0, 4)); })
-          .catch(() => { /* the strip stays as it was */ });
-      }
-      return () => { active = false; setFocused(false); };
+      const refresh = () => {
+        setToday(new Date().toDateString());
+        void getBlockedUserIds(uid).then((blocked) => {
+          if (city) {
+            loadFreshBarks(city, blocked)
+              .then((fresh) => { if (active) setBarks(fresh); })
+              .catch(() => { /* the bark stays as it was */ });
+          }
+          listUpcomingPackDays()
+            .then((events) => { if (active) setTown({ events, blocked }); })
+            .catch(() => { if (active) setTown((prev) => ({ events: prev?.events ?? [], blocked })); });
+        });
+      };
+      refresh();
+      // Coming back from the background doesn't refocus the tab, and it may be a new day.
+      const subscription = AppState.addEventListener('change', (next) => { if (next === 'active') refresh(); });
+      return () => { active = false; subscription.remove(); setFocused(false); };
     }, [uid, city]),
   );
+
+  // What this phone remembers of the drop; undefined until it has been read.
+  const [stored, setStored] = useState<DropRecord | null | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    void loadDropRecord(uid).then((record) => { if (active) setStored(record); });
+    return () => { active = false; };
+  }, [uid]);
+
+  // Farther dogs fill in only when nobody at all is within the radius, swiped or not.
+  const outside = dogs.length === 0 && seen === 0;
+  const available = outside ? fartherDogs : rankDropDogs(dogs);
+  const events = town
+    ? dropPackDays(town.events, { uid, city, state: profile.state?.trim() ?? '', smallDog: profile.size === 'S', blocked: town.blocked }, Date.now())
+    : [];
+  const dogIds = available.map((d) => d.id);
+  const dayIds = events.map((e) => e.id);
+  const record = stored === undefined || !town || failed ? null : nextDrop(stored, today, dogIds, dayIds);
+  useEffect(() => {
+    if (!record || record === stored) return;
+    setStored(record);
+    void saveDropRecord(uid, record);
+  }, [record, stored, uid]);
+
+  const items = (record ? dropLeft(record, dogIds, dayIds) : []).flatMap((id): DropItem[] => {
+    const dog = available.find((d) => `dog:${d.id}` === id);
+    if (dog) return [{ kind: 'dog', dog, outside: outside ? `Outside your ${radiusText(loadedRadius, km)}` : null }];
+    const event = events.find((e) => `day:${e.id}` === id);
+    return event ? [{ kind: 'day', event }] : [];
+  });
+  const state = record
+    ? dropState({ total: record.ids.length, left: items.length, moreDogs: dogs.filter((d) => !record.ids.includes(`dog:${d.id}`)).length, seen })
+    : null;
+
+  const [joining, setJoining] = useState<PackDay | null>(null);
+
+  function hideDay(event: PackDay) {
+    if (!record) return;
+    const next = { ...record, hidden: [...record.hidden, event.id] };
+    setStored(next);
+    void saveDropRecord(uid, next);
+  }
+
+  function joined(event: PackDay) {
+    setJoining(null);
+    setTown((prev) => prev && { ...prev, events: prev.events.filter((e) => e.id !== event.id) });
+  }
 
   const [waitlisted, setWaitlisted] = useState(false);
   const [waitlistBusy, setWaitlistBusy] = useState(false);
@@ -188,50 +238,14 @@ export default function Landing({
     }
   }
 
-  const measured = dogs.filter((d) => radiusApplied && d.distanceMiles !== undefined).length;
-  const others = dogs.filter((d) => !(radiusApplied && d.distanceMiles !== undefined));
-  const state = profile.state?.trim().toUpperCase() ?? '';
-  const place = (others.length && others.every((d) => d.locality === 'city') ? city : state) || city || 'your area';
-  const walkers = new Set(barks.filter((p) => p.template === 'walk_buddy').map((p) => p.authorUid));
-  const nearbyMatches: RadarDog[] = radiusApplied ? matches.flatMap(({ dog }) => {
-    const other = dog.profile;
-    if (!other || other.memorialSince || dogs.some((d) => d.id === dog.id)) return [];
-    const distanceMiles = milesBetween(profile, other);
-    if (distanceMiles < 0 || distanceMiles > loadedRadius) return [];
-    return [{ id: dog.id, name: dog.name, size: other.size, distanceMiles, joinedAt: other.createdAt, photo: dog.heroPhoto, matched: true, walking: walkers.has(dog.id) }];
-  }) : [];
-  const line = countLine({
-    within: measured,
-    elsewhere: dogs.length - measured,
-    range: radiusApplied ? `within ${radiusText(loadedRadius, km)}` : null,
-    place,
-    seen,
-  });
-  const button = landingButton({
-    dogs: dogs.length,
-    fartherMiles: radiusApplied ? beyondRadiusMiles : [],
-    radiusMiles: loadedRadius,
-    options: DISCOVER_RADIUS_OPTIONS,
-    waitlisted,
-  });
-  const waiting = waitingLine(dogs.length, barks.length);
-
-  const radar: RadarDog[] = [
-    ...dogs.map((d) => ({
-      id: d.id, name: d.name, size: d.size, joinedAt: d.joinedAt, walking: walkers.has(d.id),
-      distanceMiles: radiusApplied ? d.distanceMiles ?? -1 : -1,
-      photo: getHeroPhoto(d.photos, resolveHeroIndex(d)),
-    })),
-    ...nearbyMatches,
-  ];
+  const waiting = waitingLine(dogs.length, barks.open.length);
+  const skipped = skippedIds?.length ?? 0;
+  const secondChance = skipped > 0 ? (
+    <PaperButton label={`Second chance · ${skipped} skipped`} onPress={handleSniffAgain} disabled={skippedBusy} />
+  ) : null;
 
   return (
-    <ScrollView
-      showsVerticalScrollIndicator={false}
-      contentContainerStyle={styles.wrap}
-      scrollEventThrottle={100}
-      onScroll={(e) => { scrollY.current = e.nativeEvent.contentOffset.y; checkVisible(); }}
-    >
+    <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={styles.wrap}>
       <View style={styles.logo}>
         {playLogo !== null && <AnimatedLogo width={LOGO_WIDTH} autoPlay={playLogo} loop={false} />}
       </View>
@@ -246,140 +260,89 @@ export default function Landing({
         </View>
       </View>
 
-      {!failed && (
-        <View
-          style={styles.nearby}
-          onLayout={(e) => {
-            radarTop.current = e.nativeEvent.layout.y;
-            radarBottom.current = e.nativeEvent.layout.y + e.nativeEvent.layout.height;
-            checkVisible();
-          }}
-        >
-          <Text style={styles.nearbyTitle} accessibilityRole="header">Who’s nearby</Text>
-          <Radar
-            dogs={radar}
-            km={km}
-            moving={focused && !scrolledPast}
-            onDog={(dog) => (dog.matched ? router.push({ pathname: '/pack/dog/[uid]', params: { uid: dog.id } }) : onSniff(dogs.find((d) => d.id === dog.id)))}
-            onMore={() => onSniff()}
-          />
-          <Text style={styles.count}>{line}</Text>
-          {radiusApplied && (
-            <>
-              <Pressable onPress={() => setShowRadius((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: showRadius }} style={styles.radiusLink}>
-                <Text style={styles.textBtnText}>Within {radiusText(radiusMiles, km)}</Text>
-              </Pressable>
-              {showRadius && <RadiusChips value={radiusMiles} km={km} onChange={(miles) => { setShowRadius(false); onRadius(miles); }} />}
-            </>
-          )}
-        </View>
-      )}
-
-      <View style={styles.action}>
+      <View style={styles.drop}>
         {failed ? (
-          <Text style={styles.helper}>We couldn’t check for dogs. Check your connection and try again.</Text>
-        ) : button.kind === 'sniff' || button.kind === 'widen' ? (
-          <PrimaryButton
-            label="Start sniffing"
-            icon={<PawIcon size={22} />}
-            onPress={() => { if (button.kind === 'widen') onRadius(button.miles); onSniff(); }}
+          <View style={styles.end}>
+            <Text style={styles.helper}>We couldn’t check for dogs. Check your connection and try again.</Text>
+            <PaperButton label={checking ? 'Checking…' : 'Check again'} onPress={onCheckAgain} disabled={checking} />
+          </View>
+        ) : !record ? (
+          <View style={[styles.loading, { height: cardHeight }]}><ActivityIndicator color={colors.ink} size="large" /></View>
+        ) : state === 'card' ? (
+          <DropStack
+            items={items}
+            total={record.ids.length}
+            km={km}
+            onSwipe={onSwipe}
+            onJoin={setJoining}
+            onHideDay={hideDay}
+            onDetails={(item) => (item.kind === 'dog' ? onSniff(item.dog) : router.push({ pathname: '/pack/[id]', params: { id: item.event.id } }))}
           />
-        ) : button.kind === 'waitlist' ? (
-          <>
-            <PrimaryButton
-              label={waitlistBusy ? 'Adding you…' : 'Tell me when neighbors join'}
-              onPress={handleJoinWaitlist}
-              disabled={waitlistBusy}
-              icon={<MaterialCommunityIcons name="bell" size={22} color={colors.ink} />}
-            />
-            {!waitlistNote && <Text style={styles.helper}>We’ll send one notification when a neighbor joins.</Text>}
-          </>
+        ) : state === 'finished' ? (
+          <View style={styles.end}>
+            <Text style={styles.endTitle} accessibilityRole="header">That’s today’s drop</Text>
+            <PinkButton label="Keep sniffing" icon="paw" onPress={() => onSniff()} />
+            {secondChance}
+          </View>
+        ) : state === 'sniffed' ? (
+          <View style={styles.end}>
+            <Text style={styles.endTitle} accessibilityRole="header">You sniffed the whole block</Text>
+            {radiusApplied && <PinkButton label="Look farther" icon="compass" onPress={() => setShowRadius(true)} />}
+            {secondChance}
+          </View>
         ) : (
-          <Pressable
-            onPress={handleLeaveWaitlist}
-            disabled={waitlistBusy}
-            accessibilityRole="button"
-            accessibilityLabel="Neighbor alerts on. Turn off"
-            style={[styles.alerts, waitlistBusy && styles.busy]}
-          >
-            <MaterialCommunityIcons name="bell" size={18} color="#27500A" />
-            <Text style={styles.alertsText}>Neighbor alerts on</Text>
-          </Pressable>
+          <View style={styles.first}>
+            <Pressable
+              onPress={() => router.push('/(tabs)/profile')}
+              accessibilityRole="button"
+              accessibilityLabel={`First on the block. ${dogName}. What neighbors see when they land. Opens the Pupfile.`}
+              style={[styles.own, { height: Math.max(220, cardHeight - 90) }]}
+            >
+              <View style={styles.ownPhoto}>
+                {heroPhoto
+                  ? <CoverImage uri={heroPhoto} focus={resolveHeroFocus(profile)} style={StyleSheet.absoluteFill} />
+                  : <PawIcon size={64} />}
+                <Text style={styles.ownSticker}>First on the block</Text>
+              </View>
+              <View style={styles.ownFoot}>
+                <Text style={styles.ownName} numberOfLines={1}>{dogName}</Text>
+                <Text style={styles.ownLine}>What neighbors see when they land</Text>
+              </View>
+            </Pressable>
+            {waitlisted ? (
+              <Pressable
+                onPress={handleLeaveWaitlist}
+                disabled={waitlistBusy}
+                accessibilityRole="button"
+                accessibilityLabel="Neighbor alerts on. Turn off"
+                style={[styles.alerts, waitlistBusy && styles.busy]}
+              >
+                <MaterialCommunityIcons name="bell" size={18} color="#27500A" />
+                <Text style={styles.alertsText}>Neighbor alerts on</Text>
+              </Pressable>
+            ) : (
+              <PinkButton label={waitlistBusy ? 'Adding you…' : 'Ping me when a pup lands'} icon="bell" onPress={handleJoinWaitlist} disabled={waitlistBusy} />
+            )}
+            {waitlistNote ? <Text style={styles.helper} accessibilityLiveRegion="polite">{waitlistNote}</Text> : null}
+            <PaperButton label="Invite a dog friend" icon="export-variant" onPress={onInvite} />
+            <PaperButton label="Host a Pack Day" icon="tree" onPress={() => router.push('/pack/new')} />
+          </View>
         )}
-        {waitlistNote ? <Text style={styles.helper} accessibilityLiveRegion="polite">{waitlistNote}</Text> : null}
       </View>
 
-      {skippedIds && skippedIds.length > 0 ? (
-        <Pressable onPress={handleSniffAgain} disabled={skippedBusy} accessibilityRole="button" style={[styles.skipped, skippedBusy && styles.busy]}>
-          <Text style={styles.checkText}>{skippedIds.length} skipped · Sniff again</Text>
-        </Pressable>
-      ) : null}
-
-      <FreshBarks barks={barks} />
-      <NewToys uid={uid} dogName={dogName} />
-
-      {/* With nobody to sniff: ways to grow the neighbourhood. */}
-      {(dogs.length === 0 || failed) && (
+      {!failed && radiusApplied && (
         <>
-          {/* Recruit Card: the polaroid on screen, the real Trading Card off-screen for the export. */}
-          {profile && (
-            <View style={styles.recruit}>
-              <View style={styles.recruitPolaroid}>
-                <Tape width={46} height={15} angle={4} style={{ top: -8, left: 44 }} />
-                <View style={styles.recruitPhoto}>
-                  {heroPhoto ? (
-                    <Image source={{ uri: heroPhoto }} style={StyleSheet.absoluteFill} accessibilityLabel={dogName} />
-                  ) : (
-                    <View style={styles.recruitNoPhoto}>
-                      <StickerDog size={70} label={`${dogName}, drawn`} />
-                    </View>
-                  )}
-                </View>
-                <Text style={styles.recruitName} numberOfLines={1}>
-                  {dogName}
-                </Text>
-              </View>
-              <View style={styles.recruitSide}>
-                <Text style={styles.recruitText}>The more locals join, the sooner {dogName} finds a playdate.</Text>
-                {/* Hand-built paper button so a long name wraps instead of clipping. */}
-                <Pressable
-                  onPress={onShareCard}
-                  disabled={sharingCard}
-                  accessibilityRole="button"
-                  accessibilityState={{ disabled: sharingCard, busy: sharingCard }}
-                  style={({ pressed }) => [styles.shareBtn, pressed && { transform: [{ translateY: 1 }] }, sharingCard && { opacity: 0.6 }]}
-                >
-                  <View pointerEvents="none" style={styles.shareEdge} />
-                  <MaterialCommunityIcons name="export-variant" size={19} color={colors.ink} />
-                  <Text style={styles.shareBtnText} numberOfLines={2}>
-                    {sharingCard ? 'Preparing…' : `Share ${dogName}’s Card`}
-                  </Text>
-                </Pressable>
-                <Pressable onPress={onInvite} accessibilityRole="button" style={styles.textBtn}>
-                  <Text style={styles.textBtnText}>Or send a link instead</Text>
-                </Pressable>
-              </View>
-              <View style={styles.offscreen} pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
-                <DogTradingCard ref={recruitCardRef} profile={profile} />
-              </View>
-            </View>
-          )}
-
-          {/* A genuine re-query; the time says when the last one finished. */}
-          <View style={styles.checkRow}>
-            <Pressable
-              onPress={onCheckAgain}
-              disabled={checking}
-              accessibilityRole="button"
-              style={[styles.checkBtn, checking && { opacity: 0.6 }]}
-            >
-              <PawIcon size={16} />
-              <Text style={styles.checkText}>{checking ? 'Checking…' : 'Check again'}</Text>
-            </Pressable>
-            {lastCheckedLabel ? <Text style={styles.lastChecked}>Last checked {lastCheckedLabel}</Text> : null}
-          </View>
+          <Pressable onPress={() => setShowRadius((v) => !v)} accessibilityRole="button" accessibilityState={{ expanded: showRadius }} style={styles.radiusLink}>
+            <Text style={styles.textBtnText}>Within {radiusText(radiusMiles, km)}</Text>
+          </Pressable>
+          {showRadius && <RadiusChips value={radiusMiles} km={km} onChange={(miles) => { setShowRadius(false); onRadius(miles); }} />}
         </>
       )}
+
+      <FreshBarks open={barks.open} capped={barks.capped} />
+      <NewToys uid={uid} dogName={dogName} />
+
+      <JoinSheet event={joining} onClose={() => setJoining(null)} onJoined={joined} />
     </ScrollView>
   );
 }
@@ -419,89 +382,24 @@ const styles = StyleSheet.create({
     shadowColor: colors.ink, shadowOffset: { width: 0, height: 8 }, shadowOpacity: 0.22, shadowRadius: 8, elevation: 4,
   },
   polaroidPhoto: { height: 72, borderRadius: 3, backgroundColor: colors.note, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  nearby: { marginTop: 16, backgroundColor: colors.paper, borderRadius: 18, borderWidth: 2, borderColor: colors.ink, paddingHorizontal: 12, paddingTop: 12, paddingBottom: 6, gap: 4 },
-  nearbyTitle: { fontFamily: fonts.display, fontSize: 22, color: colors.ink, marginBottom: 4 },
-  count: { fontFamily: fonts.black, fontSize: 15, color: colors.ink, textAlign: 'center' },
-  radiusLink: { alignSelf: 'center', minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
-  action: { marginTop: 16 },
-  helper: { marginTop: 8, textAlign: 'center', fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.ink },
+  drop: { marginTop: 14 },
+  loading: { alignItems: 'center', justifyContent: 'center' },
+  end: { gap: 12, backgroundColor: colors.paper, borderRadius: 22, borderWidth: 2.5, borderColor: colors.ink, paddingHorizontal: 18, paddingVertical: 24 },
+  endTitle: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, color: colors.ink, textAlign: 'center' },
+  first: { gap: 12 },
+  own: { backgroundColor: colors.paper, borderRadius: 22, borderWidth: 2.5, borderColor: colors.ink, overflow: 'hidden' },
+  ownPhoto: { flex: 1, backgroundColor: colors.note, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  ownSticker: {
+    position: 'absolute', top: 12, right: 12, fontFamily: fonts.black, fontSize: 13, color: colors.ink, backgroundColor: colors.paper,
+    borderWidth: 2, borderColor: colors.ink, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4, overflow: 'hidden',
+  },
+  ownFoot: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 10, borderTopWidth: 2, borderColor: colors.ink },
+  ownName: { fontFamily: fonts.display, fontSize: 26, lineHeight: 30, color: colors.ink },
+  ownLine: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 19, color: colors.brownMid },
+  radiusLink: { alignSelf: 'center', marginTop: 6, minHeight: 44, justifyContent: 'center', paddingHorizontal: 12 },
+  helper: { textAlign: 'center', fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.ink },
   alerts: { alignSelf: 'center', flexDirection: 'row', alignItems: 'center', gap: 8, minHeight: 44, paddingHorizontal: 16, borderRadius: 999, borderWidth: 2, borderColor: '#27500A', backgroundColor: '#EAF3DE' },
   alertsText: { fontFamily: fonts.black, fontSize: 14, color: '#27500A' },
   busy: { opacity: 0.6 },
-  skipped: { alignSelf: 'center', marginTop: 12, minHeight: 44, justifyContent: 'center', paddingHorizontal: 16, borderRadius: 999, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.paper },
-  textBtn: { minHeight: 44, justifyContent: 'center' },
-  textBtnText: {
-    fontFamily: fonts.black,
-    fontSize: 13,
-    color: colors.ink,
-    textDecorationLine: 'underline',
-  },
-  recruit: { marginTop: 26, flexDirection: 'row', alignItems: 'center', gap: 16, paddingLeft: 4 },
-  recruitPolaroid: {
-    width: 136,
-    padding: 6,
-    paddingBottom: 2,
-    backgroundColor: colors.paper,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    transform: [{ rotate: '-5deg' }],
-    shadowColor: colors.ink,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.24,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  recruitPhoto: {
-    height: 120,
-    borderRadius: 3,
-    borderWidth: 1.5,
-    borderColor: colors.ink,
-    backgroundColor: '#5B4A3A',
-    overflow: 'hidden',
-  },
-  recruitNoPhoto: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.note },
-  recruitName: {
-    textAlign: 'center',
-    fontFamily: fonts.display,
-    fontSize: 26,
-    lineHeight: 32,
-    color: colors.ink,
-  },
-  recruitSide: { flex: 1, minWidth: 0 },
-  recruitText: { fontFamily: fonts.bold, fontSize: 14, lineHeight: 19, color: colors.ink },
-  shareBtn: {
-    marginTop: 10,
-    minHeight: 50,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingTop: 6,
-    paddingBottom: 11,
-    borderRadius: 26,
-    borderWidth: 2.5,
-    borderColor: colors.ink,
-    backgroundColor: colors.paper,
-    overflow: 'hidden',
-  },
-  shareEdge: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 5, backgroundColor: colors.border },
-  shareBtnText: { flexShrink: 1, fontFamily: fonts.black, fontSize: 15, lineHeight: 19, color: colors.ink, textAlign: 'center' },
-  offscreen: { position: 'absolute', left: -9999, top: 0 },
-  checkRow: { marginTop: 22, alignItems: 'center', gap: 4 },
-  checkBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    minHeight: 44,
-    paddingHorizontal: 18,
-    borderRadius: 999,
-    borderWidth: 2,
-    borderColor: colors.ink,
-    borderBottomWidth: 4,
-    backgroundColor: colors.paper,
-  },
-  checkText: { fontFamily: fonts.black, fontSize: 14, color: colors.ink },
-  lastChecked: { fontFamily: fonts.bold, fontSize: 12, color: colors.ink },
+  textBtnText: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, textDecorationLine: 'underline' },
 });
