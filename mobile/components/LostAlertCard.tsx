@@ -8,14 +8,25 @@
 import { useEffect, useState } from 'react';
 import { Image, Pressable, Share, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { router } from 'expo-router';
-import SirenIcon from './SirenIcon';
+import Animated, { useAnimatedStyle, useReducedMotion, useSharedValue, withSpring } from 'react-native-reanimated';
+import SirenBadge from './SirenBadge';
 import { Glyph } from './pack/kit';
 import { colors, fonts } from '../constants/theme';
 import { lostAlertUrl, onHelpers, setHelping } from '../lib/lostDog';
 import { lostFacts, timeAgo } from '../../shared/lostDog';
+import { isFreshAlert } from '../../shared/postCards';
 import { trackEvent } from '../lib/analytics';
 import { openReportSheet } from '../lib/reports';
 import { humanName } from '../../shared/safetyWording';
+
+/** The "home safe" paw: one scale-in, still with reduce motion. */
+function HomePaw() {
+  const still = useReducedMotion();
+  const scale = useSharedValue(still ? 1 : 0.2);
+  useEffect(() => { if (!still) scale.value = withSpring(1, { damping: 7 }); }, [still, scale]);
+  const grown = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
+  return <Animated.View style={grown}><Glyph name="paw" size={28} color="#2E8B57" /></Animated.View>;
+}
 
 export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const name = String(data.dogName ?? 'A dog');
@@ -23,6 +34,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
   const mine = data.ownerId === uid;
   const photo = typeof data.photoUrl === 'string' ? data.photoUrl : undefined;
   const createdMs = Number(data.createdAtMs ?? 0);
+  const fresh = isFreshAlert(createdMs, Date.now());
   const [helpers, setHelpers] = useState({ count: 0, mine: false });
   useEffect(() => (found ? undefined : onHelpers(id, uid, setHelpers)), [id, uid, found]);
   const toggleHelping = () => {
@@ -68,7 +80,10 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
   if (found) {
     return (
       <View style={[styles.card, styles.foundCard]}>
-        <Text style={styles.foundBanner}>🎉 HOME SAFE</Text>
+        <View style={styles.foundTop}>
+          <Text style={styles.foundBanner}>🎉 HOME SAFE</Text>
+          <HomePaw />
+        </View>
         <Text style={styles.name}>{name} is home. Thank you, neighbors!</Text>
         {flag}
       </View>
@@ -92,7 +107,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             accessibilityRole="button"
             accessibilityLabel={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
           >
-            <SirenIcon size={22} color={colors.danger} />
+            <SirenBadge live={fresh} />
             <View style={styles.rowText}>
               <Text style={styles.rowName} numberOfLines={largeText ? undefined : 1}>Lost: {name}</Text>
               {!!lastSeen && <Text style={styles.fact} numberOfLines={largeText ? undefined : 1}>{lastSeen}</Text>}
@@ -120,7 +135,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
   return (
     <View style={styles.card} accessible={false}>
       <View style={styles.banner}>
-        <SirenIcon size={18} />
+        <SirenBadge live={fresh} />
         <Text style={styles.bannerText}>LOST DOG{createdMs > 0 ? ` · ${timeAgo(createdMs, Date.now())}` : ''}</Text>
       </View>
       <View style={styles.body}>
@@ -181,7 +196,7 @@ const styles = StyleSheet.create({
   helpBtn: { marginHorizontal: 12, marginBottom: 8, minHeight: 44, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   helpBtnOn: { backgroundColor: colors.ink },
   helpBtnOnText: { color: '#fff' },
-  pinned: { backgroundColor: colors.goldLight, borderColor: colors.amberSpine },
+  pinned: { backgroundColor: '#FEF2F2', borderColor: colors.danger },
   pinnedText: { fontFamily: fonts.black, fontSize: 12, color: colors.ink, paddingHorizontal: 10, paddingTop: 8 },
   row: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 10, paddingVertical: 6, marginBottom: 10 },
   rowMain: { flex: 1, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8 },
@@ -190,6 +205,7 @@ const styles = StyleSheet.create({
   rowMainStacked: { flexBasis: '100%' },
   rowName: { fontFamily: fonts.display, fontSize: 18, color: colors.ink },
   rowHelp: { flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44, paddingHorizontal: 12, borderRadius: 22, borderWidth: 2, borderColor: colors.ink, justifyContent: 'center' },
-  foundCard: { borderColor: '#2E8B57', padding: 12, gap: 4 },
+  foundCard: { borderColor: '#2E8B57', backgroundColor: '#ECFDF5', padding: 12, gap: 4 },
+  foundTop: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   foundBanner: { fontFamily: fonts.black, fontSize: 13, color: '#2E8B57', letterSpacing: 0.6 },
 });

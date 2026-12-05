@@ -90,12 +90,14 @@ interface ButtonProps {
   expanded?: boolean;
   /** For a button with little room: how far large text may grow its label. */
   maxTextScale?: number;
+  /** For the pink button: amber, a Heads Up's answer. */
+  amber?: boolean;
   /** How many lines the label may wrap to. */
   lines?: number;
 }
 
 /** The ONE pink action of a screen. Ink text on pink, hard darker bottom edge. */
-export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, maxTextScale, lines = 2 }: ButtonProps) {
+export function PinkButton({ label, onPress, icon, disabled, busy, style, accessibilityLabel, accessibilityHint, small, selected, maxTextScale, lines = 2, amber }: ButtonProps) {
   const off = disabled || busy;
   return (
     <Pressable
@@ -105,9 +107,9 @@ export function PinkButton({ label, onPress, icon, disabled, busy, style, access
       accessibilityLabel={accessibilityLabel ?? label}
       accessibilityHint={accessibilityHint}
       accessibilityState={{ disabled: !!off, busy: !!busy, selected }}
-      style={({ pressed }) => [styles.btn, styles.pink, small && styles.btnSmall, pressed && styles.pressed, off && styles.disabled, style]}
+      style={({ pressed }) => [styles.btn, styles.pink, amber && styles.amber, small && styles.btnSmall, pressed && styles.pressed, off && styles.disabled, style]}
     >
-      <View pointerEvents="none" style={[styles.edge, styles.pinkEdge]} />
+      <View pointerEvents="none" style={[styles.edge, styles.pinkEdge, amber && styles.amberEdge]} />
       <View style={styles.btnInner}>
         {busy ? <ActivityIndicator color={ink} /> : icon ? <Glyph name={icon} size={small ? 18 : 22} /> : null}
         <Text style={[styles.pinkText, small && styles.pinkTextSmall]} numberOfLines={lines} maxFontSizeMultiplier={maxTextScale}>{label}</Text>
@@ -274,6 +276,8 @@ const styles = StyleSheet.create({
   btnInner: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   edge: { position: 'absolute', left: 0, right: 0, bottom: 0 },
   pink: { backgroundColor: colors.primary },
+  amber: { backgroundColor: colors.amber },
+  amberEdge: { backgroundColor: colors.amberSpine },
   pinkEdge: { height: 6, backgroundColor: colors.primaryDark },
   pinkText: { fontFamily: fonts.display, fontSize: 22, lineHeight: 27, color: ink, textAlign: 'center', flexShrink: 1, letterSpacing: 0.3 },
   pinkTextSmall: { fontSize: 17, lineHeight: 21 },

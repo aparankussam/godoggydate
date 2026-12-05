@@ -55,8 +55,9 @@ export function rowKind(post: { template: PostTemplate; closedAtMs: number }, ow
 
 /** The number beside that icon, or null when there is none to show this viewer. */
 export function rowCount(template: PostTemplate, kind: ResponseKind, own: boolean, counts: ResponseCounts): number | null {
-  const authorOnly = POST_RESPONSES[template]?.find((r) => r.kind === kind)?.visibility === 'author';
-  return authorOnly && !own ? null : counts[kind] || null;
+  const option = POST_RESPONSES[template]?.find((r) => r.kind === kind);
+  if (!option && kind !== 'cheer') return null; // an answer this type no longer takes
+  return option?.visibility === 'author' && !own ? null : counts[kind] || null;
 }
 
 export function answerButtonText(post: Pick<CityPost, 'template' | 'swap'>, kind: ResponseKind, count: number): string {

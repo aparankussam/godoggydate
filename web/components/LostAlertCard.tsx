@@ -10,9 +10,14 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { lostAlertUrl, onHelpers, setHelping } from '../lib/lostDog';
 import { lostFacts, timeAgo } from '../../shared/lostDog';
+import { isFreshAlert } from '../../shared/postCards';
 import { trackEvent } from '../lib/analytics';
-import { Icon, SirenIcon } from './icons';
+import { Icon } from './icons';
+import SirenBadge from './SirenBadge';
 import ReportProfileMenu from './ReportProfileMenu';
+
+// Where each paw of the "home safe" burst flies: x, y, turn.
+const PAWS = [['-48px', '-26px', '-30deg'], ['34px', '-34px', '25deg'], ['-30px', '32px', '-12deg'], ['38px', '24px', '40deg']] as const;
 
 export default function LostAlertCard({ id, data, uid, compact }: { id: string; data: Record<string, unknown>; uid: string; compact?: boolean }) {
   const [copied, setCopied] = useState(false);
@@ -21,6 +26,7 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
   const photo = typeof data.photoUrl === 'string' ? data.photoUrl : undefined;
   const createdMs = Number(data.createdAtMs ?? 0);
   const found = data.status === 'found';
+  const fresh = isFreshAlert(createdMs, Date.now());
   const [helpers, setHelpers] = useState({ count: 0, mine: false });
   useEffect(() => (found ? undefined : onHelpers(id, uid, setHelpers)), [id, uid, found]);
   const toggleHelping = () => {
@@ -57,7 +63,15 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
 
   if (found) {
     return (
-      <div className="rounded-[1.1rem] border-[3px] border-emerald-700 bg-paper p-4">
+      <div className="relative rounded-[1.1rem] border-[3px] border-emerald-700 bg-emerald-50 p-4">
+        {/* One burst of paws; none with reduce motion. */}
+        <span aria-hidden="true" className="pointer-events-none absolute right-8 top-6 text-emerald-700 motion-reduce:hidden">
+          {PAWS.map(([tx, ty, rot]) => (
+            <span key={rot} className="absolute animate-paw-burst" style={{ '--tx': tx, '--ty': ty, '--rot': rot } as React.CSSProperties}>
+              <Icon name="paw" size={20} />
+            </span>
+          ))}
+        </span>
         <p className="text-[12px] font-black uppercase tracking-wider text-emerald-700">🎉 Home safe</p>
         <p className="font-display text-[22px] leading-tight text-brown">{name} is home. Thank you, neighbors!</p>
         {report}
@@ -69,13 +83,14 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
     const lastSeen = data.lastSeen ? `Last seen: ${String(data.lastSeen)}` : '';
     const helping = helpers.count > 0 ? `${helpers.count} helping look` : '';
     return (
-      <div className="flex items-center gap-2 rounded-[18px] border-2 border-amber-spine bg-[#FFF1D6] px-3.5 py-2.5">
+      <div className="flex flex-wrap items-center gap-2 rounded-[18px] border-[3px] border-red-600 bg-red-50 px-3 py-2.5">
         <Link
           href={mine ? '/app/lost' : `/lost/${id}`}
           onClick={() => { if (!mine) trackEvent('lost_feed_sighting', {}); }}
           aria-label={[`Lost dog ${name}`, lastSeen, helping, mine ? 'Open your alert' : 'Open the alert'].filter(Boolean).join(', ')}
-          className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2"
+          className="flex min-h-[44px] min-w-[11rem] flex-1 items-center gap-2.5"
         >
+          <SirenBadge live={fresh} />
           <span className="min-w-0 flex-1">
             <span className="block text-[13px] font-black text-rose">Lost dog nearby · Pinned</span>
             <span className="block truncate text-[15px] font-black text-brown">Lost: {name}</span>
@@ -83,27 +98,30 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
             {helping && <span className="block text-[13px] font-black text-red-600">{helping}</span>}
           </span>
         </Link>
-        {!mine && (
-          <button
-            type="button"
-            onClick={toggleHelping}
-            aria-pressed={helpers.mine}
-            aria-label={`I’m helping look for ${name}`}
-            className={`flex min-h-[44px] flex-none items-center gap-1 rounded-full border-2 border-brown px-3 text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
-          >
-            {helpers.mine && <Icon name="check" size={16} />}
-            I’m helping
-          </button>
-        )}
-        {report}
+        {/* Together, so on a narrow screen they drop to the next line as a pair. */}
+        <div className="ml-auto flex items-center gap-2">
+          {!mine && (
+            <button
+              type="button"
+              onClick={toggleHelping}
+              aria-pressed={helpers.mine}
+              aria-label={`I’m helping look for ${name}`}
+              className={`flex min-h-[44px] flex-none items-center gap-1 rounded-full border-2 border-brown px-3 text-[14px] font-black ${helpers.mine ? 'bg-brown text-cream' : 'bg-paper text-brown'}`}
+            >
+              {helpers.mine && <Icon name="check" size={16} />}
+              I’m helping
+            </button>
+          )}
+          {report}
+        </div>
       </div>
     );
   }
 
   return (
     <div className="overflow-hidden rounded-[1.1rem] border-[3px] border-red-600 bg-paper">
-      <p className="bg-red-600 px-3 py-1.5 text-[13px] font-black uppercase tracking-wider text-white">
-        <SirenIcon size={16} /> Lost dog{createdMs > 0 ? ` · ${timeAgo(createdMs, Date.now())}` : ''}
+      <p className="flex items-center gap-2 bg-red-600 px-3 py-1.5 text-[13px] font-black uppercase tracking-wider text-white">
+        <SirenBadge live={fresh} /> Lost dog{createdMs > 0 ? ` · ${timeAgo(createdMs, Date.now())}` : ''}
       </p>
       <div className="flex gap-3 p-3">
         {photo && (

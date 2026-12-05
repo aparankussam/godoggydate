@@ -7,10 +7,17 @@ import { colors, fonts } from '../../constants/theme';
 import { TAG_COLORS, type TagTone } from '../../../shared/postCards';
 import { Glyph, type GlyphName } from '../pack/kit';
 
-export function Avatar({ src, name, size }: { src?: string; name: string; size: 40 | 28 }) {
+export function ago(ms: number): string {
+  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+}
+
+export function Avatar({ src, name, size }: { src?: string | null; name: string; size: 40 | 28 }) {
   const inner = { width: size - 4, height: size - 4, borderRadius: size / 2 };
+  // Sized outright: in a row it would otherwise stretch to its neighbor's height.
   return (
-    <View style={[styles.ring, { borderRadius: size }]}>
+    <View style={[styles.ring, { width: size + 4, height: size + 4, borderRadius: size }]}>
       <View style={styles.gap}>
         {src ? (
           <Image source={{ uri: src }} style={inner} accessibilityLabel={`Photo of ${name}`} />
@@ -32,15 +39,15 @@ export function Tag({ tone, label, icon }: { tone: TagTone | 'green'; label: str
   );
 }
 
-export function IconAction({ icon, label, count, pressed, disabled, onPress }: {
-  icon: GlyphName; label: string; count?: number | null; pressed?: boolean; disabled?: boolean; onPress: () => void;
+export function IconAction({ icon, label, count, pressed, expanded, disabled, onPress }: {
+  icon: GlyphName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean; onPress: () => void;
 }) {
   const color = pressed ? colors.rose : colors.ink;
   return (
     <Pressable
       onPress={onPress} disabled={disabled} style={[styles.action, disabled && styles.off]}
       accessibilityRole="button" accessibilityLabel={count ? `${label}, ${count}` : label}
-      accessibilityState={{ selected: pressed, disabled }}
+      accessibilityState={{ selected: pressed, expanded, disabled }}
     >
       <Glyph name={icon} size={22} color={color} />
       {!!count && <Text style={[styles.count, { color }]}>{count}</Text>}
@@ -56,6 +63,9 @@ export function MoreButton({ label, onPress }: { label: string; onPress: () => v
     </Pressable>
   );
 }
+
+/** Bark, reply and howl text: regular weight, so it stands apart from the bold name. */
+export const message = { fontFamily: fonts.body, fontSize: 15, lineHeight: 22, color: colors.ink } as const;
 
 const styles = StyleSheet.create({
   ring: { borderWidth: 2, borderColor: colors.primary },

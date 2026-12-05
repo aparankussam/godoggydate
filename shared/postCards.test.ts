@@ -37,6 +37,8 @@ test('counts keep their audience', () => {
   assert.equal(rowCount('free_lend', 'want', false, { want: 2 }), null);
   assert.equal(rowCount('free_lend', 'want', true, { want: 2 }), 2);
   assert.equal(rowCount('heads_up', 'cheer', false, { cheer: 4 }), 4);
+  // An answer the post type no longer takes (Found a Dog's old 'seen') shows nowhere.
+  assert.equal(rowCount('found_dog', 'seen', false, { seen: 2 }), null);
 });
 
 test('the owner row', () => {

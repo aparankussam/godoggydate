@@ -3,10 +3,20 @@
 // colored tag, the icon buttons under the message and "⋯".
 // Mirrors mobile/components/neighbarkhood/CardParts.tsx.
 
+import Link from 'next/link';
 import { TAG_COLORS, type TagTone } from '../../../shared/postCards';
 import { Icon, type IconName } from '../icons';
 
+/** Bark, reply and howl text: regular weight, so it stands apart from the bold name. */
+export const MESSAGE = 'break-words text-[15px] font-normal leading-[1.45] text-brown';
+
 const ACTION = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2 text-[14px] font-black disabled:opacity-60';
+
+export function ago(ms: number): string {
+  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+  if (mins < 60) return `${mins}m ago`;
+  return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
+}
 
 export function Avatar({ src, name, size }: { src?: string; name: string; size: 40 | 28 }) {
   const box = `${size === 40 ? 'h-10 w-10' : 'h-7 w-7'} flex-none rounded-full border-2 border-white ring-2 ring-primary`;
@@ -30,17 +40,20 @@ export function Tag({ tone, label, icon }: { tone: TagTone | 'green'; label: str
   );
 }
 
-export function IconAction({ icon, label, count, pressed, disabled, onClick }: {
-  icon: IconName; label: string; count?: number | null; pressed?: boolean; disabled?: boolean; onClick: () => void;
+export function IconAction({ icon, label, count, pressed, expanded, disabled, href, onClick }: {
+  icon: IconName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean;
+  /** Makes it a link instead of a button. */
+  href?: string; onClick?: () => void;
 }) {
-  return (
-    <button
-      type="button" aria-pressed={pressed} aria-label={count ? `${label}, ${count}` : label} title={label}
-      disabled={disabled} onClick={onClick} className={`${ACTION} ${pressed ? 'text-rose' : 'text-brown'}`}
-    >
+  const shared = { 'aria-label': count ? `${label}, ${count}` : label, title: label, className: `${ACTION} ${pressed ? 'text-rose' : 'text-brown'}` };
+  const body = (
+    <>
       <Icon name={icon} size={22} />
       {!!count && <span aria-hidden="true">{count}</span>}
-    </button>
+    </>
+  );
+  return href ? <Link href={href} {...shared}>{body}</Link> : (
+    <button type="button" aria-pressed={pressed} aria-expanded={expanded} disabled={disabled} onClick={onClick} {...shared}>{body}</button>
   );
 }
 
