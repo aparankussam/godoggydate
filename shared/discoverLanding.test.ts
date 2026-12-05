@@ -1,0 +1,129 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+
+// discoverLanding imports its siblings without an extension (as the apps' bundlers expect).
+registerHooks({
+  resolve(spec, ctx, next) {
+    try { return next(spec, ctx); } catch (e) {
+      if (spec.startsWith('.')) return next(`${spec}.ts`, ctx);
+      throw e;
+    }
+  },
+});
+const {
+  barklePlayed, countLabel, countLine, greeting, landingButton, radarAngles, radarDogs, radarPoint, radarRings,
+  radiusText, toyStrip, usesKm, validRadius, waitingLine,
+} = await import('./discoverLanding.ts');
+const { CHARM_LIST } = await import('./charms.ts');
+
+test('the count never claims more than was loaded', () => {
+  assert.equal(countLabel(0), '0');
+  assert.equal(countLabel(20), '20');
+  assert.equal(countLabel(21), '20+');
+  assert.equal(countLabel(99), '50+');
+  assert.equal(countLabel(360), '100+');
+});
+
+test('units come from the region, values stay miles', () => {
+  assert.equal(usesKm('en-US'), false);
+  assert.equal(usesKm('en'), false);
+  assert.equal(usesKm(undefined), false);
+  assert.equal(usesKm('de-DE'), true);
+  assert.equal(usesKm('zh-Hans-CN'), true);
+  assert.equal(usesKm('en-US-u-ca-gregory'), false);
+  assert.equal(radiusText(50, false), '50 mi');
+  assert.equal(radiusText(50, true), '80 km');
+});
+
+test('rings zoom to fit', () => {
+  assert.deepEqual(radarRings(null), [10, 25, 50]);
+  assert.deepEqual(radarRings(0), [1, 2, 5]);
+  assert.deepEqual(radarRings(7), [2, 5, 10]);
+  assert.deepEqual(radarRings(30), [10, 25, 50]);
+  assert.deepEqual(radarRings(90), [25, 50, 100]);
+  assert.deepEqual(radarRings(160), [50, 100, 200]);
+});
+
+test('six closest measured dogs, newer on ties, the rest are +N', () => {
+  const dogs = [9, 8, 7, 6, 5, 4, 3].map((d) => ({ id: String(d), distanceMiles: d }));
+  const { shown, extra } = radarDogs([
+    ...dogs, { id: 'new', distanceMiles: 3, createdAt: 5 }, { id: 'unmeasured' }, { id: 'sentinel', distanceMiles: -1 },
+  ]);
+  assert.deepEqual(shown.map((d) => d.id), ['new', '3', '4', '5', '6', '7']);
+  assert.equal(extra, 4);
+});
+
+test('angles are random, kept, spread out and inside the half circle', () => {
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const first = radarAngles(ids, {});
+  assert.ok(Object.values(first).every((a) => a >= 22 && a <= 158));
+  const sorted = Object.values(first).sort((a, b) => a - b);
+  assert.ok(sorted.every((a, i) => i === 0 || a - sorted[i - 1] >= 12));
+  assert.deepEqual(radarAngles(['a'], first), first);
+  assert.notDeepEqual(radarAngles(['a'], {}, () => 0), radarAngles(['a'], {}, () => 0.99));
+});
+
+test('radius is the real distance, clamped to stay visible', () => {
+  assert.ok(Math.abs(radarPoint(25, 50, 90).y - 0.5) < 1e-9);
+  assert.ok(Math.abs(radarPoint(0, 50, 90).y - 0.32) < 1e-9);
+  assert.ok(Math.abs(radarPoint(50, 50, 90).y - 0.9) < 1e-9);
+});
+
+test('greeting and what is waiting', () => {
+  assert.equal(greeting(4), 'Good evening');
+  assert.equal(greeting(5), 'Good morning');
+  assert.equal(greeting(12), 'Good afternoon');
+  assert.equal(greeting(18), 'Good evening');
+  assert.equal(waitingLine(1, 0), '1 dog to meet');
+  assert.equal(waitingLine(0, 2), '2 fresh barks');
+  assert.equal(waitingLine(30, 1), '20+ dogs to meet · 1 fresh bark');
+  assert.equal(waitingLine(0, 0), '');
+});
+
+test('count line says "within" only of measured dogs', () => {
+  const base = { within: 0, elsewhere: 0, range: 'within 50 mi', place: 'Troy', seen: 0 };
+  assert.equal(countLine({ ...base, within: 5 }), '5 dogs within 50 mi');
+  assert.equal(countLine({ ...base, within: 5, elsewhere: 2 }), '5 dogs within 50 mi · 2 more in Troy');
+  assert.equal(countLine({ ...base, elsewhere: 1 }), '1 dog in Troy');
+  assert.equal(countLine({ ...base, range: null, elsewhere: 3 }), '3 dogs in Troy');
+  assert.equal(countLine(base), 'No dogs within 50 mi yet');
+  assert.equal(countLine({ ...base, range: null }), 'No dogs in Troy yet');
+  assert.equal(countLine({ ...base, seen: 3 }), 'You’ve seen all 3 dogs within 50 mi');
+});
+
+test('button states', () => {
+  const base = { dogs: 0, fartherMiles: [] as number[], radiusMiles: 10, options: [10, 25, 50, 100], waitlisted: false };
+  assert.deepEqual(landingButton({ ...base, dogs: 2, waitlisted: true }), { kind: 'sniff' });
+  assert.deepEqual(landingButton({ ...base, fartherMiles: [80, 30] }), { kind: 'widen', miles: 50 });
+  assert.deepEqual(landingButton({ ...base, fartherMiles: [180] }), { kind: 'waitlist' });
+  assert.deepEqual(landingButton(base), { kind: 'waitlist' });
+  assert.deepEqual(landingButton({ ...base, waitlisted: true }), { kind: 'alerts' });
+});
+
+test('a stored radius outside the choices is ignored', () => {
+  assert.equal(validRadius(25, [10, 25]), 25);
+  assert.equal(validRadius(26, [10, 25]), null);
+  assert.equal(validRadius('25', [10, 25]), null);
+});
+
+test('barkle is played when solved or out of tries', () => {
+  assert.equal(barklePlayed(undefined, 3), false);
+  assert.equal(barklePlayed({ '3': { solved: false, guesses: ['a'] } }, 3), false);
+  assert.equal(barklePlayed({ '3': { solved: true, guesses: ['a'] } }, 3), true);
+  assert.equal(barklePlayed({ '3': { solved: false, guesses: ['a', 'b', 'c', 'd', 'e', 'f'] } }, 3), true);
+});
+
+test('new toys strip', () => {
+  const fresh = toyStrip(CHARM_LIST, [], false);
+  assert.equal(fresh.title, 'New toys');
+  assert.equal(fresh.cards[0].kind, 'barkle');
+  assert.equal(fresh.cards.length, CHARM_LIST.length);
+  const done = toyStrip(CHARM_LIST, ['snoot'], true);
+  assert.equal(done.cards.at(-1)?.kind, 'barkle');
+  assert.ok(!done.cards.some((c) => c.kind === 'toy' && c.toy.id === 'snoot'));
+  const all = toyStrip(CHARM_LIST, CHARM_LIST.map((c) => c.id), false);
+  assert.equal(all.title, 'Your toys');
+  assert.equal(all.cards.at(-1)?.kind, 'playroom');
+  assert.ok(all.cards.every((c) => c.kind !== 'toy' || !c.isNew));
+});
