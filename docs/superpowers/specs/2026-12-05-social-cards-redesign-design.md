@@ -119,54 +119,57 @@ Web matches the app: solid amber border (`amber-spine`) on a light gold backgrou
 
 **Why:** it is the first thing a member sees. Today reminders fill half of it, the "no dogs" text and button look heavy and off-center, "No skipped dogs" is noise, "You're #1 on the list for Troy" confuses, and web and app can show different radii.
 
-**When it shows** (owner's decision): Discover opens on this screen the first time in each app session, whether or not there are dogs; "Start sniffing" goes to the dog cards as they are today. It is also the screen when the cards run out.
+**Revised 2026-12-05 (owner's decision):** the "Who's nearby" radar and its cartoon dogs were built, tried in the simulator and rejected: the radar read like a sonar screen and the dogs like clip art. They are replaced by **Today's drop**, below. The radar code and its helpers in `shared/discoverLanding.ts` (`radarRings`, `radarDogs`, `radarPoint`, `radarAngles`) are deleted with it.
+
+**Approaches considered for the replacement:** (A) a photo card stack you act on right on the landing; (B) a stories row of dog faces; (C) a daily mood pick that matches dogs. B and C need new content and look empty in a thin neighborhood. A was picked, then widened so the stack also carries Pack Days: a dogs-only stack runs dry after a swipe or two in a new city, and meeting in real life is what the app is for.
+
+**When it shows** (owner's decision): Discover opens on this screen the first time in each app session, whether or not there are dogs. It is also the screen when the cards run out.
 
 **Order, top to bottom:**
 
 1. Logo (owner's decision): on the first Discover open of each day (local date, remembered on the device), the existing `AnimatedLogo` plays once and rests on the full logo, without its 5-second replay. The rest of the day shows the still logo; tapping it replays once. Reduce motion: always still. Welcome and sign-in screens keep today's looping behavior.
 2. A "due today" reminder line with Done, only when a reminder is due today or overdue.
-3. Greeting: the dog's photo as a taped, gently swaying polaroid; "Good morning / afternoon / evening," and the dog's name; one line of what is waiting (dogs to meet, fresh barks). Parts that are zero are left out.
-4. **Who's nearby** radar card.
-5. **Fresh barks:** a sideways strip of the newest live barks in the member's city (up to 4), each topped with its type color and time left; "See all" opens Neighbarkhood. Hidden when there are none.
-6. **New toys:** today's Barkle with its streak first while unplayed; then untried Playroom toys tagged "New" (`useCharms`, the same record the Playroom uses). Barkle done moves back and reads "Back tomorrow". When everything is tried the title is "Your toys" and the strip ends with "See the Playroom".
+3. Greeting: the dog's photo as a small taped polaroid; "Good morning / afternoon / evening," and the dog's name; one line of what is waiting (dogs to meet, fresh barks). Parts that are zero are left out.
+4. **Today's drop:** the card stack and its buttons.
+5. The radius link, "Within 50 mi", opening the 10/25/50/100 choices. Kilometres outside the US, miles in the US; stored values stay miles.
+6. **Fresh barks:** a sideways strip of the newest live barks in the member's city (up to 4), each topped with its type color and time left; "See all" opens Neighbarkhood. Hidden when there are none. (Barks stay in this strip and are not cards in the stack: my call, so nothing shows twice.)
+7. **New toys:** unchanged (Barkle first while unplayed, then untried Playroom toys).
 
-**Radar:**
+**Today's drop, the stack:**
 
-- The original blue half-circle: three dashed rings, a pink inner zone, a pulse from the center. (A tilted green lawn was tried and rejected.)
-- Dogs sit at their real distance and a random angle, so the radar never hints where anyone lives. Distances come from the candidates Discover already loads.
-- At most 6 dogs (closest first, newer on ties); the rest are one "+N" token.
-- Rings zoom to fit: 10/25/50 mi when sparse, 2/5/10 or 1/2/5 when the 6 closest fit inside the outer ring.
-- Count line, never in the button: exact up to 20, then rounded down ("20+", "50+", "100+"). Candidate queries are capped (`web/lib/discover.ts`: 300 by state, 60 by latitude band), so the screen never claims more than it loaded.
-- Kilometres outside the US, miles in the US; stored values stay miles.
-- The radius control is a small "Within 50 mi" link under the count, opening the 10/25/50/100 choices.
-- Tapping a dog opens its profile card.
+- One card on top, tilted slightly, with the next card peeking behind it. Thin bars across the top of the card show how many cards the drop holds and which one this is.
+- What goes in, in this order:
+  1. Dogs to meet within the radius, best fit first (the order `sortFeed` already gives), at most 5.
+  2. Upcoming Pack Days in the member's city that they have not joined and do not host, soonest first, at most 2.
+- **Dog card:** the hero photo fills the card. One sticker: age word and distance ("Pup · under 1 mi"). Under the photo: the name, and one line saying why the two dogs fit. That line is the first entry of `calculateCompatibility(...).reasons` that is about the dogs themselves ("Same energy level", "Both listed fetch"); the vaccinated, vet-check and distance reasons are skipped. With no such reason, the line is the breed. The fit number is not on the card; it stays in details.
+- **Pack Day card:** a green card with a "Pack Day · tomorrow" style sticker, the title, place, time and how many dogs are going.
+- **Buttons under the stack:** a round skip, one pink button, a round details. The pink button reads "WOOF" on a dog and "I'm in" on a Pack Day.
+  - WOOF and skip on a dog are the same swipes the deck records today; a match opens the existing match flow.
+  - "I'm in" joins the Pack Day the way the Pack tab does. Skip on a Pack Day only hides it from the drop for the rest of the day, on this device.
+  - Details opens the dog's profile card or the Pack Day page.
+- Dragging the top card left or right does the same as skip and the pink button.
+- **Motion:** the card follows the finger and springs back or flies off; a "WOOF!" stamp lands on the photo; the next card slides up; one light haptic on each. Reduce motion: no tilt, no spring, no stamp animation; cards cross-fade.
+- Counts shown anywhere are exact up to 20, then rounded down ("20+", "50+"). Candidate queries are capped (`web/lib/discover.ts`: 300 by state, 60 by latitude band), so the screen never claims more than it loaded.
 
-**Button:**
+**When the drop ends or is empty:**
 
-| Situation | Button |
-|---|---|
-| Dogs within the radius | "Start sniffing" opens the cards |
-| None within it, some farther | "Start sniffing" widens to the smallest radius that holds them, then opens the cards (builder call) |
-| None at all | "Tell me when neighbors join" |
-| Already on the waitlist | no button; a green "Neighbor alerts on" badge, tap to turn off. No list position shown. |
+| Situation | Top card | Buttons |
+|---|---|---|
+| Drop finished, more dogs within the radius | "That's today's drop" | "Keep sniffing" opens the regular deck; "Second chance · N skipped" only when N > 0 |
+| Drop finished, no more dogs | "You sniffed the whole block" | "Second chance · N skipped" only when N > 0; "Look farther" opens the radius choices |
+| No dogs within the radius, some farther | The farther dogs as normal dog cards with an "Outside your 50 mi" sticker. The saved radius does not change. | skip, WOOF, details |
+| No dogs and no Pack Days anywhere | The member's own dog card with a "First on the block" sticker and the line "What neighbors see when they land". Tapping it opens Pupfile. | "Ping me when a pup lands" (pink); "Invite a dog friend"; "Host a Pack Day" |
+| Same, alerts already on | The same card | A green "Neighbor alerts on" badge, tap to turn off, in place of the pink button; "Invite a dog friend"; "Host a Pack Day". No list position shown. |
 
-The "N skipped · Sniff again" chip shows only when there are skipped dogs.
+- "Ping me when a pup lands" is today's "Tell me when neighbors join" waitlist action under a new label.
+- "Invite a dog friend" reuses the share message in `mobile/components/GrowPackCard.tsx`; web copies the same text or uses the browser's share sheet where it exists.
+- The stack never shows an invented dog, photo or count.
 
-**Removed from this screen:** the large "Today" box, "No skipped dogs", the "?" polaroid, "While you wait". "All reminders", the founding member line and the first-meeting safety reference move to Pupfile. "Host a Pack Day" stays reachable from Pack only.
+**Removed from this screen:** the radar and cartoon dogs, the separate "Start sniffing" button, the large "Today" box, "No skipped dogs", the "?" polaroid, "While you wait". "All reminders", the founding member line and the first-meeting safety reference stay on Pupfile. "Host a Pack Day" returns here only in the empty state above.
 
-**One radius per account:** today each device keeps its own (`gdd.discover.radius` in localStorage and AsyncStorage). Save it with the member's account, private to them; the local value remains the fallback.
+**One radius per account:** unchanged. It is saved with the member's account, private to them; the local value remains the fallback.
 
-**Delivery in two phases:**
-
-1. The screen above with round photo tokens on the radar.
-2. Photo tokens become animated cartoon dogs with a small photo-and-name badge:
-   - Body size from the profile's `size` (S, M, L, XL); coat from a fixed palette (builder call: no color picking from photos).
-   - Three idle moves with pauses, picked at random per visit: sniffing with puffs, wag and play bow, zoomies.
-   - Moves that mean something: a dog with a live walk bark trots on a leash; a dog created in the last 7 days sparkles; a matched dog wags toward the viewer.
-   - Drawn as simple vector parts (head, tail, legs) on web and iPhone; designer-drawn art can replace them later.
-   - Animation runs only while the radar is on screen and stops with reduce motion.
-
-**Later, not in this work:** night-sky radar with sleeping dogs after dark, the member's own cartoon dog at the center, "Pup of the day".
+**Later, not in this work:** a row of nearby dog faces above the stack once neighborhoods are busier; "new pups at 6pm" timed drops; vibe tags on the card drawn from Dogtype.
 
 ## Constraints
 
@@ -174,7 +177,7 @@ The "N skipped · Sniff again" chip shows only when there are skipped dogs.
 - Icons: the app uses MaterialCommunityIcons; web draws the same shapes from `web/components/mdi-paths.ts`, generated by `web/scripts/make-icons.cjs`. New icon names are added to that script. (Only the custom drawings, such as the siren, are PNGs on iPhone.)
 - Apple's license: never store or log map names, addresses or coordinates.
 - Accessibility: 44px touch targets; every icon button has an accessible name with its count ("Replies, 4"); `aria-pressed` on toggles; WCAG AA contrast for tag text on its tint.
-- Firestore reads: the top howl (per place shown), the newest reply (per card with replies) and, on the Discover landing, the Fresh barks query (up to 4 posts, also used for the leash walk) add reads.
+- Firestore reads: the top howl (per place shown), the newest reply (per card with replies) and, on the Discover landing, the Fresh barks query (up to 4 posts) and the upcoming Pack Days query add reads.
 
 ## What's left to the builder
 
