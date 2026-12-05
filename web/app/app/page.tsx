@@ -812,7 +812,7 @@ export default function AppPage() {
               {/* Home tab carries the logo on phones, as in the app; on desktop the sidebar already shows it. */}
               <span className="shrink-0 lg:hidden"><BrandLogo height={28} /></span>
               <span className="hidden lg:block">{coin}</span>
-              <h1 className="min-w-0 flex-1 truncate font-display text-[22px] leading-none">Who wants to play?</h1>
+              <h1 className="min-w-0 flex-1 font-display text-[22px] leading-none">Who wants to play?</h1>
             </>
           ) : (
             <span className="min-w-0 flex-1">

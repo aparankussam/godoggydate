@@ -472,7 +472,7 @@ export function StickerHeader({
   return (
     <View style={[styles.header, style]}>
       {leading}
-      <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} accessibilityRole="header" numberOfLines={1}>
+      <Text style={[styles.headerTitle, large && styles.headerTitleLarge]} accessibilityRole="header" numberOfLines={leading ? 2 : 1}>
         {title}
       </Text>
       {right ? <View style={styles.headerRight}>{right}</View> : null}
