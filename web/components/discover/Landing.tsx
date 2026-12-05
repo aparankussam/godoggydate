@@ -1,26 +1,29 @@
 'use client';
 // web/components/discover/Landing.tsx
 // What Discover opens on, and what it shows when the cards run out: the logo, a
-// due reminder, a greeting, the radar and its one button, fresh barks and new
-// toys. Mirrors mobile/components/discover/Landing.tsx.
+// due reminder, a greeting, Today's drop, one fresh bark and one toy.
+// Mirrors mobile/components/discover/Landing.tsx.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import './discover.css';
 import AnimatedLogo from '../AnimatedLogo';
 import TodayPanel from '../TodayPanel';
 import { Icon } from '../icons';
 import { PawIcon, Tape } from '../DiscoverBits';
-import Radar, { type RadarDog } from './Radar';
+import DropStack, { type DropItem } from './DropStack';
+import JoinSheet from './JoinSheet';
 import { FreshBarks, NewToys } from './Strips';
-import {
-  countLine, greeting, landingButton, radiusText, usesKm, waitingLine,
-} from '../../../shared/discoverLanding';
+import { greeting, radiusText, usesKm, waitingLine } from '../../../shared/discoverLanding';
+import { dropLeft, dropPackDays, dropState, nextDrop, rankDropDogs, type DropRecord } from '../../../shared/todaysDrop';
 import type { CityPost } from '../../../shared/cityFeed';
-import { DISCOVER_RADIUS_OPTIONS, milesBetween, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
-import { fetchMatchedDogs, type MatchedDog } from '../../lib/matchedDogs';
-import { deviceLocale, loadFreshBarks, takeFirstOpenToday } from '../../lib/discoverLanding';
+import type { PackDay } from '../../../shared/packDay';
+import { DISCOVER_CACHE_TTL_MS, DISCOVER_RADIUS_OPTIONS, hasSwiped, type DiscoverDeck, type DiscoverFeedDog } from '../../lib/discover';
+import { deviceLocale, loadDropRecord, loadFreshBarks, saveDropRecord, takeFirstOpenToday } from '../../lib/discoverLanding';
 import { getBlockedUserIds } from '../../lib/blocks';
+import { listUpcomingPackDays } from '../../lib/packDay';
+import { LIKE_FAILED, likeDog, passDog } from '../../lib/swipeActions';
 import { getHeroFocus, getHeroPhoto, resolveHeroIndex } from '../../lib/photos';
 import type { SavedDogProfile } from '../../lib/auth';
 
@@ -31,12 +34,21 @@ interface Props {
   deck: DiscoverDeck | null;
   /** Dogs still to meet within the radius. */
   dogs: DiscoverFeedDog[];
+  /** Unswiped dogs beyond the radius, nearest first. */
+  fartherDogs: DiscoverFeedDog[];
   /** Dogs in range that are already swiped. */
   seen: number;
   radiusMiles: number;
   onRadius: (miles: number) => void;
   /** Opens the cards, with `first` on top when given. */
   onSniff: (first?: DiscoverFeedDog) => void;
+  /** A dog was swiped in the drop: take it out of the deck. */
+  onSwiped: (dog: DiscoverFeedDog) => void;
+  onMatch: (dog: DiscoverFeedDog, matchId: string) => void;
+  /** A skip taken back, or a WOOF that didn't save. */
+  onRestore: (dog: DiscoverFeedDog) => void;
+  onInvite: () => void;
+  inviteNote: string | null;
   waitlisted: boolean;
   waitlistBusy: boolean;
   waitlistNote: string | null;
@@ -53,7 +65,7 @@ interface Props {
 }
 
 export default function Landing({
-  uid, profile, deck, dogs, seen, radiusMiles, onRadius, onSniff,
+  uid, profile, deck, dogs, fartherDogs, seen, radiusMiles, onRadius, onSniff, onSwiped, onMatch, onRestore, onInvite, inviteNote,
   waitlisted, waitlistBusy, waitlistNote, pushAvailable, onJoinWaitlist, onLeaveWaitlist,
   skippedCount, skippedBusy, onSniffAgain, notice, footer,
 }: Props) {
@@ -72,55 +84,115 @@ export default function Landing({
     setPlayLogo(takeFirstOpenToday());
   }, []);
 
-  const [barks, setBarks] = useState<CityPost[]>([]);
+  // A tab left open past midnight gets a new drop when it comes back; the reads
+  // below repeat at most once per cache window.
+  const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
-    if (!city) return;
-    let active = true;
-    getBlockedUserIds(uid)
-      .then((blocked) => loadFreshBarks(city, blocked))
-      .then(({ open }) => { if (active) setBarks(open.slice(0, 4)); })
-      .catch(() => { /* the strip stays hidden */ });
-    return () => { active = false; };
-  }, [uid, city]);
+    const back = () => { if (document.visibilityState === 'visible') setNow(Date.now()); };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => {
+      document.removeEventListener('visibilitychange', back);
+      window.removeEventListener('focus', back);
+    };
+  }, []);
+  const today = new Date(now).toDateString();
+  const readStamp = `${today}:${Math.floor(now / DISCOVER_CACHE_TTL_MS)}`;
 
-  // Matched dogs aren't in the deck; the radar shows the ones in range wagging.
-  const [matches, setMatches] = useState<MatchedDog[]>([]);
+  const [barks, setBarks] = useState<{ open: CityPost[]; capped: boolean }>({ open: [], capped: false });
+  // Null until the first read settles: the drop isn't built without it.
+  const [events, setEvents] = useState<PackDay[] | null>(null);
+  const [blocked, setBlocked] = useState<ReadonlySet<string>>(new Set());
   useEffect(() => {
     let active = true;
-    void fetchMatchedDogs(uid).then((list) => { if (active) setMatches(list); });
+    const failed = () => { if (active) setEvents((prev) => prev ?? []); };
+    getBlockedUserIds(uid).then((ids) => {
+      if (!active) return;
+      setBlocked(ids);
+      listUpcomingPackDays().then((list) => { if (active) setEvents(list); }).catch(failed);
+      if (city) loadFreshBarks(city, ids).then((read) => { if (active) setBarks(read); }).catch(() => { /* the bark stays hidden */ });
+    }).catch(failed);
     return () => { active = false; };
-  }, [uid]);
+  }, [uid, city, readStamp]);
 
-  const router = useRouter();
   const measured = deck?.scope === 'radius';
   // What these dogs were loaded with: a newer choice may not have landed yet.
   const loadedRadius = deck?.radiusMiles ?? radiusMiles;
-  const walkers = new Set(barks.filter((p) => p.template === 'walk_buddy').map((p) => p.authorUid));
-  const radarDog = (d: { id: string; name: string; size?: string; distanceMiles: number; joinedAt?: number; photos?: string[]; coverPhotoIndex?: number | null; coverFocusX?: number | null; coverFocusY?: number | null; ai?: SavedDogProfile['ai'] }): RadarDog => ({
-    id: d.id, name: d.name, size: d.size, distanceMiles: d.distanceMiles, joinedAt: d.joinedAt,
-    photo: getHeroPhoto(d.photos, resolveHeroIndex(d)), focus: getHeroFocus(d), walking: walkers.has(d.id),
+  // Farther dogs only when nobody has been in range at all.
+  const farther = measured && dogs.length === 0 && seen === 0;
+  const pool = farther ? fartherDogs : rankDropDogs(dogs);
+  const days = dropPackDays(events ?? [], {
+    uid, city, state: profile.state ?? '', smallDog: profile.size === 'S', blocked,
+  }, Date.now());
+  const poolIds = pool.map((d) => d.id);
+  const dayIds = days.map((e) => e.id);
+
+  // `skippedBusy`: "Second chance" empties the swipe memory before the new deck lands.
+  const ready = !!deck && deck.scope !== 'none' && events !== null && !skippedBusy;
+  const [stored, setStored] = useState<DropRecord | null>(() => loadDropRecord(uid));
+  const record = ready ? nextDrop(stored, today, poolIds, dayIds) : null;
+  useEffect(() => {
+    if (!record || record === stored) return;
+    saveDropRecord(uid, record);
+    setStored(record);
+  }, [uid, record, stored]);
+
+  const left = record ? dropLeft(record, poolIds, dayIds) : [];
+  const items = left.flatMap((id): DropItem[] => {
+    const dog = pool.find((d) => `dog:${d.id}` === id);
+    if (dog) return [{ kind: 'dog', dog, outside: farther ? `Outside your ${radiusText(loadedRadius, km)}` : null }];
+    const event = days.find((e) => `day:${e.id}` === id);
+    return event ? [{ kind: 'day', event }] : [];
   });
-  const nearbyMatches = measured ? matches.flatMap(({ dogId, name, profile: other }) => {
-    if (!other || other.memorialSince || dogs.some((d) => d.id === dogId)) return [];
-    const distanceMiles = milesBetween(profile, other);
-    if (distanceMiles < 0 || distanceMiles > loadedRadius) return [];
-    return [{ ...radarDog({ ...other, id: dogId, name, distanceMiles, joinedAt: other.createdAt }), matched: true }];
-  }) : [];
-  // A dog with no measured distance (-1) is never placed; it counts towards "+N".
-  const radar = [...dogs.map((d) => ({ ...radarDog(d), distanceMiles: measured ? d.distanceMiles : -1 })), ...nearbyMatches];
-  const within = measured ? dogs.filter((d) => d.distanceMiles >= 0).length : 0;
-  const others = measured ? dogs.filter((d) => d.distanceMiles < 0) : dogs;
-  const place = others.length && others.every((d) => d.locality === 'city')
-    ? deck?.viewerCity ?? 'your city'
-    : (measured || deck?.scope === 'state' ? deck?.viewerState : deck?.viewerCity) ?? 'your area';
-  const range = measured ? `within ${radiusText(loadedRadius, km)}` : null;
-  const line = deck && deck.scope !== 'none'
-    ? countLine({ within, elsewhere: dogs.length - within, range, place, seen })
-    : null;
-  const button = deck && deck.scope !== 'none'
-    ? landingButton({ dogs: dogs.length, fartherMiles: measured ? deck.beyondRadiusMiles : [], radiusMiles: loadedRadius, options: DISCOVER_RADIUS_OPTIONS, waitlisted })
-    : null;
-  const waiting = waitingLine(dogs.length, barks.length);
+  const state = record && dropState({
+    total: record.ids.length,
+    left: left.length,
+    moreDogs: dogs.filter((d) => !record.ids.includes(`dog:${d.id}`)).length,
+    seen,
+  });
+
+  const [swipeError, setSwipeError] = useState<string | null>(null);
+  async function swipe(dog: DiscoverFeedDog, action: 'like' | 'pass') {
+    if (hasSwiped(uid, dog.ownerId)) return;
+    const ctx = { currentUserId: uid, currentDogId: uid, via: 'drop' as const };
+    if (action === 'pass') {
+      void passDog(dog, ctx, { onRestore });
+      onSwiped(dog);
+      return;
+    }
+    const sent = likeDog(dog, ctx);
+    onSwiped(dog);
+    try {
+      const { matchId } = await sent;
+      if (matchId) onMatch(dog, matchId);
+    } catch (error) {
+      console.warn('Swipe write failed:', error);
+      onRestore(dog);
+      setSwipeError(LIKE_FAILED);
+      setTimeout(() => setSwipeError(null), 4000);
+    }
+  }
+
+  const [joining, setJoining] = useState<PackDay | null>(null);
+  function joined(event: PackDay) {
+    setJoining(null);
+    // Going now, so it leaves the drop without waiting for the next read.
+    setEvents((list) => list?.map((e) => (e.id === event.id ? { ...e, attendeeUids: [...e.attendeeUids, uid] } : e)) ?? null);
+  }
+  function hideDay(event: PackDay) {
+    if (!record) return;
+    const next = { ...record, hidden: [...record.hidden, event.id] };
+    saveDropRecord(uid, next);
+    setStored(next);
+  }
+
+  const router = useRouter();
+  const waiting = waitingLine(dogs.length, barks.open.length);
+  const secondChance = skippedCount > 0 && (
+    <button type="button" disabled={skippedBusy} onClick={onSniffAgain} className="btn-secondary min-h-[44px] w-full px-4 py-2 text-[15px] disabled:opacity-60">
+      Second chance · {skippedCount} skipped
+    </button>
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-md flex-1 flex-col px-4 pb-8 pt-2">
@@ -152,79 +224,96 @@ export default function Landing({
         </div>
       </div>
 
-      {deck && (
-        <section aria-labelledby="whos-nearby" className="mt-4 rounded-[18px] border-2 border-brown bg-cream px-3 pb-2 pt-3 shadow-[0_5px_0_rgba(42,31,74,0.15)]">
-          <h2 id="whos-nearby" className="mb-2 font-display text-[22px] leading-none">Who’s nearby</h2>
-          <Radar
-            dogs={radar}
+      <div className="mt-4">
+        {state === 'card' && record ? (
+          <DropStack
+            items={items}
+            total={record.ids.length}
             km={km}
-            onDog={(dog) => (dog.matched ? router.push(`/app/pack/dog/${dog.id}`) : onSniff(dogs.find((d) => d.id === dog.id)))}
-            onMore={() => onSniff()}
+            onSwipe={swipe}
+            onJoin={setJoining}
+            onHideDay={hideDay}
+            onDetails={(item) => (item.kind === 'dog' ? onSniff(item.dog) : router.push(`/app/pack/${item.event.id}`))}
           />
-          {line && <p data-testid="radar-count" className="mt-1 text-center text-[15px] font-black">{line}</p>}
-          {measured && (
-            <div className="text-center">
-              <button type="button" onClick={() => setShowRadius((v) => !v)} aria-expanded={showRadius} className="min-h-[44px] px-3 text-[13px] font-black underline underline-offset-2">
-                Within {radiusText(radiusMiles, km)}
+        ) : state === 'finished' || state === 'sniffed' ? (
+          <section className="card flex flex-col items-center gap-3 px-5 py-6 text-center">
+            <PawIcon size={44} />
+            <h2 className="font-display text-[26px] leading-tight">{state === 'finished' ? 'That’s today’s drop' : 'You sniffed the whole block'}</h2>
+            {state === 'finished' && (
+              <button type="button" onClick={() => onSniff()} className="btn-primary min-h-[52px] w-full py-2">Keep sniffing</button>
+            )}
+            {secondChance}
+            {state === 'sniffed' && measured && (
+              <button type="button" onClick={() => setShowRadius(true)} className="btn-secondary min-h-[44px] w-full px-4 py-2 text-[15px]">Look farther</button>
+            )}
+          </section>
+        ) : state === 'first' ? (
+          <div className="flex flex-col items-center gap-3 text-center">
+            <Link href="/app/profile" className="card relative block w-full overflow-hidden text-brown">
+              <span className="relative flex h-[clamp(200px,34dvh,320px)] items-center justify-center bg-note">
+                {photo ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={photo} alt={`Photo of ${dogName}`} className="absolute inset-0 h-full w-full object-cover" style={{ objectPosition: getHeroFocus(profile) }} />
+                ) : (
+                  <PawIcon size={72} />
+                )}
+                <span className="absolute left-3 top-3 -rotate-3 rounded-full border-2 border-brown bg-cream px-3 py-1 text-[13px] font-black motion-reduce:rotate-0">First on the block</span>
+              </span>
+              <span className="block px-4 py-2">
+                <span className="block truncate font-display text-[28px] leading-tight">{dogName}</span>
+                <span className="block text-[14px] font-extrabold text-brown-mid">What neighbors see when they land</span>
+              </span>
+            </Link>
+            {waitlisted ? (
+              <button
+                type="button" disabled={waitlistBusy} onClick={onLeaveWaitlist}
+                data-testid="waitlist-joined" aria-label="Neighbor alerts on. Turn off"
+                className="flex min-h-[44px] items-center gap-2 rounded-full border-2 border-[#27500A] bg-[#EAF3DE] px-4 text-[14px] font-black text-[#27500A] disabled:opacity-60"
+              >
+                <Icon name="bell" size={18} /> Neighbor alerts on
               </button>
-              {showRadius && (
-                <div role="group" aria-label="Search radius" className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
-                  {DISCOVER_RADIUS_OPTIONS.map((miles) => (
-                    <button
-                      key={miles} type="button" aria-pressed={radiusMiles === miles}
-                      onClick={() => { setShowRadius(false); onRadius(miles); }}
-                      className={`chip min-h-[44px] px-3 text-xs ${radiusMiles === miles ? 'chip-active' : ''}`}
-                    >
-                      {radiusText(miles, km)}
-                    </button>
-                  ))}
-                </div>
-              )}
+            ) : (
+              <>
+                <button type="button" disabled={waitlistBusy} onClick={onJoinWaitlist} className="btn-primary flex min-h-14 w-full items-center justify-center gap-2.5 px-4 pb-1 text-[18px] font-black leading-tight disabled:opacity-60">
+                  <Icon name="bell" size={22} /> {waitlistBusy ? 'Adding you…' : 'Ping me when a pup lands'}
+                </button>
+                {!waitlistNote && pushAvailable && <p className="text-[13px] font-extrabold">We’ll send one notification when a neighbor joins.</p>}
+              </>
+            )}
+            {waitlistNote && <p role="status" className="text-[13px] font-extrabold">{waitlistNote}</p>}
+            <button type="button" onClick={onInvite} className="btn-secondary min-h-[44px] w-full px-4 py-2 text-[15px]">Invite a dog friend</button>
+            {inviteNote && <p role="status" className="text-[13px] font-extrabold">{inviteNote}</p>}
+            <Link href="/app/pack/new" className="btn-secondary flex min-h-[44px] w-full items-center justify-center px-4 py-2 text-[15px]">Host a Pack Day</Link>
+          </div>
+        ) : null}
+        {swipeError && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{swipeError}</p>}
+      </div>
+
+      {measured && (
+        <div className="mt-1 text-center">
+          <button type="button" onClick={() => setShowRadius((v) => !v)} aria-expanded={showRadius} className="min-h-[44px] px-3 text-[13px] font-black underline underline-offset-2">
+            Within {radiusText(radiusMiles, km)}
+          </button>
+          {showRadius && (
+            <div role="group" aria-label="Search radius" className="flex flex-wrap items-center justify-center gap-1.5 pb-1">
+              {DISCOVER_RADIUS_OPTIONS.map((miles) => (
+                <button
+                  key={miles} type="button" aria-pressed={radiusMiles === miles}
+                  onClick={() => { setShowRadius(false); onRadius(miles); }}
+                  className={`chip min-h-[44px] px-3 text-xs ${radiusMiles === miles ? 'chip-active' : ''}`}
+                >
+                  {radiusText(miles, km)}
+                </button>
+              ))}
             </div>
           )}
-        </section>
-      )}
-
-      {button && (
-        <div className="mt-4 flex flex-col items-center">
-          {button.kind === 'sniff' || button.kind === 'widen' ? (
-            <button
-              type="button"
-              onClick={() => { if (button.kind === 'widen') onRadius(button.miles); onSniff(); }}
-              className="btn-primary flex h-14 w-full items-center justify-center gap-2.5 px-4 pb-1 font-display text-[24px] leading-none"
-            >
-              <PawIcon size={22} /> Start sniffing
-            </button>
-          ) : button.kind === 'waitlist' ? (
-            <>
-              <button type="button" disabled={waitlistBusy} onClick={onJoinWaitlist} className="btn-primary flex min-h-14 w-full items-center justify-center gap-2.5 px-4 pb-1 text-[18px] font-black leading-tight disabled:opacity-60">
-                <Icon name="bell" size={22} /> {waitlistBusy ? 'Adding you…' : 'Tell me when neighbors join'}
-              </button>
-              {!waitlistNote && pushAvailable && <p className="mt-2 text-center text-[13px] font-extrabold">We’ll send one notification when a neighbor joins.</p>}
-            </>
-          ) : (
-            <button
-              type="button" disabled={waitlistBusy} onClick={onLeaveWaitlist}
-              data-testid="waitlist-joined" aria-label="Neighbor alerts on. Turn off"
-              className="flex min-h-[44px] items-center gap-2 rounded-full border-2 border-[#27500A] bg-[#EAF3DE] px-4 text-[14px] font-black text-[#27500A] disabled:opacity-60"
-            >
-              <Icon name="bell" size={18} /> Neighbor alerts on
-            </button>
-          )}
-          {waitlistNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{waitlistNote}</p>}
         </div>
       )}
 
-      {skippedCount > 0 && (
-        <div className="mt-3 flex justify-center">
-          <button type="button" disabled={skippedBusy} onClick={onSniffAgain} className="chip min-h-[44px] px-4 text-[13px] font-black disabled:opacity-60">
-            {skippedCount} skipped · Sniff again
-          </button>
-        </div>
-      )}
+      <JoinSheet event={joining} onClose={() => setJoining(null)} onJoined={joined} />
 
       {notice}
-      <FreshBarks barks={barks} />
+      <FreshBarks barks={barks.open} capped={barks.capped} />
       <NewToys uid={uid} dogName={dogName} />
       {footer}
     </div>

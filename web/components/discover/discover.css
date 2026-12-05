@@ -31,3 +31,20 @@
   .dog-swing, .dog-twinkle { animation: none; }
   .dog-puff { animation: none; }
 }
+
+/* Today's drop. With reduce motion the cards only cross-fade. */
+.drop-peek { transform: translateY(10px) scale(0.95) rotate(2deg); }
+.drop-top { animation: drop-rise 220ms ease-out; }
+.drop-settle { transition: transform 280ms cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 280ms ease-in; }
+.drop-flying { opacity: 0; }
+.drop-stamp { transform: translate(-50%, 0) rotate(-12deg); animation: drop-stamp 160ms ease-out; }
+/* `translate` and `scale` compose with the card's own transform. */
+@keyframes drop-rise { from { translate: 0 10px; scale: 0.95; } }
+@keyframes drop-stamp { from { scale: 1.8; opacity: 0; } }
+@keyframes drop-fade { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .drop-peek { transform: none; }
+  .drop-top { animation: drop-fade 200ms ease-out; }
+  .drop-settle { transition: none; }
+  .drop-stamp { display: none; }
+}

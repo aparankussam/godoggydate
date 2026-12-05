@@ -8,10 +8,9 @@ import CompatBreakdown from './CompatBreakdown';
 import ReportProfileMenu from './ReportProfileMenu';
 import { breedConfidencePhrase } from '../lib/vibeCheck';
 import { getRenderablePhotos } from '../lib/photos';
-import { trackEvent, trackFirstTime } from '../lib/analytics';
-import { deletePass, recordSwipe } from '../lib/matching';
-import { ageLabel, forgetPass, recordDemoSwipeLocally, rememberSwipe, sexLabel, sizeLabel } from '../lib/discover';
-import { showUndoToast } from '../lib/undoToast';
+import { trackEvent } from '../lib/analytics';
+import { ageLabel, sexLabel, sizeLabel } from '../lib/discover';
+import { LIKE_FAILED, likeDog, passDog } from '../lib/swipeActions';
 import { formatDistanceMiles } from '../../shared/utils/matchingEngine';
 import { LimitsBlock } from './OwnerLimits';
 import { plain, FitSticker, PawIcon, PlaceTicket, Tape, fitTone, vaccinationLine } from './DiscoverBits';
@@ -43,13 +42,6 @@ interface FeedDog {
   firestoreId?: string;
   ownerId?: string;
   isDemo?: boolean;
-}
-
-// Module level: the offer outlives the stack (passing the last card unmounts it).
-let dismissOffer: (() => void) | null = null;
-export function dismissPassUndo(): void {
-  dismissOffer?.();
-  dismissOffer = null;
 }
 
 interface Props {
@@ -149,45 +141,17 @@ export default function SwipeStack({
         return false;
       }
 
-      dismissPassUndo(); // Undo is for passes only: none left on screen after a WOOF.
       advance();
-      trackEvent('swipe_action', {
-        action: 'like',
-        dog_id: dog.firestoreId ?? dog.id,
-        compatibility_score: dog.compat.score,
-        is_demo: Boolean(dog.isDemo),
-      });
-      // Once per account (not per session): the activation funnel counts the first
-      // swipe ever, not one per visit.
-      trackFirstTime(currentUserId, 'first_swipe', 'first_swipe', { action: 'like' });
-      // Keeps the dog out of the deck for this session without re-reading history.
-      if (!dog.isDemo) rememberSwipe(currentUserId, dog.ownerId ?? dog.id, 'like');
-
-      // Demo/seed profiles exist only to preview the feed — they have no
-      // owning account, so a like can never become a match. Skip the write
-      // but remember it locally so the demo dog doesn't reappear on reload.
       if (dog.isDemo) {
-        recordDemoSwipeLocally(dog.firestoreId ?? dog.id);
         setSwipeError(`${dog.name} is a demo profile — real dogs near you can match back!`);
         setTimeout(() => setSwipeError(null), 3500);
-        return true;
       }
-
       try {
-        const result = await recordSwipe({
-          currentUserId,
-          currentDogId,
-          targetUserId: dog.ownerId ?? dog.id,
-          targetDogId: dog.firestoreId ?? dog.id,
-          action: 'like',
-        });
-
-        if (result.isMatch && result.matchId) {
-          onMatch(dog, result.matchId);
-        }
+        const { matchId } = await likeDog(dog, { currentUserId, currentDogId });
+        if (matchId) onMatch(dog, matchId);
       } catch (err) {
         console.warn('Swipe write failed:', err);
-        setSwipeError('That like didn’t save — check your connection and try again.');
+        setSwipeError(LIKE_FAILED);
         setTimeout(() => setSwipeError(null), 4000);
       }
 
@@ -209,48 +173,7 @@ export default function SwipeStack({
       }
 
       advance();
-      trackEvent('swipe_action', {
-        action: 'pass',
-        dog_id: dog.firestoreId ?? dog.id,
-        compatibility_score: dog.compat.score,
-      });
-      trackFirstTime(currentUserId, 'first_swipe', 'first_swipe', { action: 'pass' });
-      if (dog.isDemo) {
-        recordDemoSwipeLocally(dog.firestoreId ?? dog.id);
-        return true;
-      }
-
-      const targetUserId = dog.ownerId ?? dog.id;
-      rememberSwipe(currentUserId, targetUserId, blocked ? 'block' : 'pass');
-      // Settles to whether the pass was saved; a failed write is non-blocking.
-      const saved = recordSwipe({
-        currentUserId,
-        currentDogId,
-        targetUserId,
-        targetDogId: dog.firestoreId ?? dog.id,
-        action: 'pass',
-      }).then(() => true, () => false);
-
-      // A block has its own Undo (unblock), and a blocked dog must not come back.
-      if (blocked) {
-        dismissPassUndo();
-      } else if (onRestore) {
-        dismissOffer = showUndoToast({
-          message: `Skipped ${dog.name}`,
-          doneMessage: `${dog.name} is back.`,
-          failedMessage: `Couldn’t undo. ${dog.name} is still skipped.`,
-          durationMs: 6000,
-          placement: 'top',
-          onAction: async () => {
-            // Wait out an in-flight write. If it failed there is nothing to delete.
-            if (await saved) await deletePass(currentUserId, targetUserId);
-            forgetPass(currentUserId, targetUserId);
-            onRestore(dog);
-          },
-        });
-      }
-
-      await saved;
+      await passDog(dog, { currentUserId, currentDogId }, { blocked, onRestore });
 
       return true;
     },

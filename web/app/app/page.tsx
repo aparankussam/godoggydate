@@ -21,7 +21,8 @@ import { calculateCompatibility } from '../../../shared/utils/matchingEngine';
 import type { User, SavedDogProfile } from '../../lib/auth';
 import type { DogProfile } from '../../../shared/types';
 import DogProfileForm from '../../components/DogProfileForm';
-import SwipeStack, { dismissPassUndo } from '../../components/SwipeStack';
+import SwipeStack from '../../components/SwipeStack';
+import { dismissPassUndo } from '../../lib/swipeActions';
 import AuthModal from '../../components/AuthModal';
 import MatchModal, { type MatchReveal } from '../../components/MatchModal';
 import { buildMatchReveal } from '../../lib/matchReveal';
@@ -72,7 +73,8 @@ type FeedDog = DiscoverFeedDog;
 // under-describe the deck — never claim a proximity it didn't measure.
 function describeDensity(deck: DiscoverDeck | null, dogs: FeedDog[]): string {
   if (!deck) return '';
-  const near = dogs.filter((d) => d.locality === 'near');
+  // A dog opened from the drop can be outside the radius: it isn't counted as within it.
+  const near = dogs.filter((d) => d.locality === 'near' && (!deck.radiusMiles || d.distanceMiles <= deck.radiusMiles));
   const withinFive = near.filter((d) => d.distanceMiles <= 5).length;
   const parts: string[] = [];
   if (withinFive > 0) parts.push(`${withinFive} within 5 mi`);
@@ -128,7 +130,7 @@ export default function AppPage() {
   const [profileSaveError, setProfileSaveError] = useState<string | null>(null);
   const [showDemoGallery,  setShowDemoGallery]  = useState(false);
   const [showRadius,       setShowRadius]       = useState(false);
-  // Past the landing screen: "Start sniffing" was pressed and cards remain.
+  // Past the landing screen: the cards were opened and some remain.
   const [sniffing,         setSniffing]         = useState(false);
   // Bumped to restart the stack at the first card after an undone pass.
   const [deckEpoch,        setDeckEpoch]        = useState(0);
@@ -321,7 +323,7 @@ export default function AppPage() {
       setDeck(nextDeck);
       deckBuiltRef.current = true;
       setFeedDepleted(feed.length === 0);
-      // No cards left: the landing screen stays until "Start sniffing" is pressed.
+      // No cards left: back to the landing screen.
       if (feed.length === 0) { setSniffing(false); rememberSniffing(nextAuthUser.uid, false); }
       setFeedError(false);
       // Only a completed query counts as a check — a failed one must not be
@@ -435,7 +437,7 @@ export default function AppPage() {
     if (authUser) rememberSniffing(authUser.uid, on);
   }
 
-  // From the landing screen to the cards; a dog tapped on the radar goes on top.
+  // From the landing screen to the cards; a dog opened from the drop goes on top.
   function startSniffing(first?: FeedDog) {
     dismissPassUndo();
     const rest = activeFeed.filter((d) => d.id !== first?.id && !(authUser && hasSwiped(authUser.uid, d.ownerId)));
@@ -521,6 +523,14 @@ export default function AppPage() {
     goSniffing(true);
   }
 
+  // A skip taken back (or a WOOF that didn't save) on the landing: the dog returns to the
+  // drop without opening the cards. A farther dog never joins the deck's list.
+  function restoreDropDog(dog: FeedDog) {
+    const farther = !!deck?.fartherDogs.some((d) => d.id === dog.id);
+    setActiveFeed((feed) => (farther ? [...feed] : [dog, ...feed.filter((d) => d.id !== dog.id)]));
+    if (!farther) setFeedDepleted(false);
+  }
+
   async function handleSniffAgain() {
     if (!authUser || !userDog || !deck || skippedBusy) return;
     dismissPassUndo();
@@ -602,6 +612,24 @@ export default function AppPage() {
     }
     trackEvent('invite_shared', { method: 'email', source: feedDepleted ? 'empty_state' : 'discover' });
     window.location.href = `mailto:?subject=${encodeURIComponent('Join me on GoDoggyDate')}&body=${encodeURIComponent(`${message}\n\n${shareUrl}`)}`;
+  }
+
+  // The iPhone invite's words (mobile/components/GrowPackCard.tsx).
+  async function handleInviteDogFriend() {
+    trackEvent('invite_friend_clicked', { source: 'drop' });
+    const text = `${dogName || 'My dog'} is on GoDoggyDate, playdates for dogs nearby. Come find us:`;
+    const url = 'https://godoggydate.com';
+    try {
+      if (navigator.share) {
+        await navigator.share({ text, url });
+        trackEvent('invite_shared', { method: 'share', source: 'drop' });
+        return;
+      }
+      await navigator.clipboard.writeText(`${text} ${url}`);
+      trackEvent('invite_shared', { method: 'copy', source: 'drop' });
+      setInviteNote('Invite copied. Paste it into a text or a post.');
+      setTimeout(() => setInviteNote(null), 4000);
+    } catch { /* cancelled, or no clipboard */ }
   }
 
   // Distances need coordinates on both sides. Ask for them on purpose (a button), not
@@ -962,17 +990,23 @@ export default function AppPage() {
             </div>
           )}
 
-          {/* The landing screen: before "Start sniffing", and when the cards run out. */}
+          {/* The landing screen: before the cards are opened, and when they run out. */}
           {showLanding && authUser && savedProfile && (
             <Landing
               uid={authUser.uid}
               profile={savedProfile}
               deck={deck}
               dogs={toMeet}
+              fartherDogs={(deck?.fartherDogs ?? []).filter((d) => !hasSwiped(authUser.uid, d.ownerId))}
               seen={seen}
               radiusMiles={radiusMiles}
               onRadius={changeRadius}
               onSniff={startSniffing}
+              onSwiped={(dog) => setActiveFeed((feed) => feed.filter((d) => d.id !== dog.id))}
+              onMatch={handleMatch}
+              onRestore={restoreDropDog}
+              onInvite={handleInviteDogFriend}
+              inviteNote={inviteNote}
               waitlisted={waitlisted}
               waitlistBusy={waitlistBusy}
               waitlistNote={waitlistNote}
@@ -1086,7 +1120,6 @@ export default function AppPage() {
                           Invite dog parents{savedProfile?.city ? ` in ${savedProfile.city}` : ''}
                         </button>
                       </div>
-                      {inviteNote && <p role="status" className="mt-2 text-center text-[13px] font-extrabold">{inviteNote}</p>}
                       {lastCheckedLabel && (
                         <p className="mt-2 text-center text-xs font-extrabold text-brown-mid">
                           Last checked {lastCheckedLabel}

@@ -33,7 +33,8 @@ import type { Attendee } from '../lib/packDayAttendees';
 import { getBlockedUserIds } from '../lib/blocks';
 import { trackEvent } from '../lib/analytics';
 import AuthModal from './AuthModal';
-import { FlyerSheet, FlyerFacts, GoingTokens, RulesSlip, TreeIcon } from './PackDayFlyer';
+import { FlyerSheet, FlyerFacts, GoingTokens, TreeIcon } from './PackDayFlyer';
+import PackDayAgree from './PackDayAgree';
 import PackDayAttendeeCard from './PackDayAttendeeCard';
 import ReportProfileMenu from './ReportProfileMenu';
 import {
@@ -418,11 +419,7 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
               <p className="text-[15px] font-black text-brown">This Pack Day is full.</p>
             ) : (
               <>
-                <RulesSlip />
-                <label className="flex min-h-[44px] items-start gap-2 py-2.5 text-[15px] font-extrabold text-brown cursor-pointer">
-                  <input type="checkbox" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} className="mt-1 h-5 w-5 accent-[#2A1F4A]" />
-                  <span>I&apos;ll follow these rules.</span>
-                </label>
+                <PackDayAgree accepted={accepted} onChange={setAccepted} />
                 <button
                   type="button"
                   onClick={handleJoin}
