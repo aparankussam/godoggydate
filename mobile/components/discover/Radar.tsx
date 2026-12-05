@@ -45,11 +45,12 @@ export default function Radar({ dogs, km, moving, onDog, onMore }: {
 }) {
   const [width, setWidth] = useState(0);
   const radius = width / 2;
-  const { shown } = radarDogs(dogs);
-  const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
-  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
+  const closest = radarDogs(dogs).shown;
+  const rings = radarRings(closest.length ? inUnit(closest[closest.length - 1].distanceMiles, km) : null);
   const now = Date.now();
-  bearings = radarAngles(shown.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
+  bearings = radarAngles(closest.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
+  const shown = closest.filter((d) => d.id in bearings);
+  const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
   const unit = km ? 'km' : 'mi';
 
   return (

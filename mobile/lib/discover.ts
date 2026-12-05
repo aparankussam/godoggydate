@@ -107,6 +107,8 @@ export interface DiscoverFeedResult {
   beyondRadiusCount: number;
   /** Their distances: what "Start sniffing" would widen to. */
   beyondRadiusMiles: number[];
+  /** Dogs in range already swiped (with a radius, only measured ones). */
+  seenCount: number;
   /** Dogs in range that a skip is hiding ("Sniff again"). */
   skippedIds: string[];
   /** Of `dogs`, the ones whose skip expired (they are at the end). */
@@ -251,7 +253,7 @@ export async function fetchDiscoverFeed(
   userId: string,
   options: FetchDiscoverFeedOptions = {},
 ): Promise<DiscoverFeedResult> {
-  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], skippedIds: [], returningCount: 0 };
+  const nothing = { dogs: [], radiusApplied: false, beyondRadiusCount: 0, beyondRadiusMiles: [], seenCount: 0, skippedIds: [], returningCount: 0 };
   if (!userId) return nothing;
 
   const { db } = getFirebase();
@@ -275,6 +277,7 @@ export async function fetchDiscoverFeed(
   const viewer = viewerPlace(currentSaved);
   const beyondRadiusMiles: number[] = [];
   const skippedIds: string[] = [];
+  let seenCount = 0;
   const ranked: { dog: DiscoverDog; locality: Locality; returning: boolean }[] = [];
 
   for (const docSnap of currentSnap.docs) {
@@ -285,7 +288,7 @@ export async function fetchDiscoverFeed(
     if (saved.memorialSince) continue; // a dog that has passed away is never offered as a match
     const swipe = swipes.get(id);
     const returning = !!swipe && isExpiredSkip(swipe.action, swipe.at);
-    if (swipe && !returning && swipe.action !== 'pass') continue;
+    if (swipe?.action === 'block') continue;
     if (blockedIds.has(id)) continue;
     if (!isProfileComplete(saved)) continue;
 
@@ -300,8 +303,10 @@ export async function fetchDiscoverFeed(
       locality = null;
     }
     if (!locality) continue;
-    if (swipe && !returning) skippedIds.push(id);
-    else ranked.push({ dog: { ...dog, locality }, locality, returning });
+    if (swipe && !returning) {
+      if (!applyRadius || typeof dog.distanceMiles === 'number') seenCount += 1;
+      if (swipe.action === 'pass') skippedIds.push(id);
+    } else ranked.push({ dog: { ...dog, locality }, locality, returning });
   }
 
   // The same order as web/lib/discover.ts, so a person sees the same deck on
@@ -316,7 +321,7 @@ export async function fetchDiscoverFeed(
   const dogs = ranked.sort((a, b) => compareRanked(rankOf(a), rankOf(b))).map((r) => r.dog);
 
   const returningCount = ranked.filter((r) => r.returning).length;
-  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, skippedIds, returningCount };
+  return { dogs, radiusApplied: applyRadius, beyondRadiusCount: beyondRadiusMiles.length, beyondRadiusMiles, seenCount, skippedIds, returningCount };
 }
 
 /**

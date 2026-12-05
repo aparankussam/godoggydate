@@ -93,6 +93,8 @@ export default function Landing({
 
   const router = useRouter();
   const measured = deck?.scope === 'radius';
+  // What these dogs were loaded with: a newer choice may not have landed yet.
+  const loadedRadius = deck?.radiusMiles ?? radiusMiles;
   const walkers = new Set(barks.filter((p) => p.template === 'walk_buddy').map((p) => p.authorUid));
   const radarDog = (d: { id: string; name: string; size?: string; distanceMiles: number; joinedAt?: number; photos?: string[]; coverPhotoIndex?: number | null; coverFocusX?: number | null; coverFocusY?: number | null; ai?: SavedDogProfile['ai'] }): RadarDog => ({
     id: d.id, name: d.name, size: d.size, distanceMiles: d.distanceMiles, joinedAt: d.joinedAt,
@@ -101,7 +103,7 @@ export default function Landing({
   const nearbyMatches = measured ? matches.flatMap(({ dogId, name, profile: other }) => {
     if (!other || other.memorialSince || dogs.some((d) => d.id === dogId)) return [];
     const distanceMiles = milesBetween(profile, other);
-    if (distanceMiles < 0 || distanceMiles > radiusMiles) return [];
+    if (distanceMiles < 0 || distanceMiles > loadedRadius) return [];
     return [{ ...radarDog({ ...other, id: dogId, name, distanceMiles, joinedAt: other.createdAt }), matched: true }];
   }) : [];
   // A dog with no measured distance (-1) is never placed; it counts towards "+N".
@@ -111,12 +113,12 @@ export default function Landing({
   const place = others.length && others.every((d) => d.locality === 'city')
     ? deck?.viewerCity ?? 'your city'
     : (measured || deck?.scope === 'state' ? deck?.viewerState : deck?.viewerCity) ?? 'your area';
-  const range = measured ? `within ${radiusText(radiusMiles, km)}` : null;
+  const range = measured ? `within ${radiusText(loadedRadius, km)}` : null;
   const line = deck && deck.scope !== 'none'
     ? countLine({ within, elsewhere: dogs.length - within, range, place, seen })
     : null;
   const button = deck && deck.scope !== 'none'
-    ? landingButton({ dogs: dogs.length, fartherMiles: measured ? deck.beyondRadiusMiles : [], radiusMiles, options: DISCOVER_RADIUS_OPTIONS, waitlisted })
+    ? landingButton({ dogs: dogs.length, fartherMiles: measured ? deck.beyondRadiusMiles : [], radiusMiles: loadedRadius, options: DISCOVER_RADIUS_OPTIONS, waitlisted })
     : null;
   const waiting = waitingLine(dogs.length, barks.length);
 

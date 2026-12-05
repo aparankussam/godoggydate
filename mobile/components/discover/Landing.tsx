@@ -40,6 +40,10 @@ interface Props {
   failed: boolean;
   radiusApplied: boolean;
   radiusMiles: number;
+  /** The radius `dogs` were loaded with. */
+  loadedRadius: number;
+  /** Dogs in range already swiped, for when there is nobody left to meet. */
+  seen: number;
   /** Distances of dogs to meet beyond the radius. */
   beyondRadiusMiles: number[];
   onRadius: (miles: number) => void;
@@ -59,7 +63,7 @@ interface Props {
 const LOGO_WIDTH = 168;
 
 export default function Landing({
-  uid, profile, dogs, failed, radiusApplied, radiusMiles, beyondRadiusMiles, onRadius, onSniff,
+  uid, profile, dogs, failed, radiusApplied, radiusMiles, loadedRadius, seen, beyondRadiusMiles, onRadius, onSniff,
   skippedIds, checking, lastCheckedLabel, onCheckAgain, onInvite, onShareCard, sharingCard, recruitCardRef,
 }: Props) {
   const km = usesKm(deviceLocale());
@@ -193,21 +197,20 @@ export default function Landing({
     const other = dog.profile;
     if (!other || other.memorialSince || dogs.some((d) => d.id === dog.id)) return [];
     const distanceMiles = milesBetween(profile, other);
-    if (distanceMiles < 0 || distanceMiles > radiusMiles) return [];
+    if (distanceMiles < 0 || distanceMiles > loadedRadius) return [];
     return [{ id: dog.id, name: dog.name, size: other.size, distanceMiles, joinedAt: other.createdAt, photo: dog.heroPhoto, matched: true, walking: walkers.has(dog.id) }];
   }) : [];
   const line = countLine({
     within: measured,
     elsewhere: dogs.length - measured,
-    range: radiusApplied ? `within ${radiusText(radiusMiles, km)}` : null,
+    range: radiusApplied ? `within ${radiusText(loadedRadius, km)}` : null,
     place,
-    // Matched dogs in range are ones already swiped.
-    seen: nearbyMatches.length,
+    seen,
   });
   const button = landingButton({
     dogs: dogs.length,
     fartherMiles: radiusApplied ? beyondRadiusMiles : [],
-    radiusMiles,
+    radiusMiles: loadedRadius,
     options: DISCOVER_RADIUS_OPTIONS,
     waitlisted,
   });

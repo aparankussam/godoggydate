@@ -66,8 +66,9 @@ test('bearings are random, kept, kept apart and inside the half circle', () => {
   assert.deepEqual(radarAngles(dogs, rings, first), first);
   let n = 0;
   assert.notDeepEqual(radarAngles(dogs, rings, {}, () => 0), radarAngles(dogs, rings, {}, () => ((n += 7) % 25) / 25));
-  // A crowd still all gets a place.
-  assert.equal(Object.keys(radarAngles(Array.from({ length: 6 }, (_, i) => ({ id: String(i), distance: 0 })), rings, {})).length, 6);
+  // On top of each other: only as many as stay tappable get a place.
+  const crowd = radarAngles(Array.from({ length: 6 }, (_, i) => ({ id: String(i), distance: 0 })), rings, {});
+  assert.ok(Object.keys(crowd).length >= 2 && Object.keys(crowd).length < 6);
 });
 
 test('a dog sits between the rings its real distance falls between', () => {
@@ -101,6 +102,7 @@ test('count line says "within" only of measured dogs', () => {
   assert.equal(countLine(base), 'No dogs within 50 mi yet');
   assert.equal(countLine({ ...base, range: null }), 'No dogs in Troy yet');
   assert.equal(countLine({ ...base, seen: 3 }), 'You’ve seen all 3 dogs within 50 mi');
+  assert.equal(countLine({ ...base, seen: 31 }), 'You’ve seen 20+ dogs within 50 mi');
 });
 
 test('button states', () => {

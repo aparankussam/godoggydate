@@ -568,6 +568,8 @@ export interface DiscoverDeck {
   inRangeCount: number;
   /** Of those, the ones a swipe still hides. */
   seenCount: number;
+  /** Of the seen ones, those with a measured distance within the radius. */
+  seenWithinCount: number;
   /** Of those, the ones hidden by a skip ("Sniff again"). */
   skippedIds: string[];
   /** Dogs with a measured distance beyond the radius (a wider radius would show them). */
@@ -623,6 +625,7 @@ export async function loadDiscoverDeck(
   let beyondRadiusCount = 0;
   const beyondRadiusMiles: number[] = [];
   let seenCount = 0;
+  let seenWithinCount = 0;
   const skippedIds: string[] = [];
   const inRange: DiscoverFeedDog[] = [];
 
@@ -646,6 +649,7 @@ export async function loadDiscoverDeck(
     const returning = !!swipe && isExpiredSkip(swipe.action, swipe.at);
     if (swipe && !returning) {
       seenCount += 1;
+      if (locality === 'near' && swipe.action !== 'block') seenWithinCount += 1;
       if (swipe.action === 'pass') skippedIds.push(dog.id);
       continue;
     }
@@ -672,6 +676,7 @@ export async function loadDiscoverDeck(
     viewerState,
     inRangeCount: inRange.length + seenCount,
     seenCount,
+    seenWithinCount,
     skippedIds,
     beyondRadiusCount,
     beyondRadiusMiles,

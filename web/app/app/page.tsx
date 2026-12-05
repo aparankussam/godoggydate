@@ -140,6 +140,8 @@ export default function AppPage() {
   const [hasHadFirstMatch,  setHasHadFirstMatch]  = useState(false);
 
   const backgroundRefreshRef = useRef(false);
+  // Only the latest deck load may land: an older one would put dogs under a newer radius.
+  const loadSeqRef = useRef(0);
   const activeFeedRef = useRef<FeedDog[]>([]);
   activeFeedRef.current = activeFeed;
   // Has a deck been built yet? After that, rebuilds are quiet (no skeleton).
@@ -177,6 +179,7 @@ export default function AppPage() {
         setDeck(null);
         setActiveFeed([]);
         deckBuiltRef.current = false;
+        loadSeqRef.current += 1;
         resetDiscoverCache();
         setAuthLoading(false);
         return;
@@ -297,6 +300,7 @@ export default function AppPage() {
       setFeedLoading(true);
     }
 
+    const seq = ++loadSeqRef.current;
     try {
       // A press of "Check again" inside a minute of the last real read reuses it: the
       // dog list can't have changed meaningfully, and hammering the button must not
@@ -308,6 +312,7 @@ export default function AppPage() {
         state: savedProfile?.state,
         force: reallyForce,
       });
+      if (seq !== loadSeqRef.current) return;
       const feed = nextDeck.dogs;
       const current = activeFeedRef.current;
       const unchanged =
@@ -316,11 +321,14 @@ export default function AppPage() {
       setDeck(nextDeck);
       deckBuiltRef.current = true;
       setFeedDepleted(feed.length === 0);
+      // No cards left: the landing screen stays until "Start sniffing" is pressed.
+      if (feed.length === 0) { setSniffing(false); rememberSniffing(nextAuthUser.uid, false); }
       setFeedError(false);
       // Only a completed query counts as a check — a failed one must not be
       // able to render a timestamp claiming we looked.
       setLastCheckedAt(nextDeck.fetchedAt);
     } catch {
+      if (seq !== loadSeqRef.current) return;
       if (!background && !deckBuiltRef.current) {
         setActiveFeed([]);
         setFeedDepleted(true);
@@ -697,6 +705,12 @@ export default function AppPage() {
   const inRange = deck ? deck.inRangeCount - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0) : 0;
   // Once the stack has run out its dogs are swiped, whatever the list still holds.
   const toMeet = authUser ? activeFeed.filter((d) => !hasSwiped(authUser.uid, d.ownerId)) : [];
+  // Shown only with nobody left to meet, so every deck dog has been swiped. With a
+  // radius, only measured dogs are ever said to be "within" it.
+  const measuredDeck = deck?.scope === 'radius' ? deck.dogs.filter((d) => d.distanceMiles >= 0).length : 0;
+  const seen = !deck ? 0 : deck.scope === 'radius'
+    ? Math.max(0, deck.seenWithinCount + measuredDeck - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0))
+    : Math.max(0, inRange - toMeet.length);
   const skippedCount = authUser && deck ? skippedInRange(authUser.uid, deck).length : 0;
 
   // The radius control above the cards: only meaningful when distances can be measured.
@@ -955,7 +969,7 @@ export default function AppPage() {
               profile={savedProfile}
               deck={deck}
               dogs={toMeet}
-              seen={Math.max(0, inRange - toMeet.length)}
+              seen={seen}
               radiusMiles={radiusMiles}
               onRadius={changeRadius}
               onSniff={startSniffing}

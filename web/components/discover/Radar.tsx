@@ -35,10 +35,11 @@ export default function Radar({ dogs, km, onDog, onMore }: {
   onDog: (dog: RadarDog) => void;
   onMore: () => void;
 }) {
-  const { shown } = radarDogs(dogs);
+  const closest = radarDogs(dogs).shown;
+  const rings = radarRings(closest.length ? inUnit(closest[closest.length - 1].distanceMiles, km) : null);
+  bearings = radarAngles(closest.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
+  const shown = closest.filter((d) => d.id in bearings);
   const extra = dogs.filter((d) => !d.matched).length - shown.filter((d) => !d.matched).length;
-  const rings = radarRings(shown.length ? inUnit(shown[shown.length - 1].distanceMiles, km) : null);
-  bearings = radarAngles(shown.map((d) => ({ id: d.id, distance: inUnit(d.distanceMiles, km) })), rings, bearings);
   const unit = km ? 'km' : 'mi';
   const now = Date.now();
 

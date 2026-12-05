@@ -107,6 +107,9 @@ export default function DiscoverTab() {
   const { user, profile, profileComplete, saveProfile, loading: sessionLoading } = useSession();
   const [deck, setDeck] = useState<DiscoverDog[]>([]);
   const [radiusApplied, setRadiusApplied] = useState(false);
+  // What the deck on screen was loaded with: a newer choice may not have landed yet.
+  const [loadedRadius, setLoadedRadius] = useState(DEFAULT_DISCOVER_RADIUS_MILES);
+  const [seenCount, setSeenCount] = useState(0);
   const [radiusMiles, setRadiusMiles] = useState(DEFAULT_DISCOVER_RADIUS_MILES);
   const [beyondRadiusMiles, setBeyondRadiusMiles] = useState<number[]>([]);
   // The first load failed, so there is nothing true to say about who is nearby.
@@ -226,10 +229,15 @@ export default function DiscoverTab() {
       if (mode === 'manual') setChecking(true);
 
       try {
-        const result = await fetchDiscoverFeed(uid, { radiusMiles: radiusRef.current });
+        const miles = radiusRef.current;
+        const result = await fetchDiscoverFeed(uid, { radiusMiles: miles });
         if (seq !== fetchSeqRef.current) return;
+        setLoadedRadius(miles);
+        setSeenCount(result.seenCount);
         const restored = restoredRef.current?.seq === seq ? restoredRef.current.dog : null;
         setDeck(restored ? restoreToTop(result.dogs, 0, restored).deck : result.dogs);
+        // No cards left: the landing screen stays until "Start sniffing" is pressed.
+        if (!restored && result.dogs.length === 0) goSniffing(false);
         setSkippedIds(result.skippedIds.filter((id) => id !== restored?.id));
         setRadiusApplied(result.radiusApplied);
         setBeyondRadiusMiles(result.beyondRadiusMiles);
@@ -250,7 +258,7 @@ export default function DiscoverTab() {
         }
       }
     },
-    [uid],
+    [goSniffing, uid],
   );
 
   const loadDeckRef = useRef(loadDeck);
@@ -364,10 +372,11 @@ export default function DiscoverTab() {
   const dropDog = useCallback((dogId: string) => {
     const position = deckRef.current.findIndex((dog) => dog.id === dogId);
     if (position === -1) return;
+    if (position >= indexRef.current && deckRef.current.length - indexRef.current <= 1) goSniffing(false);
     setDetailDog((current) => (current?.id === dogId ? null : current));
     setDeck((prev) => prev.filter((dog) => dog.id !== dogId));
     if (position < indexRef.current) setIndex((i) => Math.max(0, i - 1));
-  }, []);
+  }, [goSniffing]);
 
   // A dog Woofed on its card must not come up again: a pass would overwrite the like.
   // Only cards still ahead: the one just swiped here stays where it is.
@@ -715,6 +724,9 @@ export default function DiscoverTab() {
             failed={failed}
             radiusApplied={radiusApplied}
             radiusMiles={radiusMiles}
+            loadedRadius={loadedRadius}
+            // Used only with nobody left to meet, when every deck dog has been swiped.
+            seen={seenCount + deck.filter((d) => !radiusApplied || d.distanceMiles !== undefined).length}
             beyondRadiusMiles={beyondRadiusMiles}
             onRadius={changeRadius}
             onSniff={startSniffing}
