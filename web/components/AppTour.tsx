@@ -142,8 +142,9 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
             ))}
           </div>
         )}
-        <p key={chip} id="app-tour-body" aria-live="polite" className={`mt-2 text-[15px] leading-snug text-brown ${step?.chips ? 'animate-tour-in' : ''}`}>
-          {shownBody}
+        {/* The live region stays mounted so a chip's new line is read out; only the inner text fades in. */}
+        <p id="app-tour-body" aria-live="polite" className="mt-2 text-[15px] leading-snug text-brown">
+          <span key={chip} className={step?.chips ? 'animate-tour-in inline-block' : undefined}>{shownBody}</span>
         </p>
       </div>
 

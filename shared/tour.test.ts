@@ -42,6 +42,8 @@ test('pack step has the three chips in order', () => {
 // The iPhone shows only a red siren, so the line names the siren.
 test('pupfile step points out the lost-dog siren', () => {
   assert.match(step('profile').body, /red siren/);
+  // The siren opens a short form; its button sends the alert.
+  assert.doesNotMatch(step('profile').body, /one tap/i);
 });
 
 test('playroom step names Barkle', () => {

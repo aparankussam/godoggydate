@@ -32,7 +32,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { tab: 'pack', title: 'Pack', body: PACK_CHIPS[0].body, chips: PACK_CHIPS },
   { tab: 'matches', title: 'Matches', body: 'Everyone you matched with. Chat with the other dog parent and plan the playdate here.' },
   { tab: 'playroom', title: 'Playroom', body: 'Barkle is a new breed puzzle every day: six guesses. Then Zoomies to play, Treat Lab for keepsakes, and Adventures to do together outside.' },
-  { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, tap the red siren up top: one tap alerts dog owners nearby.' },
+  { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, tap the red siren button up top to alert dog owners nearby.' },
 ];
 
 const nameOf = (dogName: string | undefined) => dogName?.trim() || 'your pup';
