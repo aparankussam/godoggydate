@@ -92,6 +92,8 @@ function useTourOpen(): [boolean, (open: boolean) => void] {
     return () => {
       cancelled = true;
       off();
+      // Another account signing in must not inherit an open tour.
+      setOpen(false);
     };
   }, [uid, profileComplete, householdOnly]);
 

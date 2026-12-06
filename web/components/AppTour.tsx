@@ -46,6 +46,9 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
   }
 
   function go(next: number) {
+    // A step change is still loading: a second tap now would end the tour
+    // when that page lands.
+    if (pathname !== expectedPath.current) return;
     const href = hrefFor(next);
     expectedPath.current = href;
     setIndex(next);
@@ -62,12 +65,6 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
     titleRef.current?.focus();
   }, [index]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') finish(true); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
-
   const isWelcome = index === 0;
   const isLast = index === TOUR_STEPS.length;
   const { title, body } = isWelcome ? tourWelcome(dogName, foundingNumber) : TOUR_STEPS[index - 1];
@@ -78,6 +75,7 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
       aria-modal="false"
       aria-labelledby="app-tour-title"
       aria-describedby="app-tour-body"
+      onKeyDown={(e) => { if (e.key === 'Escape') finish(true); }}
       className="card fixed z-50 left-1/2 -translate-x-1/2 w-[calc(100%-1.5rem)] max-w-md p-5 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] lg:bottom-6 lg:left-[17rem] lg:translate-x-0"
     >
       {!isWelcome && (

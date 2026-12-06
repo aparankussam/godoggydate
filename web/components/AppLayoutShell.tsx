@@ -23,7 +23,7 @@ import { getHouseholdDogsForUser } from '../lib/household';
 import { startProgressSync, stopProgressSync } from '../lib/progressSync';
 import AppNav from './AppNav';
 import AppTour from './AppTour';
-import { hasSeenTour } from '../lib/tour';
+import { hasSeenTour, isTourHeld, TOUR_HOLD_EVENT } from '../lib/tour';
 
 interface Props {
   children: React.ReactNode;
@@ -214,12 +214,23 @@ export default function AppLayoutShell({ children }: Props) {
 
   // First-run tour: only from Discover, so a first save that lands on a Pack
   // Day invite isn't hijacked; it waits for their next visit to /app.
+  // It also waits while a first save holds the screen (see setTourHold).
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourHeld, setTourHeld] = useState(isTourHeld);
   useEffect(() => {
-    if (showNav && !householdOnly && authUser && pathname === '/app' && !hasSeenTour(authUser.uid)) {
+    const sync = () => setTourHeld(isTourHeld());
+    window.addEventListener(TOUR_HOLD_EVENT, sync);
+    return () => window.removeEventListener(TOUR_HOLD_EVENT, sync);
+  }, []);
+  useEffect(() => {
+    if (!authUser) {
+      setTourOpen(false);
+      return;
+    }
+    if (showNav && !householdOnly && !tourHeld && pathname === '/app' && !hasSeenTour(authUser.uid)) {
       setTourOpen(true);
     }
-  }, [showNav, householdOnly, authUser, pathname]);
+  }, [showNav, householdOnly, authUser, pathname, tourHeld]);
 
   return (
     <>
