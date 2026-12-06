@@ -36,7 +36,7 @@ export function LostSirenHint({ dogName }: { dogName: string }) {
   if (!show) return null;
   return (
     <Pressable onPress={markHintSeen} accessibilityRole="button" accessibilityLabel="Dismiss tip" style={styles.hint}>
-      <Text style={styles.hintText}>If {dogName} is ever lost, tap the siren. One tap alerts your pack.</Text>
+      <Text style={styles.hintText}>If {dogName} is ever lost, tap the siren, say where you last saw them, and we’ll alert your neighbors.</Text>
       <MaterialCommunityIcons name="close" size={16} color={colors.cream} />
     </Pressable>
   );

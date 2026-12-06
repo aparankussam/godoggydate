@@ -127,6 +127,28 @@
   50%, 85% { background-color: #fff; color: #DC2626; }
 }
 
+/* First-run tour (AppTour): the card's words ease in, and the tab being
+   explained gets a pink ring that breathes. With reduce motion the ring stays
+   still and nothing eases. Desktop rows are the pill; on the bottom bar it is
+   the icon's pill. */
+a.rounded-full[data-tour-pulse],
+a[data-tour-pulse] > span.rounded-full {
+  box-shadow: 0 0 0 2px #FF5C8D;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .animate-tour-in { animation: tourIn 200ms ease-out both; }
+  a.rounded-full[data-tour-pulse],
+  a[data-tour-pulse] > span.rounded-full { animation: tourPulse 1.6s ease-in-out infinite; }
+}
+@keyframes tourIn {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes tourPulse {
+  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 92, 141, 1); }
+  50% { box-shadow: 0 0 0 6px rgba(255, 92, 141, 0.3); }
+}
+
 /* Keyboard focus: many fields use `outline-none` and only tint the 1px border,
    which is too faint to follow with the keyboard. A box-shadow ring survives
    `outline-none` and yields to any explicit Tailwind ring on the same field. */

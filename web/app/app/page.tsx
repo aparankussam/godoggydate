@@ -60,6 +60,7 @@ import { isPubliclyDiscoverable } from '../../../shared/profile';
 import { PawIcon } from '../../components/DiscoverBits';
 import TodayPanel from '../../components/TodayPanel';
 import { takePendingPackDay } from '../../lib/packDayPending';
+import { setTourHold } from '../../lib/tour';
 import BrandLogo from '../../components/BrandLogo';
 
 // ── Seed feed ─────────────────────────────────────────────────────────────────
@@ -201,6 +202,9 @@ export default function AppPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Leaving Discover (the Pack Day hand-off) releases the tour's hold.
+  useEffect(() => () => setTourHold(false), []);
+
   async function handleProfileSaved(saved: SavedDogProfile) {
     if (!authUser) return;
     const safeProfile: SavedDogProfile = {
@@ -211,6 +215,8 @@ export default function AppPage() {
     setProfileSaving(true);
     try {
       const isFirstSave = !savedProfile;
+      // The first-run tour waits for the reveal or the Pack Day hand-off below.
+      if (isFirstSave) setTourHold(true);
       await saveUserDogProfile(authUser.uid, safeProfile);
       // Merge over the existing profile — the form payload carries none of the
       // server-only fields (ai/Vibe Check, lat/lng, trustScore, foundingPackNumber,
@@ -248,8 +254,10 @@ export default function AppPage() {
       // A new member who arrived from a shared Pack Day goes back to it now
       // that they have a dog to RSVP with.
       const pendingPackDay = completed ? takePendingPackDay() : null;
+      if (!dogtype && !pendingPackDay) setTourHold(false);
       router.replace(pendingPackDay ? `/app/pack/${pendingPackDay}` : '/app');
     } catch {
+      setTourHold(false);
       setProfileSaveError('We could not save your dog profile. Check your connection and try again.');
     } finally {
       setProfileSaving(false);
@@ -742,6 +750,7 @@ export default function AppPage() {
           photoFocus={reveal.focus}
           onDone={() => {
             setReveal(null);
+            setTourHold(false);
             flashSavedToast();
           }}
         />
