@@ -111,9 +111,10 @@ async function member(city = 'Testville', profile) {
   const app = initializeApp({ projectId, apiKey: 'demo-key' }, randomUUID());
   apps.push(app);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, { disableWarnings: true });
   const functions = getFunctions(app);
-  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  const [functionsHost, functionsPort] = (process.env.FUNCTIONS_EMULATOR_HOST ?? '127.0.0.1:5001').split(':');
+  connectFunctionsEmulator(functions, functionsHost, Number(functionsPort));
   const { user } = await createUserWithEmailAndPassword(auth, `${randomUUID()}@example.test`, randomUUID());
   await seed(`dogs/${user.uid}`, profile ?? dog(city));
   const call = (name, data) => httpsCallable(functions, name)(data).then((r) => r.data);

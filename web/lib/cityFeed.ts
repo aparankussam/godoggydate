@@ -24,7 +24,7 @@ import { getFirebase } from '../shared/utils/firebase';
 import { packDayErrorMessage } from './packDay';
 import { milesBetween } from './discover';
 import { loadDogCards, type Attendee } from './packDayAttendees';
-import { toMetadataFreeJpeg } from './storage';
+import { PHOTO_CACHE_CONTROL, toMetadataFreeJpeg } from './storage';
 
 function callable<Req, Res>(name: string) {
   const { app } = getFirebase();
@@ -92,7 +92,7 @@ export async function uploadPostPhoto(uid: string, file: File): Promise<string> 
   const { storage } = getFirebase();
   if (!storage) throw new Error('Firebase Storage not initialized');
   const photo = await toMetadataFreeJpeg(file);
-  const snapshot = await uploadBytes(ref(storage, `cityPosts/${uid}/${Date.now()}.jpg`), photo, { contentType: 'image/jpeg' });
+  const snapshot = await uploadBytes(ref(storage, `cityPosts/${uid}/${Date.now()}.jpg`), photo, { contentType: 'image/jpeg', cacheControl: PHOTO_CACHE_CONTROL });
   return getDownloadURL(snapshot.ref);
 }
 

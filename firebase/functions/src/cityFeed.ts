@@ -438,15 +438,23 @@ export function makeCityFeedFunctions({ db, sendLimitedPush, photoUrlPolicy, buc
       assertCleanText(text);
     }
 
-    const [dog, blocked] = await Promise.all([db.doc(`dogs/${uid}`).get(), blockedSet(uid)]);
+    // One round trip for all three: the post is read here only for its followers.
+    const [dog, blocked, followSnap] = await Promise.all([
+      db.doc(`dogs/${uid}`).get(),
+      blockedSet(uid),
+      postRef.get().catch((error) => { console.warn('cityFeed: follower lookup failed', { postId, error }); return null; }),
+    ]);
     const name = dogName(dog.data());
     const replyRef = postRef.collection('cityReplies').doc();
     const now = Date.now();
     const quota = quotaFor(uid, now);
     // Known before the transaction, so an empty audience doesn't use up the hour's follower push.
-    const followers = await postRef.get()
-      .then((snap) => (pushDue(snap.get('followersPushedAtMs'), now) ? followersOf(snap, uid, blocked) : []))
-      .catch((error) => { console.warn('cityFeed: follower lookup failed', { postId, error }); return [] as string[]; });
+    let followers: string[] = [];
+    try {
+      if (followSnap && pushDue(followSnap.get('followersPushedAtMs'), now)) followers = await followersOf(followSnap, uid, blocked);
+    } catch (error) {
+      console.warn('cityFeed: follower lookup failed', { postId, error });
+    }
     const claimed = await db.runTransaction(async (tx) => {
       const [postSnap, quotaSnap] = await tx.getAll(postRef, quota.ref);
       const post = postSnap.data();

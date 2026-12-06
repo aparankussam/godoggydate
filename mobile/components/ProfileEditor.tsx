@@ -663,21 +663,17 @@ export default function ProfileEditor({
 
     setUploading(true);
     try {
-      const uploadedPhotos: string[] = [];
-      for (const photo of photos) {
-        if (photo.remoteUrl) {
-          uploadedPhotos.push(photo.remoteUrl);
-          continue;
-        }
-
-        const uploaded = await uploadDogPhoto(
-          userId,
-          photo.uri,
-          photo.fileName ?? `dog-photo-${Date.now()}.jpg`,
-          photo.mimeType ?? 'image/jpeg',
-        );
-        uploadedPhotos.push(uploaded);
-      }
+      // All at once, in order. The index keeps two photos with the same file name from sharing a path.
+      const uploadedPhotos: string[] = await Promise.all(photos.map((photo, i) => (
+        photo.remoteUrl
+          ? Promise.resolve(photo.remoteUrl)
+          : uploadDogPhoto(
+            userId,
+            photo.uri,
+            `${i}_${photo.fileName ?? `dog-photo-${Date.now()}.jpg`}`,
+            photo.mimeType ?? 'image/jpeg',
+          )
+      )));
 
       const safePhotos = uploadedPhotos.slice(0, 6);
       while (safePhotos.length < 3) safePhotos.push('_placeholder_');

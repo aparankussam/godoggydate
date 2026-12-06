@@ -153,8 +153,18 @@ function Replies({ uid, voteId, blocked }: { uid: string; voteId: string; blocke
   const [reporting, setReporting] = useState<HowlReply | null>(null);
   const [menuFor, setMenuFor] = useState<HowlReply | null>(null);
   const busyRef = useRef(false);
+  const [pending, setPending] = useState<HowlReply[]>([]); // sent, not yet in the live list
 
-  async function run(action: () => Promise<unknown>, after?: () => void) {
+  // Once the saved reply arrives, its pending copy goes.
+  useEffect(() => {
+    if (!value) return;
+    setPending((rows) => {
+      const left = rows.filter((p) => !value.some((r) => r.uid === p.uid && r.text === p.text));
+      return left.length === rows.length ? rows : left;
+    });
+  }, [value]);
+
+  async function run(action: () => Promise<unknown>, after?: () => void, onFailed?: () => void) {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
@@ -164,6 +174,7 @@ function Replies({ uid, voteId, blocked }: { uid: string; voteId: string; blocke
       after?.();
     } catch (failure) {
       setError(placeErrorMessage(failure, FAILED));
+      onFailed?.();
     }
     busyRef.current = false;
     setBusy(false);
@@ -173,18 +184,26 @@ function Replies({ uid, voteId, blocked }: { uid: string; voteId: string; blocke
     const checked = validateHowl(text, REPLY_MAX);
     if ('message' in checked) { setError(checked.message); return; }
     if (!checked.value) { setError('Write a reply first.'); return; }
-    void run(() => replyToHowl(voteId, checked.value), () => setText(''));
+    // Shown at once; the live list brings the saved reply and this one drops out.
+    const row: HowlReply = { id: `pending-${Date.now()}`, uid, dogName: 'You', photoUrl: '', text: checked.value, createdAtMs: Date.now() };
+    setPending((rows) => [...rows, row]);
+    setText('');
+    void run(
+      () => replyToHowl(voteId, checked.value),
+      undefined,
+      () => { setPending((rows) => rows.filter((r) => r.id !== row.id)); setText((now) => now || checked.value); },
+    );
   }
 
   return (
     <div className="space-y-2 border-l-2 border-brown pl-3">
       {failed && <button type="button" className={BUTTON} onClick={retry}>We couldn’t load the replies. Try again</button>}
       {!value && !failed && <p role="status" className="text-[14px] font-extrabold text-brown-mid">Loading…</p>}
-      {value?.filter((r) => !blocked.has(r.uid)).map((r) => (
+      {value && [...value, ...pending].filter((r) => !blocked.has(r.uid)).map((r) => (
         <div key={r.id} className="space-y-1">
           <div className="flex items-center gap-2">
             <Author uid={r.uid} dogName={r.dogName} photoUrl={r.photoUrl} hint={ago(r.createdAtMs)} size={28} />
-            <MoreButton label={`More options for ${r.dogName}’s reply`} onClick={() => setMenuFor(r)} />
+            {!r.id.startsWith('pending-') && <MoreButton label={`More options for ${r.dogName}’s reply`} onClick={() => setMenuFor(r)} />}
           </div>
           <p className={MESSAGE}>{r.text}</p>
         </div>

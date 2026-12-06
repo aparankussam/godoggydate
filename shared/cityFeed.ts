@@ -32,7 +32,7 @@ export const CITY_FEED_LIMITS = {
   maxTextLength: 280,
   maxPlaceLength: 80,
   /** New posts one member may have live at once. */
-  maxLivePerAuthor: 3,
+  maxLivePerAuthor: 100,
   /** Account must be at least this old to post, unless they attended a Pack Day. */
   minAccountAgeDays: 3,
   maxRepliesPerDay: 20,

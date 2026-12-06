@@ -71,17 +71,20 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
 
   /** One send or removal at a time. Re-reads afterwards, also after a refusal:
    *  the post may have ended, or the save may have landed. */
-  async function change(save: () => Promise<string | null>, onSaved?: () => void) {
+  async function change(save: () => Promise<string | null>, onSaved?: () => void, onFailed?: () => void) {
     if (sendingRef.current) return;
     sendingRef.current = true;
     setBusy(true);
     setError(null);
     const failure = await save();
-    if (failure) setError(failure);
-    else onSaved?.();
-    const fresh = await loadPost(post.id).catch(() => undefined);
+    // The send is over: the re-read below runs without holding the box shut.
     sendingRef.current = false;
     setBusy(false);
+    if (failure) {
+      setError(failure);
+      onFailed?.();
+    } else onSaved?.();
+    const fresh = await loadPost(post.id).catch(() => undefined);
     setVersion((v) => v + 1);
     const now = fresh && !canSeePost(fresh, uid, Date.now()) ? null : fresh;
     if (now !== undefined) emitPostChanged(post.id, now);
@@ -89,8 +92,20 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   }
 
   function send(value: string) {
-    // Clears the box only if it still holds what was sent.
-    void change(() => replyCityPost(post.id, value), () => setText((now) => (now === value ? '' : now)));
+    if (sendingRef.current) return;
+    // Shown at once, then swapped for the saved reply by the re-read after the save.
+    const pending: CityReply = { id: `pending-${Date.now()}`, uid, dogName: 'You', text: value.trim(), createdAtMs: Date.now() };
+    setReplies((rows) => rows && [...rows, pending]);
+    // Clears the box only if it still holds what was sent; a refusal puts it back.
+    setText((now) => (now === value ? '' : now));
+    void change(
+      () => replyCityPost(post.id, value),
+      undefined,
+      () => {
+        setReplies((rows) => rows && rows.filter((r) => r.id !== pending.id));
+        setText((now) => now || value);
+      },
+    );
   }
 
   const open = !post.closedAtMs && !post.claimed && isPostLive(post, Date.now());
