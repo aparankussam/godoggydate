@@ -2,7 +2,13 @@ import { NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { getAdminAuth, getAdminDb } from '../../../../lib/firebaseAdmin';
 import { siteUrl } from '../../../../lib/site';
-import { PRO_TRIAL_DAYS, type ProTier } from '../../../../../shared/pro';
+import {
+  PRO_CURRENCY,
+  PRO_TRIAL_DAYS,
+  isEarlyProPrice,
+  proPriceCents,
+  type ProTier,
+} from '../../../../../shared/pro';
 
 // goDoggyDate Pro subscription checkout.
 //
@@ -14,6 +20,9 @@ import { PRO_TRIAL_DAYS, type ProTier } from '../../../../../shared/pro';
 //
 // Env: STRIPE_SECRET_KEY, and one price id per tier:
 //   STRIPE_PRO_PRICE_MONTHLY / STRIPE_PRO_PRICE_ANNUAL — recurring Pro prices
+// Until member #1000 the early price is charged instead: the amount comes from
+// shared/pro.ts, on the same Stripe product, so it needs no Stripe setup and
+// the Pro screens (which read the same constants) can't disagree with it.
 // Missing config → 503, client hides the CTA (isProConfigured).
 
 function priceIdForTier(tier: ProTier): string | undefined {
@@ -70,7 +79,9 @@ export async function POST(request: Request) {
   try {
     const decoded = await getAdminAuth().verifyIdToken(bearerToken);
     uid = decoded.uid;
-    email = decoded.email;
+    // An unverified email may belong to someone else: matching on it would link
+    // this account to their Stripe customer (cards, invoices, subscriptions).
+    email = decoded.email_verified === true ? decoded.email : undefined;
   } catch (error) {
     console.error('pro-checkout auth verification failed', error);
     return NextResponse.json({ error: 'Invalid Firebase ID token' }, { status: 401 });
@@ -94,6 +105,28 @@ export async function POST(request: Request) {
   const origin = resolveOrigin(request);
 
   try {
+    // Same reading of the counter as useFoundingState on the screens. A failed
+    // read throws (500) rather than guess: guessing "standard" would charge
+    // more than the screen showed.
+    const counter = await getAdminDb().doc('counters/foundingPack').get();
+    const rawCount = counter.data()?.count as unknown;
+    const early = isEarlyProPrice(
+      !counter.exists ? 0 : typeof rawCount === 'number' && Number.isFinite(rawCount) ? rawCount : null,
+    );
+    let lineItem: Stripe.Checkout.SessionCreateParams.LineItem = { price: priceId, quantity: 1 };
+    if (early) {
+      const standard = await stripe.prices.retrieve(priceId);
+      lineItem = {
+        quantity: 1,
+        price_data: {
+          currency: PRO_CURRENCY,
+          unit_amount: proPriceCents(tier, true),
+          recurring: { interval: tier === 'annual' ? 'year' : 'month' },
+          product: typeof standard.product === 'string' ? standard.product : standard.product.id,
+        },
+      };
+    }
+
     // If the webhook already recorded a Stripe customer for this uid, reuse it
     // so a second checkout doesn't create a duplicate customer record. Its mere
     // presence also means this user has subscribed before — which gates both
@@ -163,7 +196,7 @@ export async function POST(request: Request) {
 
     const session = await stripe.checkout.sessions.create({
       mode: 'subscription',
-      line_items: [{ price: priceId, quantity: 1 }],
+      line_items: [lineItem],
       // client_reference_id + metadata both carry the uid so the webhook can
       // attribute the session to the right user regardless of which field it reads.
       // For subscriptions, subscription_data.metadata also carries the uid so

@@ -20,8 +20,10 @@ import {
   proAnnualSavingsPercent,
   PRO_TRIAL_DAYS,
   type ProTier,
+  isEarlyProPrice,
   type ProSource,
 } from '../../shared/pro';
+import { useFoundingState } from '../lib/founding';
 
 interface Props {
   isPro: boolean;
@@ -40,6 +42,8 @@ const LIVE_BENEFITS = [
 
 export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   const [tier, setTier] = useState<ProTier>('annual');
+  // Early price until member #1000; the checkout route decides the same way.
+  const early = isEarlyProPrice(useFoundingState().count);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const configured = isProConfigured();
@@ -106,7 +110,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   }
 
   // ── Upsell ───────────────────────────────────────────────────────────────
-  const savings = proAnnualSavingsPercent();
+  const savings = proAnnualSavingsPercent(early);
 
   return (
     <section className="card rounded-[1.8rem] overflow-hidden">
@@ -136,7 +140,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                   tier === 'monthly' ? 'border-brown bg-note' : 'border-border bg-cream'
                 }`}
               >
-                <p className="text-sm font-bold text-brown">{proMonthlyLabel()}</p>
+                <p className="text-sm font-bold text-brown">{proMonthlyLabel(early)}</p>
                 <p className="text-xs text-brown-mid">billed monthly</p>
               </button>
               <button
@@ -151,8 +155,8 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                     save {savings}%
                   </span>
                 )}
-                <p className="text-sm font-bold text-brown">{proAnnualLabel()}</p>
-                <p className="text-xs text-brown-mid">{proAnnualPerMonthLabel()}</p>
+                <p className="text-sm font-bold text-brown">{proAnnualLabel(early)}</p>
+                <p className="text-xs text-brown-mid">{proAnnualPerMonthLabel(early)}</p>
               </button>
             </div>
 
@@ -172,7 +176,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                 Checkout shows each user their true terms before they pay. */}
             <p className="mt-2 text-center text-xs text-brown-mid">
               {PRO_TRIAL_DAYS > 0 ? `New members get ${PRO_TRIAL_DAYS} days free, then ` : ''}
-              {tier === 'annual' ? proAnnualLabel() : proMonthlyLabel()}. Cancel anytime.
+              {tier === 'annual' ? proAnnualLabel(early) : proMonthlyLabel(early)}. Cancel anytime.
             </p>
           </>
         )}

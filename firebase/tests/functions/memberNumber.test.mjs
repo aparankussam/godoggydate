@@ -20,10 +20,13 @@ const port = process.env.STRIPE_STUB_PORT;
 const webhookUrl = `http://${functionsHost}/${projectId}/us-central1/stripeWebhook`;
 const secret = 'whsec_x';
 const subscriptions = new Map();
+const paymentIntents = new Map();
 const stripeApi = createServer((req, res) => {
-  const sub = subscriptions.get(req.url.split('?')[0].split('/').pop());
-  res.writeHead(sub ? 200 : 404, { 'content-type': 'application/json' });
-  res.end(JSON.stringify(sub ?? { error: { message: 'no such subscription' } }));
+  const id = req.url.split('?')[0].split('/').pop();
+  const found = subscriptions.get(id) ?? paymentIntents.get(id);
+  if (found && req.method === 'DELETE') found.status = 'canceled';
+  res.writeHead(found ? 200 : 404, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(found ?? { error: { message: 'no such object' } }));
 });
 
 describe('subscriber member numbers', { skip: !port && 'STRIPE_STUB_PORT is not set' }, () => {
@@ -118,6 +121,78 @@ describe('subscriber member numbers', { skip: !port && 'STRIPE_STUB_PORT is not 
     await Promise.all([a, a, b, b].map((m) => send(created(m))));
     assert.deepEqual([await numberOf(a), await numberOf(b)].sort(), [151, 152]);
     assert.equal(await count(), 152);
+  });
+
+  // A Pro payment has no payments/{id} doc: the webhook finds it via its invoice.
+  async function paidPro() {
+    await counter.set({ count: 1000 });
+    const m = await member();
+    await send(created(m));
+    assert.equal((await m.entitlements.get()).get('pro.active'), true);
+    const pi = `pi_${randomUUID()}`;
+    paymentIntents.set(pi, {
+      id: pi, object: 'payment_intent',
+      invoice: { id: `in_${randomUUID()}`, object: 'invoice', subscription: m.sub.id },
+    });
+    return { ...m, pi };
+  }
+
+  for (const type of ['charge.refunded', 'charge.dispute.created']) {
+    test(`${type} on a Pro payment cancels the subscription and ends Pro`, async () => {
+      const m = await paidPro();
+      const object = type === 'charge.refunded'
+        ? { id: `ch_${randomUUID()}`, object: 'charge', refunded: true, payment_intent: m.pi }
+        : { id: `dp_${randomUUID()}`, object: 'dispute', payment_intent: m.pi };
+      await send(event(type, object));
+      assert.equal(m.sub.status, 'canceled');
+      const pro = (await m.entitlements.get()).get('pro');
+      assert.equal(pro.active, false);
+      assert.equal(pro.status, 'canceled');
+    });
+  }
+
+  test('a partial refund of a Pro payment keeps Pro', async () => {
+    const m = await paidPro();
+    await send(event('charge.refunded', {
+      id: `ch_${randomUUID()}`, object: 'charge', refunded: false, amount_refunded: 100, payment_intent: m.pi,
+    }));
+    assert.equal(m.sub.status, 'active');
+    assert.equal((await m.entitlements.get()).get('pro.active'), true);
+  });
+
+  test('a late refund on an old subscription leaves the current one alone', async () => {
+    const old = await paidPro();
+    old.sub.status = 'canceled';
+    await send(event('customer.subscription.deleted', old.sub));
+    // The same person subscribes again.
+    const current = { ...old.sub, id: `sub_${randomUUID()}`, status: 'active' };
+    subscriptions.set(current.id, current);
+    await send(event('customer.subscription.created', current));
+    assert.equal((await old.entitlements.get()).get('pro.stripeSubscriptionId'), current.id);
+
+    await send(event('charge.dispute.created', { id: `dp_${randomUUID()}`, object: 'dispute', payment_intent: old.pi }));
+    const pro = (await old.entitlements.get()).get('pro');
+    assert.equal(current.status, 'active');
+    assert.equal(pro.stripeSubscriptionId, current.id);
+    assert.equal(pro.active, true);
+  });
+
+  test('a refund on a subscription with no app user cancels nothing', async () => {
+    const sub = { id: `sub_${randomUUID()}`, object: 'subscription', status: 'active', customer: 'cus_test', metadata: {} };
+    subscriptions.set(sub.id, sub);
+    const pi = `pi_${randomUUID()}`;
+    paymentIntents.set(pi, { id: pi, object: 'payment_intent', invoice: { id: `in_${randomUUID()}`, object: 'invoice', subscription: sub.id } });
+    await send(event('charge.refunded', { id: `ch_${randomUUID()}`, object: 'charge', refunded: true, payment_intent: pi }));
+    assert.equal(sub.status, 'active');
+  });
+
+  test('a refund of a payment with no subscription changes nothing', async () => {
+    const pi = `pi_${randomUUID()}`;
+    paymentIntents.set(pi, { id: pi, object: 'payment_intent', invoice: null });
+    const res = await send(event('charge.refunded', {
+      id: `ch_${randomUUID()}`, object: 'charge', refunded: true, payment_intent: pi,
+    }));
+    assert.equal(res.received, true);
   });
 
   for (const [name, start, status, seed] of [
