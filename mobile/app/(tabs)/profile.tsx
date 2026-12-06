@@ -27,6 +27,7 @@ import { loadRevealed, onDiscoveriesChange } from '../../lib/dogtypeDiscovery';
 import { useProEntitlement } from '../../lib/useProEntitlement';
 import { onReminders } from '../../lib/reminders';
 import { getFirebase } from '../../lib/firebase';
+import { replayTour } from '../../lib/tour';
 import RemindersSection from '../../components/RemindersSection';
 import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
@@ -811,6 +812,16 @@ export default function ProfileTab() {
             <Text style={styles.accountEmail} numberOfLines={1} ellipsizeMode="middle">{user.email}</Text>
           </View>
         ) : null}
+        <PaperButton
+          label="Take the tour again"
+          icon="map-marker-path"
+          accessibilityHint="Walks you through the five tabs again, starting on Discover"
+          onPress={() => {
+            // Close Settings first: the tour card sits under this full-screen sheet.
+            setSheet(null);
+            void replayTour(user.uid);
+          }}
+        />
         <PaperButton
           label="Sign out"
           icon="logout"

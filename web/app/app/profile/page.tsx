@@ -19,6 +19,7 @@ import { collection, doc, getDoc, onSnapshot, updateDoc } from 'firebase/firesto
 import { listenerError } from '../../../lib/listenerError';
 import { getFirebase } from '../../../shared/utils/firebase';
 import type { User, SavedDogProfile } from '../../../lib/auth';
+import { replayTour } from '../../../lib/tour';
 import DogProfileForm from '../../../components/DogProfileForm';
 import ProfileLoadError from '../../../components/ProfileLoadError';
 import { trackEvent } from '../../../lib/analytics';
@@ -614,6 +615,18 @@ export default function ProfilePage() {
                 <span className="text-sm text-brown truncate max-w-[60%]">{authUser.email}</span>
               </div>
             )}
+
+            {/* Replay the first-run tour; it opens on Discover. */}
+            <button
+              onClick={() => {
+                replayTour(authUser.uid);
+                router.push('/app');
+              }}
+              className="w-full flex items-center justify-between px-4 py-3 text-sm text-brown hover:bg-cream transition-colors"
+            >
+              <span>Take the tour again</span>
+              <span>→</span>
+            </button>
 
             {/* Sign out */}
             <button
