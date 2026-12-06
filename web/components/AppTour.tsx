@@ -9,7 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
-import { markTourSeen, TOUR_HREF, TOUR_STEPS, tourFinish, tourWelcome, type PackView } from '../lib/tour';
+import { markTourSeen, TOUR_HREF, TOUR_STEPS, tourFinish, tourMove, tourWelcome, type PackView } from '../lib/tour';
 import { Icon } from './icons';
 
 interface Props {
@@ -52,14 +52,18 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
     onDone();
   }
 
-  function go(next: number) {
+  // Next (1) or Back (-1); on Pack it walks the three views first.
+  function go(dir: 1 | -1) {
     // A step change is still loading: a second tap now would end the tour
     // when that page lands.
     if (pathname !== expectedPath.current) return;
-    const href = hrefFor(next);
-    expectedPath.current = href;
-    setIndex(next);
-    setChip('days');
+    const next = tourMove({ index, chip }, dir);
+    if (next.index === index) { pickChip(next.chip); return; }
+    const path = hrefFor(next.index);
+    expectedPath.current = path;
+    setIndex(next.index);
+    setChip(next.chip);
+    const href = next.chip === 'days' ? path : `${path}?view=${next.chip}`;
     if (pathname !== href) router.push(href);
   }
 
@@ -160,13 +164,13 @@ export default function AppTour({ uid, dogName, onDone }: Props) {
         )}
         <span className="flex-1" />
         {step && (
-          <button type="button" onClick={() => go(index - 1)} className="btn-secondary min-h-[44px] !px-4 !py-2 text-sm">
+          <button type="button" onClick={() => go(-1)} className="btn-secondary min-h-[44px] !px-4 !py-2 text-sm">
             Back
           </button>
         )}
         <button
           type="button"
-          onClick={() => (isFinish ? finish(true) : go(index + 1))}
+          onClick={() => (isFinish ? finish(true) : go(1))}
           className="btn-primary min-h-[44px] !px-5 !py-2 !text-lg"
         >
           {isWelcome ? 'Show me' : isFinish ? 'Let’s go' : 'Next'}

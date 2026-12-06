@@ -4,7 +4,7 @@
 
 import { tourSeenKey, type TourTab } from '../../shared/tour';
 
-export { TOUR_STEPS, tourFinish, tourWelcome, type PackView, type TourTab } from '../../shared/tour';
+export { TOUR_STEPS, tourFinish, tourMove, tourWelcome, type PackView, type TourTab } from '../../shared/tour';
 
 export const TOUR_HREF: Record<TourTab, string> = {
   discover: '/app',

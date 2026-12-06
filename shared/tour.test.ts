@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { TOUR_STEPS, tourFinish, tourSeenKey, tourWelcome } from './tour.ts';
+import { TOUR_STEPS, tourFinish, tourMove, tourSeenKey, tourWelcome } from './tour.ts';
 
 const step = (tab: string) => TOUR_STEPS.find((s) => s.tab === tab)!;
 
@@ -54,6 +54,34 @@ test('finish card uses the dog name and falls back', () => {
   assert.equal(tourFinish('Kaju').title, 'You’re all set, Kaju!');
   assert.equal(tourFinish(' ').title, 'You’re all set, your pup!');
   assert.match(tourFinish('Kaju').body, /tour again/);
+});
+
+// 0 = welcome, 1 Discover, 2 Pack, 3 Matches, 4 Playroom, 5 Pupfile, 6 finish.
+test('Next walks through the Pack views before Matches', () => {
+  let pos = tourMove({ index: 1, chip: 'days' }, 1);
+  assert.deepEqual(pos, { index: 2, chip: 'days' });
+  pos = tourMove(pos, 1);
+  assert.deepEqual(pos, { index: 2, chip: 'feed' });
+  pos = tourMove(pos, 1);
+  assert.deepEqual(pos, { index: 2, chip: 'spots' });
+  assert.deepEqual(tourMove(pos, 1), { index: 3, chip: 'days' });
+});
+
+test('Back from Matches lands on the last Pack view, then steps back through them', () => {
+  let pos = tourMove({ index: 3, chip: 'days' }, -1);
+  assert.deepEqual(pos, { index: 2, chip: 'spots' });
+  pos = tourMove(tourMove(pos, -1), -1);
+  assert.deepEqual(pos, { index: 2, chip: 'days' });
+  assert.deepEqual(tourMove(pos, -1), { index: 1, chip: 'days' });
+});
+
+test('steps without views just move', () => {
+  assert.deepEqual(tourMove({ index: 0, chip: 'days' }, 1), { index: 1, chip: 'days' });
+  assert.deepEqual(tourMove({ index: 5, chip: 'days' }, 1), { index: 6, chip: 'days' });
+});
+
+test('neighbarkhood line names lost dogs', () => {
+  assert.match(step('pack').chips!.find((c) => c.view === 'feed')!.body, /lost/);
 });
 
 test('seen key is per account', () => {

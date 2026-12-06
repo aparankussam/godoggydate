@@ -12,7 +12,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import Animated, { FadeIn, useReducedMotion } from 'react-native-reanimated';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { getFirebase } from '../lib/firebase';
-import { markTourSeen, TOUR_STEPS, tourFinish, tourWelcome, type PackView, type TourTab } from '../lib/tour';
+import { markTourSeen, TOUR_STEPS, tourFinish, tourMove, tourWelcome, type PackView, type TourTab } from '../lib/tour';
 import { PaperCard } from './sticker';
 import { PaperButton, PinkButton } from './pack/kit';
 import { colors, fonts } from '../constants/theme';
@@ -68,19 +68,23 @@ export default function AppTour({ uid, dogName, bottom, onStep, onDone }: Props)
   const shownBody = step?.chips?.find((c) => c.view === chip)?.body ?? body;
 
   useEffect(() => {
-    goTo(step ? step.tab : 'discover');
+    // Back into Pack lands on its last view, so name the view every time.
+    goTo(step ? step.tab : 'discover', chip);
     onStep(step ? step.tab : null);
     const count = step ? `Step ${index} of ${LAST_STEP}. ` : '';
-    AccessibilityInfo.announceForAccessibility(`${count}${title}. ${body}`);
+    AccessibilityInfo.announceForAccessibility(`${count}${title}. ${shownBody}`);
     // Once per step, not again when the founding number arrives.
   }, [index]);
 
   useEffect(() => () => onStep(null), []);
 
-  function move(next: number) {
+  // Next (1) or Back (-1); on Pack it walks the three views first.
+  function move(dir: 1 | -1) {
+    const next = tourMove({ index, chip }, dir);
+    if (next.index === index) { pickChip(next.chip); return; }
     tick();
-    setChip('days');
-    setIndex(next);
+    setChip(next.chip);
+    setIndex(next.index);
   }
 
   function pickChip(view: PackView) {
@@ -154,12 +158,12 @@ export default function AppTour({ uid, dogName, bottom, onStep, onDone }: Props)
           )}
           <View style={styles.spacer} />
           {step && (
-            <PaperButton small label="Back" onPress={() => move(index - 1)} maxTextScale={TEXT_SCALE} lines={1} />
+            <PaperButton small label="Back" onPress={() => move(-1)} maxTextScale={TEXT_SCALE} lines={1} />
           )}
           <PinkButton
             small
             label={isWelcome ? 'Show me' : isFinish ? 'Let’s go' : 'Next'}
-            onPress={() => (isFinish ? finish() : move(index + 1))}
+            onPress={() => (isFinish ? finish() : move(1))}
             maxTextScale={TEXT_SCALE}
             lines={1}
           />

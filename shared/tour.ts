@@ -23,7 +23,7 @@ export interface TourStep {
 
 const PACK_CHIPS: readonly TourChip[] = [
   { view: 'days', label: 'Pack Days', body: 'Open group playdates at a public place. Show up, meet the neighbors, and see which dogs yours clicks with.' },
-  { view: 'feed', label: 'Neighbarkhood', body: 'Your local dog noticeboard: heads-ups, walk buddies, sitter swaps and found dogs, posted by neighbors.' },
+  { view: 'feed', label: 'Neighbarkhood', body: 'Your local dog noticeboard: lost and found dogs, heads-ups, walk buddies and sitter swaps, posted by neighbors.' },
   { view: 'spots', label: 'Sniff Spots', body: 'The vets, groomers, parks and sitters dogs here use, ranked by neighbors’ Wags and Growls.' },
 ];
 
@@ -35,7 +35,26 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, tap the red siren button up top to alert dog owners nearby.' },
 ];
 
-const nameOf = (dogName: string | undefined) => dogName?.trim() || 'your pup';
+/** Where the tour is: 0 welcome, 1..5 the steps, 6 the finishing card; chip is the Pack view. */
+export interface TourPos {
+  index: number;
+  chip: PackView;
+}
+
+/**
+ * Next (1) or Back (-1). On a step with views, Next and Back walk the views
+ * first; arriving from the right lands on the last view.
+ */
+export function tourMove(pos: TourPos, dir: 1 | -1): TourPos {
+  const views = TOUR_STEPS[pos.index - 1]?.chips?.map((c) => c.view) ?? [];
+  const at = views.indexOf(pos.chip);
+  if (at >= 0 && views[at + dir]) return { index: pos.index, chip: views[at + dir] };
+  const index = pos.index + dir;
+  const nextViews = TOUR_STEPS[index - 1]?.chips?.map((c) => c.view) ?? [];
+  return { index, chip: (dir === 1 ? nextViews[0] : nextViews[nextViews.length - 1]) ?? 'days' };
+}
+
+const nameOf =(dogName: string | undefined) => dogName?.trim() || 'your pup';
 
 export function tourWelcome(
   dogName: string | undefined,

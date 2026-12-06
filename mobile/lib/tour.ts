@@ -5,7 +5,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { tourSeenKey } from '../../shared/tour';
 
-export { TOUR_STEPS, tourFinish, tourWelcome, type PackView, type TourTab } from '../../shared/tour';
+export { TOUR_STEPS, tourFinish, tourMove, tourWelcome, type PackView, type TourTab } from '../../shared/tour';
 
 // Seen this app session, so Skip still sticks if storage fails.
 const seenThisSession = new Set<string>();
