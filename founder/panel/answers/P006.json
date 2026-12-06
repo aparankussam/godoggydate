@@ -1,0 +1,13 @@
+{
+  "id": "P006",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "need",
+  "reason": "I already go to the same park most days and know the local dogs and owners, so I don't need an app to find playmates. The cards are cute but not something I'd pay for or build a habit around.",
+  "objection": "I'm wary of meeting strangers from the internet and of unknown dogs' vaccinations and behaviour. It's also new, so there are probably few dogs near me.",
+  "would_change_my_mind": "Seeing vaccination records verified on profiles and a good number of local dogs already on it, so I could meet people in a public park first.",
+  "price_too_cheap": 10,
+  "price_cheap": 25,
+  "price_expensive": 60,
+  "price_too_expensive": 120
+}

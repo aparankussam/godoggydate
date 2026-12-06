@@ -1,0 +1,13 @@
+{
+  "id": "P004",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "I only install free apps and I delete the ones that nag me for money, so a paid tier and a $39 founding fee don't interest me. The playmate-matching part also means meeting strangers and their unknown dogs, and I'm not comfortable with that.",
+  "objection": "I don't know these strangers or their dogs. I have no idea about vaccinations or behaviour, and a brand-new app with few dogs nearby gives me no reason to take that risk.",
+  "would_change_my_mind": "Verified vaccination records on every dog, plus a lot of dogs already on the app in my neighbourhood, and all of it staying free.",
+  "price_too_cheap": 0,
+  "price_cheap": 0,
+  "price_expensive": 1,
+  "price_too_expensive": 3
+}

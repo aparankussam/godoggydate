@@ -1,0 +1,13 @@
+{
+  "id": "P003",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "The app is free and I'd probably download it for the puppy, but I wouldn't pay $39 for lifetime on a brand-new app when none of the Pro features are live yet. If it shuts down, my money is gone.",
+  "objection": "Is $39 for lifetime going to mean anything if the app shuts down? It's new, there may be few dogs near me, and I'd be paying for features that don't exist yet.",
+  "would_change_my_mind": "Seeing plenty of real puppies and Pack Day walks active near me, and Pro features actually live, before I pay anything.",
+  "price_too_cheap": 5,
+  "price_cheap": 15,
+  "price_expensive": 39,
+  "price_too_expensive": 60
+}

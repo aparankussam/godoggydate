@@ -1,0 +1,13 @@
+{
+  "id": "P012",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "The quiz and the roast cards are fun and I'd probably try them for the content, but I already get playdates from the dog park and our group chat. I wouldn't pay for anything on top of the free part right now.",
+  "objection": "It's new, so I don't know if anyone with a dog like mine is near me. Paying $39 or $6.99 a month for Pro features that aren't live yet feels like paying for a promise.",
+  "would_change_my_mind": "Seeing a lot of dogs near me that fit mine, and at least one Pro feature like the daily card in my dog's voice actually working.",
+  "price_too_cheap": 2,
+  "price_cheap": 3,
+  "price_expensive": 7,
+  "price_too_expensive": 12
+}
