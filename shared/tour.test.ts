@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { TOUR_STEPS, tourSeenKey, tourWelcome } from './tour.ts';
+import { TOUR_STEPS, tourFinish, tourSeenKey, tourWelcome } from './tour.ts';
+
+const step = (tab: string) => TOUR_STEPS.find((s) => s.tab === tab)!;
 
 test('walks the five tabs in tab-bar order', () => {
   assert.deepEqual(TOUR_STEPS.map((s) => s.tab), ['discover', 'pack', 'matches', 'playroom', 'profile']);
@@ -11,14 +13,17 @@ test('walks the five tabs in tab-bar order', () => {
   }
 });
 
-test('welcome names the founding number when there is one', () => {
-  assert.equal(tourWelcome('Biscuit', 23).title, 'Welcome, Biscuit!');
-  assert.match(tourWelcome('Biscuit', 23).body, /Founding Member #23/);
+test('welcome carries the founding number as a tag', () => {
+  const w = tourWelcome('Kaju', 12);
+  assert.equal(w.tag, 'Founding Member #12');
+  assert.equal(w.title, 'Welcome, Kaju!');
+  assert.doesNotMatch(w.body, /#/);
 });
 
 test('welcome without a number, or before it arrives', () => {
+  assert.equal(tourWelcome('Biscuit', null).tag, null);
   assert.equal(tourWelcome('Biscuit', null).title, 'Welcome to the pack, Biscuit!');
-  assert.doesNotMatch(tourWelcome('Biscuit', undefined).body, /#/);
+  assert.equal(tourWelcome('Biscuit', undefined).tag, null);
 });
 
 test('blank dog name falls back', () => {
@@ -26,11 +31,33 @@ test('blank dog name falls back', () => {
   assert.equal(tourWelcome(undefined, 4).title, 'Welcome, your pup!');
 });
 
+test('pack step has the three chips in order', () => {
+  const pack = step('pack');
+  assert.deepEqual(pack.chips?.map((c) => c.view), ['days', 'feed', 'spots']);
+  assert.deepEqual(pack.chips?.map((c) => c.label), ['Pack Days', 'Neighbarkhood', 'Sniff Spots']);
+  assert.equal(pack.body, pack.chips?.[0].body);
+  for (const c of pack.chips ?? []) assert.ok(c.body.length > 0);
+});
+
+test('pupfile step points out the Lost dog button', () => {
+  assert.match(step('profile').body, /Lost dog button/);
+});
+
+test('playroom step names Barkle', () => {
+  assert.match(step('playroom').body, /Barkle/);
+});
+
+test('finish card uses the dog name and falls back', () => {
+  assert.equal(tourFinish('Kaju').title, 'You’re all set, Kaju!');
+  assert.equal(tourFinish(' ').title, 'You’re all set, your pup!');
+  assert.match(tourFinish('Kaju').body, /tour again/);
+});
+
 test('seen key is per account', () => {
   assert.notEqual(tourSeenKey('a'), tourSeenKey('b'));
 });
 
 test('never mentions the paid offer', () => {
-  const all = JSON.stringify([TOUR_STEPS, tourWelcome('x', 1), tourWelcome('x', null)]);
+  const all = JSON.stringify([TOUR_STEPS, tourWelcome('x', 1), tourWelcome('x', null), tourFinish('x')]);
   assert.doesNotMatch(all, /\$39|price|buy/i);
 });
