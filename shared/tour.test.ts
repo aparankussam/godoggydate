@@ -39,8 +39,9 @@ test('pack step has the three chips in order', () => {
   for (const c of pack.chips ?? []) assert.ok(c.body.length > 0);
 });
 
-test('pupfile step points out the Lost dog button', () => {
-  assert.match(step('profile').body, /Lost dog button/);
+// The iPhone shows only a red siren, so the line names the siren.
+test('pupfile step points out the lost-dog siren', () => {
+  assert.match(step('profile').body, /red siren/);
 });
 
 test('playroom step names Barkle', () => {

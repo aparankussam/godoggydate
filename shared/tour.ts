@@ -24,7 +24,7 @@ export interface TourStep {
 const PACK_CHIPS: readonly TourChip[] = [
   { view: 'days', label: 'Pack Days', body: 'Open group playdates at a public place. Show up, meet the neighbors, and see which dogs yours clicks with.' },
   { view: 'feed', label: 'Neighbarkhood', body: 'Your local dog noticeboard: heads-ups, walk buddies, sitter swaps and found dogs, posted by neighbors.' },
-  { view: 'spots', label: 'Sniff Spots', body: 'Dog-friendly places near you, ranked by neighbors’ Wags and Growls.' },
+  { view: 'spots', label: 'Sniff Spots', body: 'The vets, groomers, parks and sitters dogs here use, ranked by neighbors’ Wags and Growls.' },
 ];
 
 export const TOUR_STEPS: readonly TourStep[] = [
@@ -32,7 +32,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
   { tab: 'pack', title: 'Pack', body: PACK_CHIPS[0].body, chips: PACK_CHIPS },
   { tab: 'matches', title: 'Matches', body: 'Everyone you matched with. Chat with the other dog parent and plan the playdate here.' },
   { tab: 'playroom', title: 'Playroom', body: 'Barkle is a new breed puzzle every day: six guesses. Then Zoomies to play, Treat Lab for keepsakes, and Adventures to do together outside.' },
-  { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, the red Lost dog button up top alerts dog owners nearby.' },
+  { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, tap the red siren up top: one tap alerts dog owners nearby.' },
 ];
 
 const nameOf = (dogName: string | undefined) => dogName?.trim() || 'your pup';
