@@ -78,3 +78,69 @@ Every card shows "n of 5", Back, Next and Skip. Done or Skip ends on Discover.
 - Exact card styling, using the existing sticker look (ink border, paper card).
 - Where "Take the tour again" sits in Pupfile.
 - Final wording after checking each screen.
+
+---
+
+## Round 2: a richer, more polished tour
+
+**Why:** the tour names the five tabs but not the things that make the app
+different: Neighbarkhood, Sniff Spots, the Lost dog alert, Barkle. It should
+show those off and feel like a top-tier app, without getting longer.
+
+**Goals**
+- Still about 30 seconds: welcome, five tab stops, one finishing card.
+- Each stop carries its tab's signature features.
+- Restraint is the polish: small, calm motion; nothing blocks the app.
+
+**Not in this round:** a stop per feature; a ring drawn around a single
+button (such as the Lost? button itself); a "Things to try" checklist.
+
+**Would make it a failure:** longer than before, anything that dims or
+blocks the screen, motion that ignores Reduce Motion, wording that promises
+something a screen doesn't do.
+
+### Approaches considered
+1. **Five stops, richer (chosen).** Same length; features live inside the stops.
+2. **A stop per feature.** About ten stops, 60–75 seconds. Each feature gets a
+   full moment, but more people skip. Not chosen.
+
+### What changes
+
+| Stop | Change |
+|---|---|
+| Welcome | A numbered founding tag ("Founding Member #12") above the title, in place of the sentence. No number yet: no tag. |
+| Pack | Three chips on the card: Pack Days, Neighbarkhood, Sniff Spots. Tapping one flips the real Pack screen to that view and swaps the card's line. Starts on Pack Days. No extra step. |
+| Playroom | Names Barkle (guess the breed in six tries), Zoomies, Treat Lab and Adventures. |
+| Pupfile | Adds the red Lost? button: where it is and what it does. |
+| Finish (new) | After Pupfile, back on Discover: "You're all set, {name}!", one suggested first action (say a first WOOF), and where to replay the tour. One button closes it. |
+
+Polish, on both web and iPhone:
+- Five paw dots in place of "2 of 5" (read aloud as "Step 2 of 5").
+- A soft pulse on the tab being explained.
+- The card's words ease in on each step (about 200 ms).
+- With Reduce Motion on: no pulse and no easing, just a steady ring on the tab.
+- iPhone: a light haptic tick on each step.
+
+```
+┌────────────────────────────────────────┐
+│ ● ● ○ ○ ○                              │
+│ Pack                                   │
+│ [Pack Days] [Neighbarkhood] [Sniff Spots]
+│ Your local dog noticeboard: alerts,    │
+│ tips and questions from neighbors.     │
+│ Skip                     [Back] [Next] │
+└────────────────────────────────────────┘
+```
+
+### Decisions (mine, open to correction)
+- Chips reuse what both Pack screens already accept (`?view=` on web, the
+  `view` param on iPhone); no change to the Pack screens themselves.
+- Wording stays in `shared/tour.ts`; each new line is checked against what
+  its screen really does before it ships.
+- The finishing card's button only closes the tour; it does not send a WOOF.
+- The Lost? button is described in words. It is already red and at the top
+  of Pupfile on both platforms.
+
+### Left to the builder
+Exact easing and pulse timing, tag styling (reuse the sticker/paper kit),
+and final wording within the limits above.
