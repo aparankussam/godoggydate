@@ -5,6 +5,8 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import { useSession } from '../../lib/session';
 import { subscribeUnreadCount } from '../../lib/matches';
+import { hasSeenTour, markTourSeen, onTourReplay } from '../../lib/tour';
+import AppTour from '../../components/AppTour';
 
 /** Live unread count for the Matches tab, like web's bottom-nav badge. */
 function useUnreadMatchesBadge(): string | number | undefined {
@@ -68,73 +70,124 @@ function TabIcon({
   );
 }
 
+/** Whether the first-run tour should be showing for this account. */
+function useTourOpen(): [boolean, (open: boolean) => void] {
+  const { user, profileComplete, householdOnly } = useSession();
+  const uid = user?.uid;
+  const [open, setOpen] = useState(false);
+
+  useEffect(() => {
+    if (!uid || !profileComplete || householdOnly) {
+      setOpen(false);
+      return undefined;
+    }
+    let cancelled = false;
+    const check = () => {
+      void hasSeenTour(uid).then((seen) => {
+        if (!cancelled && !seen) setOpen(true);
+      });
+    };
+    check();
+    const off = onTourReplay(check);
+    return () => {
+      cancelled = true;
+      off();
+    };
+  }, [uid, profileComplete, householdOnly]);
+
+  return [open, setOpen];
+}
+
 export default function TabsLayout() {
   const matchesBadge = useUnreadMatchesBadge();
+  const { user, profile } = useSession();
+  const [tourOpen, setTourOpen] = useTourOpen();
 
   return (
-    <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarShowLabel: false,
-        tabBarStyle: styles.tabBar,
-        sceneStyle: { backgroundColor: colors.sky },
-      }}
-    >
-      <Tabs.Screen
-        name="discover"
-        options={{
-          title: 'Discover',
-          tabBarAccessibilityLabel: 'Discover',
-          tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.discover} label="Discover" focused={focused} />
-          ),
+    <View style={styles.root}>
+      <Tabs
+        screenListeners={{
+          // Tapping a tab mid-tour ends it for good; the tour's own steps
+          // navigate without a tab press.
+          tabPress: () => {
+            if (!tourOpen || !user) return;
+            void markTourSeen(user.uid);
+            setTourOpen(false);
+          },
         }}
-      />
-      <Tabs.Screen
-        name="pack"
-        options={{
-          title: 'Pack',
-          tabBarAccessibilityLabel: 'Pack',
-          tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.pack} label="Pack" focused={focused} />
-          ),
+        screenOptions={{
+          headerShown: false,
+          tabBarShowLabel: false,
+          tabBarStyle: styles.tabBar,
+          sceneStyle: { backgroundColor: colors.sky },
         }}
-      />
-      <Tabs.Screen
-        name="matches"
-        options={{
-          title: 'Matches',
-          tabBarAccessibilityLabel: matchesBadge ? `Matches, ${matchesBadge} unread` : 'Matches',
-          tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.matches} label="Matches" focused={focused} badge={matchesBadge} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="playroom"
-        options={{
-          title: 'Playroom',
-          tabBarAccessibilityLabel: 'Playroom',
-          tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.playroom} label="Playroom" focused={focused} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="profile"
-        options={{
-          title: 'Pupfile',
-          tabBarAccessibilityLabel: 'Pupfile',
-          tabBarIcon: ({ focused }) => (
-            <TabIcon glyph={GLYPHS.profile} label="Pupfile" focused={focused} />
-          ),
-        }}
-      />
-    </Tabs>
+      >
+        <Tabs.Screen
+          name="discover"
+          options={{
+            title: 'Discover',
+            tabBarAccessibilityLabel: 'Discover',
+            tabBarIcon: ({ focused }) => (
+              <TabIcon glyph={GLYPHS.discover} label="Discover" focused={focused} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="pack"
+          options={{
+            title: 'Pack',
+            tabBarAccessibilityLabel: 'Pack',
+            tabBarIcon: ({ focused }) => (
+              <TabIcon glyph={GLYPHS.pack} label="Pack" focused={focused} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="matches"
+          options={{
+            title: 'Matches',
+            tabBarAccessibilityLabel: matchesBadge ? `Matches, ${matchesBadge} unread` : 'Matches',
+            tabBarIcon: ({ focused }) => (
+              <TabIcon glyph={GLYPHS.matches} label="Matches" focused={focused} badge={matchesBadge} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="playroom"
+          options={{
+            title: 'Playroom',
+            tabBarAccessibilityLabel: 'Playroom',
+            tabBarIcon: ({ focused }) => (
+              <TabIcon glyph={GLYPHS.playroom} label="Playroom" focused={focused} />
+            ),
+          }}
+        />
+        <Tabs.Screen
+          name="profile"
+          options={{
+            title: 'Pupfile',
+            tabBarAccessibilityLabel: 'Pupfile',
+            tabBarIcon: ({ focused }) => (
+              <TabIcon glyph={GLYPHS.profile} label="Pupfile" focused={focused} />
+            ),
+          }}
+        />
+      </Tabs>
+      {tourOpen && user && (
+        <AppTour
+          key={user.uid}
+          uid={user.uid}
+          dogName={profile?.name}
+          bottom={styles.tabBar.height + 10}
+          onDone={() => setTourOpen(false)}
+        />
+      )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: { flex: 1 },
   tabBar: {
     backgroundColor: colors.paper,
     borderTopColor: colors.ink,
