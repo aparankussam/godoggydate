@@ -53,6 +53,27 @@ export function nextMemberNumber(count: number): number | null {
   return c >= FOUNDING_TOTAL && c < EARLY_MEMBER_CAP ? c + 1 : null;
 }
 
+// What goDoggyDate Pro costs: the early price while the counter is under
+// #1000, then the standard one. These are the only numbers to change to
+// re-price: shared/pro.ts re-exports them for the Pro screens and the checkout
+// route, and the ladder wording below is built from them.
+export const PRO_EARLY_MONTHLY_PRICE_CENTS = 499; // $4.99/mo
+export const PRO_EARLY_ANNUAL_PRICE_CENTS = 3900; // $39/yr
+export const PRO_MONTHLY_PRICE_CENTS = 699; // $6.99/mo
+export const PRO_ANNUAL_PRICE_CENTS = 5999; // $59.99/yr
+
+/** Is the early Pro price on? `count` is counters/foundingPack.count. An
+ *  unknown count (null) is the standard price: the screens and the checkout
+ *  route both call this, so a buyer is never shown less than they are charged. */
+export function isEarlyProPrice(count: number | null): boolean {
+  return count !== null && count < EARLY_MEMBER_CAP;
+}
+
+function proWording(annualCents: number, monthlyCents: number): string {
+  const usd = (cents: number) => `$${(cents / 100).toFixed(2).replace('.00', '')}`;
+  return `${usd(annualCents)} a year or ${usd(monthlyCents)} a month`;
+}
+
 export type OfferId = 'GDD50' | 'GDD100' | 'GDD1000' | 'STANDARD';
 
 export interface LadderStep {
@@ -77,8 +98,8 @@ export function priceLadder(count: number | null): LadderStep[] {
   return [
     step('GDD50', 'Free for life', 'First 50 finished profiles', 0, FOUNDING_FREE_SPOTS),
     step('GDD100', '$39 once', 'Next 100 members', FOUNDING_FREE_SPOTS, FOUNDING_TOTAL),
-    step('GDD1000', '$39 a year or $4.99 a month', 'Members up to #1000', FOUNDING_TOTAL, EARLY_MEMBER_CAP),
-    step('STANDARD', '$69 a year or $6.99 a month', 'After #1000', EARLY_MEMBER_CAP, null),
+    step('GDD1000', proWording(PRO_EARLY_ANNUAL_PRICE_CENTS, PRO_EARLY_MONTHLY_PRICE_CENTS), 'Members up to #1000', FOUNDING_TOTAL, EARLY_MEMBER_CAP),
+    step('STANDARD', proWording(PRO_ANNUAL_PRICE_CENTS, PRO_MONTHLY_PRICE_CENTS), 'After #1000', EARLY_MEMBER_CAP, null),
   ];
 }
 

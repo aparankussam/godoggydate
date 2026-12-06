@@ -15,6 +15,7 @@ import {
   formatUsdCents,
   nextMemberNumber,
   priceLadder,
+  isEarlyProPrice,
   isFoundingProfileComplete,
   isNonPlaceholderPhoto,
 } from './founding.ts';
@@ -235,6 +236,13 @@ test('the ladder opens one offer at a time with true counts', () => {
 test('an unreadable counter shows prices but no counts and no open offer', () => {
   assert.ok(priceLadder(null).every((s) => !s.open && s.spotsLeft === null));
   assert.deepEqual(priceLadder(null).map((s) => s.price), [
-    'Free for life', '$39 once', '$39 a year or $4.99 a month', '$69 a year or $6.99 a month',
+    'Free for life', '$39 once', '$39 a year or $4.99 a month', '$59.99 a year or $6.99 a month',
   ]);
+});
+
+test('the early Pro price is on below member #1000, and off when the count is unknown', () => {
+  assert.equal(isEarlyProPrice(0), true);
+  assert.equal(isEarlyProPrice(999), true);
+  assert.equal(isEarlyProPrice(1000), false);
+  assert.equal(isEarlyProPrice(null), false);
 });

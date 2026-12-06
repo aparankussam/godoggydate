@@ -1,0 +1,13 @@
+{
+  "id": "P007",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "need",
+  "reason": "I already set up meetups through my Facebook and Nextdoor groups and a group chat with other dog owners, so I don't have a gap this fills. I might download a free app to look, but I wouldn't pay for a Pro tier whose features aren't live.",
+  "objection": "Is $39 for lifetime going to mean anything if the app shuts down? It's new, there may be hardly any dogs near me, and none of the paid features exist yet.",
+  "would_change_my_mind": "Seeing a good number of real, active dogs near me already on the app, and the paid features actually shipped, before I'd pay anything.",
+  "price_too_cheap": 8,
+  "price_cheap": 19,
+  "price_expensive": 39,
+  "price_too_expensive": 69
+}

@@ -1,0 +1,13 @@
+{
+  "id": "P005",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "My dog is shy and I'm not handing him to strangers off a swipe app that's brand new. Quizzes and roast cards are cute once, and I won't come back for them.",
+  "objection": "It's new, so there may be almost no dogs near me, and nothing says the matches are vetted for a reactive or shy dog. I'd want to know a match is calm before meeting anyone.",
+  "would_change_my_mind": "Seeing real vetted, calm-dog matches near me, with owner verification and temperament details, before I put in any effort or money.",
+  "price_too_cheap": 2,
+  "price_cheap": 4,
+  "price_expensive": 9,
+  "price_too_expensive": 15
+}

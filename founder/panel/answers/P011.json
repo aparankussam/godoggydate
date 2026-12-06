@@ -1,0 +1,13 @@
+{
+  "id": "P011",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "trust",
+  "reason": "I'd probably download it free for the Dogtype quiz and the roast card to post and send to my group chat, but I wouldn't pay anything. Pro features aren't even live yet, and I don't trust meeting strangers' dogs from an app when I don't know their vaccinations or behaviour.",
+  "objection": "Meeting strangers from the internet with my first dog, and not knowing if their dog is vaccinated or behaves. Also it's new, so there may be hardly any dogs near me.",
+  "would_change_my_mind": "Seeing vaccination proof or verified profiles, plus lots of dogs actually active near me, and Pro features that are live and shown working.",
+  "price_too_cheap": 1,
+  "price_cheap": 3,
+  "price_expensive": 5,
+  "price_too_expensive": 9
+}

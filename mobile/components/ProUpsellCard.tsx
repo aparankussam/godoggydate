@@ -21,8 +21,10 @@ import {
   proAnnualSavingsPercent,
   PRO_TRIAL_DAYS,
   type ProTier,
+  isEarlyProPrice,
   type ProSource,
 } from '../../shared/pro';
+import { useFoundingState } from '../lib/founding';
 
 interface Props {
   isPro: boolean;
@@ -37,6 +39,8 @@ const LIVE_BENEFIT = 'First access to every Pro feature as it ships';
 
 export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   const [tier, setTier] = useState<ProTier>('annual');
+  // Early price until member #1000; the checkout route decides the same way.
+  const early = isEarlyProPrice(useFoundingState().count);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const configured = isProConfigured();
@@ -98,7 +102,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   }
 
   // ── Upsell ───────────────────────────────────────────────────────────────
-  const savings = proAnnualSavingsPercent();
+  const savings = proAnnualSavingsPercent(early);
 
   return (
     <View style={[styles.card, styles.upsellCard]}>
@@ -127,7 +131,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                 style={[styles.tierOption, tier === 'monthly' && styles.tierOptionActive]}
                 onPress={() => setTier('monthly')}
               >
-                <Text style={styles.tierPrice}>{proMonthlyLabel()}</Text>
+                <Text style={styles.tierPrice}>{proMonthlyLabel(early)}</Text>
                 <Text style={styles.tierSub}>billed monthly</Text>
               </Pressable>
               <Pressable
@@ -139,8 +143,8 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                     <Text style={styles.saveBadgeText}>save {savings}%</Text>
                   </View>
                 )}
-                <Text style={styles.tierPrice}>{proAnnualLabel()}</Text>
-                <Text style={styles.tierSub}>{proAnnualPerMonthLabel()}</Text>
+                <Text style={styles.tierPrice}>{proAnnualLabel(early)}</Text>
+                <Text style={styles.tierSub}>{proAnnualPerMonthLabel(early)}</Text>
               </Pressable>
             </View>
 
@@ -161,7 +165,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
                 Checkout shows each user their true terms before they pay. */}
             <Text style={styles.fineprint}>
               {PRO_TRIAL_DAYS > 0 ? `New members get ${PRO_TRIAL_DAYS} days free, then ` : ''}
-              {tier === 'annual' ? proAnnualLabel() : proMonthlyLabel()}. Cancel anytime.
+              {tier === 'annual' ? proAnnualLabel(early) : proMonthlyLabel(early)}. Cancel anytime.
             </Text>
           </>
         )}

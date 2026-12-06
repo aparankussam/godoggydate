@@ -16,18 +16,36 @@
 // gate is a server read, never the browser's word.
 
 import { formatPrice } from './utils/stripe';
-import { FOUNDING_PAID_SPOTS } from './founding';
+import {
+  FOUNDING_PAID_SPOTS,
+  PRO_MONTHLY_PRICE_CENTS,
+  PRO_ANNUAL_PRICE_CENTS,
+  PRO_EARLY_MONTHLY_PRICE_CENTS,
+  PRO_EARLY_ANNUAL_PRICE_CENTS,
+  isEarlyProPrice,
+} from './founding';
 
 // Impulse-priced monthly, with an annual plan that pulls users onto the far
 // stickier yearly commitment (pet-subscription annual churn runs ~6-9%/yr vs
-// ~18-22%/yr monthly, so annual is where retention lives). These are the only
-// numbers to change to re-price — every surface derives its copy from them.
-export const PRO_MONTHLY_PRICE_CENTS = 699; // $6.99/mo
-export const PRO_ANNUAL_PRICE_CENTS = 5999; // $59.99/yr (~28% off, "nearly 4 months free")
+// ~18-22%/yr monthly, so annual is where retention lives). The numbers, and
+// the early price that applies until member #1000, live in shared/founding.ts
+// beside the ladder wording that quotes them.
+export {
+  PRO_MONTHLY_PRICE_CENTS,
+  PRO_ANNUAL_PRICE_CENTS,
+  PRO_EARLY_MONTHLY_PRICE_CENTS,
+  PRO_EARLY_ANNUAL_PRICE_CENTS,
+  isEarlyProPrice,
+};
 export const PRO_CURRENCY = 'usd';
 export const PRO_TRIAL_DAYS = 7; // 7-day trials outperform 30-day for consumer conversion
 
 export const PRO_PRODUCT_NAME = 'goDoggyDate Pro';
+
+export function proPriceCents(tier: ProTier, early = false): number {
+  if (tier === 'annual') return early ? PRO_EARLY_ANNUAL_PRICE_CENTS : PRO_ANNUAL_PRICE_CENTS;
+  return early ? PRO_EARLY_MONTHLY_PRICE_CENTS : PRO_MONTHLY_PRICE_CENTS;
+}
 
 export type ProTier = 'monthly' | 'annual';
 
@@ -118,25 +136,25 @@ export function proSource(ent: Entitlements | null | undefined): ProSource {
 
 // ── Display helpers (derive all copy from the price constants) ───────────────
 
-export function proMonthlyLabel(): string {
-  return `${formatPrice(PRO_MONTHLY_PRICE_CENTS, PRO_CURRENCY)}/mo`;
+export function proMonthlyLabel(early = false): string {
+  return `${formatPrice(proPriceCents('monthly', early), PRO_CURRENCY)}/mo`;
 }
 
-export function proAnnualLabel(): string {
-  return `${formatPrice(PRO_ANNUAL_PRICE_CENTS, PRO_CURRENCY)}/yr`;
+export function proAnnualLabel(early = false): string {
+  return `${formatPrice(proPriceCents('annual', early), PRO_CURRENCY)}/yr`;
 }
 
 /** Annual billed monthly-equivalent, e.g. "$5.00/mo billed yearly". */
-export function proAnnualPerMonthLabel(): string {
-  const perMonth = Math.round(PRO_ANNUAL_PRICE_CENTS / 12);
+export function proAnnualPerMonthLabel(early = false): string {
+  const perMonth = Math.round(proPriceCents('annual', early) / 12);
   return `${formatPrice(perMonth, PRO_CURRENCY)}/mo billed yearly`;
 }
 
 /** Whole-percent savings of annual vs paying monthly for a year. */
-export function proAnnualSavingsPercent(): number {
-  const monthlyYear = PRO_MONTHLY_PRICE_CENTS * 12;
+export function proAnnualSavingsPercent(early = false): number {
+  const monthlyYear = proPriceCents('monthly', early) * 12;
   if (monthlyYear <= 0) return 0;
-  return Math.round((1 - PRO_ANNUAL_PRICE_CENTS / monthlyYear) * 100);
+  return Math.round((1 - proPriceCents('annual', early) / monthlyYear) * 100);
 }
 
 /** One-liner for the Pro upsell surfaces. */

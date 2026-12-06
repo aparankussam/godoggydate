@@ -418,6 +418,44 @@ async function writeProEntitlementFromSubscription(uid: string, sub: Stripe.Subs
   if (sub.status === 'active') await assignMemberNumber(uid);
 }
 
+// A Pro payment has no payments/{id} record, so a full refund or a dispute of
+// one is found through its invoice. The subscription is cancelled at once:
+// that ends Pro and stops the next bill. Returns false for a payment that
+// isn't a subscription payment. A Stripe error throws, so Stripe retries.
+async function cancelProForReversedPayment(
+  stripe: Stripe,
+  paymentIntentId: string,
+  reason: 'refunded' | 'disputed',
+): Promise<boolean> {
+  const pi = await stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['invoice'] });
+  const invoice = pi.invoice && typeof pi.invoice === 'object' ? pi.invoice : null;
+  const subscriptionId =
+    typeof invoice?.subscription === 'string' ? invoice.subscription : invoice?.subscription?.id ?? '';
+  if (!subscriptionId) return false;
+
+  let sub = await stripe.subscriptions.retrieve(subscriptionId);
+  const uid = typeof sub.metadata?.firebaseUid === 'string' ? sub.metadata.firebaseUid : '';
+  // Not one of ours (made by hand in the dashboard): leave it to a human.
+  if (!uid) {
+    await sendOpsAlert(
+      `Payment ${reason} on subscription ${subscriptionId} (payment ${paymentIntentId}), which has no app user. ` +
+      'Nothing was changed: cancel it in Stripe by hand if it should end.',
+    );
+    return true;
+  }
+  if (sub.status !== 'canceled') sub = await stripe.subscriptions.cancel(subscriptionId);
+
+  // A late refund or dispute on an OLD subscription must not overwrite the
+  // entitlement of the newer one the person is paying for now.
+  const stored = (await db.doc(`users/${uid}/private/entitlements`).get()).get('pro.stripeSubscriptionId');
+  if (!stored || stored === sub.id) await writeProEntitlementFromSubscription(uid, sub);
+  await sendOpsAlert(
+    `Pro payment ${reason}: payment ${paymentIntentId}, subscription ${subscriptionId}, user ${uid}. ` +
+    'The subscription is cancelled' + (stored && stored !== sub.id ? ' (an older one: their current Pro is untouched).' : ' and Pro ended.'),
+  );
+  return true;
+}
+
 // An early subscriber's number, #151–1000, drawn once per account and kept
 // through cancellation or refund. It is deliberately not foundingNumber or
 // dogs/{uid}.foundingPackNumber: either of those shows a Founding badge.
@@ -743,7 +781,8 @@ export const stripeWebhook = functions
                   paymentIntentId,
                   {
                     amountRefunded: charge.amount_refunded ?? 0,
-                    disputeId: event.type === 'charge.dispute.created' ? event.id : null,
+                    // For a dispute event the object is the Dispute itself.
+                    disputeId: event.type === 'charge.dispute.created' ? charge.id : null,
                     refundEventId: event.type === 'charge.refunded' ? event.id : null,
                   },
                 );
@@ -755,6 +794,12 @@ export const stripeWebhook = functions
                 }, { merge: true });
               }
             }
+          } else {
+            await cancelProForReversedPayment(
+              stripe,
+              paymentIntentId,
+              event.type === 'charge.refunded' ? 'refunded' : 'disputed',
+            );
           }
         }
 

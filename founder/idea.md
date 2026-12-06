@@ -1,0 +1,9 @@
+# GoDoggyDate
+
+- What it is: a web + iPhone app that gives a dog a personality profile ("Dogtype"), tracks its life stages and milestones, makes shareable fun cards (Roast, Texts From Your Dog, Wanted Poster and more), and matches it with compatible local playmates (swipe-style Discover, a daily "Today's drop", chat, and group "Pack Day" playdates with public RSVP pages).
+- Who it is for: US adult dog owners who want their dog socialised with dogs that fit its size, energy and temperament, and who enjoy sharing their dog online. Sign-in is Google or Apple only.
+- What it sells, at what price: free to start (matching and chat are free during launch). Paid: a Founding Member ladder — first 50 finished profiles free for life; next 100 members $39 once (lifetime Pro + chat unlocks); members #151–1000 $39/yr or $4.99/mo; after #1000 "standard" $69/yr or $6.99/mo. A separate goDoggyDate Pro subscription is coded at $6.99/mo or $59.99/yr with a 7-day trial. Pro is meant to gate daily Pet Twin, stage alerts, Year in Dog, Legacy Vault export and unlimited Dogtype compatibility; a code-review note says no Pro-exclusive feature is live yet. A $0.50 per-chat unlock exists but is switched off (free chat launch mode).
+- Where and how: online, US. Web site plus an Expo iPhone app; Stripe for payments; Firebase backend. No launch city is fixed in the code. Customers find it through shared cards and public dog/Pack Day pages (no paid channel set up in the code).
+- Budget and constraints: solo founder building on web and iPhone. Budget, launch date and launch city were not stated — open questions. Rival playdate apps fail mainly on empty local maps (thin local supply), per the project's own research notes.
+
+Source: written from the codebase (`shared/pro.ts`, `shared/founding.ts`, `shared/matchAccess.ts`, `web/app/layout.tsx`, `reports/GoDoggyDate next five features.md`), not from an interview with the founder.

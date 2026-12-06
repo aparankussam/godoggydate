@@ -1,0 +1,13 @@
+{
+  "id": "P008",
+  "buys": false,
+  "purchases_first_month": 0,
+  "reason_code": "habit",
+  "reason": "Free, so I might download it and take the quiz, but I won't pay. My dog's social time is already covered by daycare, and I don't have time for walks or a new app habit.",
+  "objection": "Quizzes and cards are fun once, then I won't open it again. It's new, so there may be no dogs near me, and the paid features aren't even live yet.",
+  "would_change_my_mind": "Seeing several verified dogs of my dog's size and energy near me who actually reply, so it saves me some daycare money.",
+  "price_too_cheap": 15,
+  "price_cheap": 25,
+  "price_expensive": 40,
+  "price_too_expensive": 70
+}

@@ -1,0 +1,39 @@
+{
+  "business": "GoDoggyDate (web + iPhone app: dog personality profile, shareable cards, local playmate matching and group Pack Day playdates)",
+  "target": "US adult dog owners, 22 to 55, with a dog under 10 who they want socialised with dogs that fit its size and energy, and who share their dog online",
+  "where": "United States, online; no single launch city yet",
+  "age": [22, 55],
+  "segments": [
+    {"name": "Young urban renter with first dog", "share": 0.35, "income": [35000, 85000]},
+    {"name": "Suburban family dog household", "share": 0.30, "income": [70000, 160000]},
+    {"name": "Dual-income no kids, dog is the child", "share": 0.25, "income": [90000, 220000]},
+    {"name": "Retired or semi-retired owner", "share": 0.10, "income": [30000, 90000]}
+  ],
+  "behaviours": [
+    {"name": "Dog-park regular", "share": 0.20, "how": "Goes to the same park most days and already knows the local dogs and owners."},
+    {"name": "Anxious-dog owner", "share": 0.15, "how": "Their dog is reactive or shy; avoids parks and wants calm, vetted one-on-one meetups."},
+    {"name": "Puppy socialiser", "share": 0.15, "how": "New puppy, actively hunting for safe playmates and classes before the window closes."},
+    {"name": "Dog-content poster", "share": 0.15, "how": "Posts the dog on Instagram or TikTok weekly and loves dog memes and quizzes."},
+    {"name": "Free-app only", "share": 0.15, "how": "Downloads free apps, never pays for subscriptions, deletes apps that ask for money."},
+    {"name": "Facebook or Nextdoor group user", "share": 0.10, "how": "Arranges dog meetups through a local Facebook or Nextdoor group already."},
+    {"name": "Busy, uses Rover or daycare", "share": 0.10, "how": "Works long hours and pays daycare or a walker for the dog's social time."}
+  ],
+  "objections": [
+    "There probably aren't any other dogs on this app near me",
+    "I'm wary of meeting strangers from the internet, and of unknown dogs' vaccinations and behaviour",
+    "I already have the dog park or a Facebook group for this",
+    "Paying for something with no live paid features yet feels like a donation",
+    "Another app and another account I'll forget about",
+    "Personality quizzes are fun once, but I won't come back",
+    "Is $39 for lifetime going to mean anything if the app shuts down?"
+  ],
+  "habits": [
+    "you walk the dog twice a day around the same blocks",
+    "you check Instagram most evenings",
+    "you've used Rover or a dog daycare at least once",
+    "your dog gets bored or destructive when under-exercised",
+    "you have a group chat with a couple of other dog owners",
+    "weekends are when you have time for longer outings"
+  ],
+  "_notes": "Segments, shares and incomes are estimates, not data. Objections 1 and 3 come from rival-app reviews in research_notes/pet_apps.md; the rest are guesses."
+}
