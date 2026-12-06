@@ -12,6 +12,10 @@ import { getFirebase } from '../shared/utils/firebase';
 const MAX_PHOTO_EDGE_PX = 1400;
 const PHOTO_JPEG_QUALITY = 0.82;
 
+// Every photo path carries a timestamp and is never overwritten, so browsers and the
+// CDN may keep a photo for a year instead of fetching it again.
+export const PHOTO_CACHE_CONTROL = 'public, max-age=31536000, immutable';
+
 /**
  * Redraw the image to a fresh JPEG, which drops all metadata. Phone photos carry
  * GPS coordinates, and these files are reachable from public dog pages, so a
@@ -58,6 +62,6 @@ export async function uploadDogPhoto(userId: string, file: File): Promise<string
   const path     = `dogs/${userId}/${userId}/photos/${Date.now()}_${safeName}.jpg`;
   const fileRef  = ref(storage, path);
 
-  const snapshot = await uploadBytes(fileRef, photo, { contentType: 'image/jpeg' });
+  const snapshot = await uploadBytes(fileRef, photo, { contentType: 'image/jpeg', cacheControl: PHOTO_CACHE_CONTROL });
   return getDownloadURL(snapshot.ref);
 }

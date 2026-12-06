@@ -76,9 +76,10 @@ async function member() {
   const app = initializeApp({ projectId, apiKey: 'demo-key' }, randomUUID());
   apps.push(app);
   const auth = getAuth(app);
-  connectAuthEmulator(auth, 'http://127.0.0.1:9099', { disableWarnings: true });
+  connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, { disableWarnings: true });
   const functions = getFunctions(app);
-  connectFunctionsEmulator(functions, '127.0.0.1', 5001);
+  const [functionsHost, functionsPort] = (process.env.FUNCTIONS_EMULATOR_HOST ?? '127.0.0.1:5001').split(':');
+  connectFunctionsEmulator(functions, functionsHost, Number(functionsPort));
   const { user } = await createUserWithEmailAndPassword(auth, `${randomUUID()}@example.test`, randomUUID());
   await seed(`dogs/${user.uid}`, completeDog('Testville'));
   const call = (name) => async (data) => (await httpsCallable(functions, name)(data)).data;
@@ -994,9 +995,9 @@ describe('sniff spots', () => {
     assert.equal((await places.askPlaceRec.run({ category: 'park' }, as(m.uid))).asked, true);
   });
 
-  test('asks don’t count toward three live posts', async () => {
+  test('asks don’t count toward the live-post limit', async () => {
     const m = await townsfolk(`Askville ${letters()}`, true);
-    for (let i = 0; i < 3; i += 1) await livePost(m.uid, { template: 'ask' });
+    await Promise.all(Array.from({ length: 100 }, () => livePost(m.uid, { template: 'ask' })));
     const before = Date.now();
     const { asked, postId } = await places.askPlaceRec.run({ category: 'vet' }, as(m.uid));
     assert.equal(asked, true);
@@ -1006,7 +1007,7 @@ describe('sniff spots', () => {
     assert.equal(post.activityAtMs, post.createdAtMs);
     assert.match(post.text, /^Looking for a good vet in Askville \w+ — anyone have a rec\?$/);
     await refuses(server.createCityPost.run({ template: 'ask', text: 'Vet?', place: '' }, as(m.uid)), 'resource-exhausted',
-      'You have 3 live posts. Close one to post again.');
+      'You have 100 live posts. Close one to post again.');
   });
 
   test('ask detail is filtered and needs posting eligibility', async () => {

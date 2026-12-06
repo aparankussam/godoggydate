@@ -352,8 +352,7 @@ export function makeSpotFunctions(deps: SpotDeps) {
     const voteId = requireId(data?.voteId);
     const text = cleanText(data?.text, REPLY_MAX);
     if (!text) throw new HttpsError('invalid-argument', 'Write a reply first.');
-    const me = await member(uid);
-    await assertNotBlocked(uid, voteId);
+    const [me] = await Promise.all([member(uid), assertNotBlocked(uid, voteId)]);
     const ref = db.collection(`spotVotes/${voteId}/replies`).doc();
     await db.runTransaction(async (tx) => {
       const [vote, quota] = await tx.getAll(db.doc(`spotVotes/${voteId}`), quotaRef(uid));

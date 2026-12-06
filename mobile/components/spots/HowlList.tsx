@@ -130,10 +130,20 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
   const sendReply = () => run(async () => {
     const checked = validateHowl(text, REPLY_MAX);
     if (!checked.ok) { Alert.alert('That didn’t go through', checked.message); return; }
-    await replyToHowl({ voteId: howl.id, text: checked.value });
+    // Shown at once; the saved list replaces it below, and a refusal takes it back out.
+    const pending: HowlReply = { id: `pending-${Date.now()}`, uid, dogName: 'You', photoUrl: '', text: checked.value, createdAtMs: Date.now() };
+    setReplies((list) => list && [...list, pending]);
     setText('');
+    try {
+      await replyToHowl({ voteId: howl.id, text: checked.value });
+    } catch (e) {
+      setReplies((list) => list && list.filter((r) => r.id !== pending.id));
+      setText((now) => now || checked.value);
+      throw e;
+    }
     setReplyCount((n) => n + 1);
-    setReplies(await listReplies(howl.id, blocked));
+    // Not awaited: the box is free again as soon as the reply is saved.
+    void listReplies(howl.id, blocked).then(setReplies).catch((e) => console.warn('Failed to reload replies:', e));
   });
 
   const removeReply = (replyId: string) => Alert.alert('Delete your reply?', undefined, [
@@ -207,7 +217,7 @@ function HowlCard({ howl, uid, blocked, canTalk, onEdit, onChanged }: Shared & {
                   <Text style={type.strong}>{r.dogName}</Text>
                   <Text style={type.small}>{ago(r.createdAtMs)}</Text>
                 </View>
-                <MoreButton label={`More options for ${r.dogName}’s reply`} onPress={() => setMenuFor(r)} />
+                {!r.id.startsWith('pending-') && <MoreButton label={`More options for ${r.dogName}’s reply`} onPress={() => setMenuFor(r)} />}
               </View>
               <Text style={message}>{r.text}</Text>
             </View>
