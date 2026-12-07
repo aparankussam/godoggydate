@@ -1,60 +1,88 @@
 // shared/tour.ts
 // Wording for the first-run tour, shared by the website and the iPhone app.
-// Each platform's AppTour walks these steps and really switches tabs.
+// Each platform's AppTour walks these stops and really switches tabs.
 
 export type TourTab = 'discover' | 'pack' | 'matches' | 'playroom' | 'profile';
 
 /** The Pack screen's own views, as its `view` param names them. */
 export type PackView = 'days' | 'feed' | 'spots';
 
-export interface TourChip {
-  view: PackView;
-  label: string;
-  body: string;
-}
+// The moving tour: five pages (one story-bar segment each), each with the
+// stops the bubble hops between. A target names the real thing on screen;
+// web marks it with data-tour-target, the iPhone registers a ref under it.
+export type TourTargetId =
+  | 'drop-card' | 'pack-days' | 'pack-feed' | 'pack-spots' | 'tab-matches'
+  | 'play-barkle' | 'play-zoomies' | 'play-treats' | 'pupfile-siren' | 'pupfile-care'
+  | 'drop-woof';
 
-export interface TourStep {
-  tab: TourTab;
+export interface TourStop {
+  target: TourTargetId;
   title: string;
   body: string;
-  /** Tapping one flips the real screen to that view and shows its line. */
-  chips?: readonly TourChip[];
+  /** small: one line, a narrow bubble (tabs, buttons). large: a box. */
+  size: 'small' | 'large';
+  /** Query string the page needs for this stop, e.g. "view=feed". */
+  query?: string;
 }
 
-const PACK_CHIPS: readonly TourChip[] = [
-  { view: 'days', label: 'Pack Days', body: 'Open group playdates at a public place. Show up, meet the neighbors, and see which dogs yours clicks with.' },
-  { view: 'feed', label: 'Neighbarkhood', body: 'Your local dog noticeboard: lost and found dogs, heads-ups, walk buddies and sitter swaps, posted by neighbors.' },
-  { view: 'spots', label: 'Sniff Spots', body: 'The vets, groomers, parks and sitters dogs here use, ranked by neighbors’ Wags and Growls.' },
+export interface TourPage {
+  tab: TourTab;
+  stops: readonly TourStop[];
+}
+
+export const TOUR_PAGES: readonly TourPage[] = [
+  { tab: 'discover', stops: [
+    { target: 'drop-card', size: 'large', title: 'Today’s drop', body: 'A fresh handful of dogs near you, every day. Say WOOF to one you’d like to meet. WOOF back and it’s a match.' },
+  ] },
+  { tab: 'pack', stops: [
+    { target: 'pack-days', size: 'small', query: 'view=days', title: 'Pack Days', body: 'Open group playdates at a public place. Just show up.' },
+    { target: 'pack-feed', size: 'small', query: 'view=feed', title: 'Neighbarkhood', body: 'Your local dog noticeboard: lost dogs, heads-ups, sitter swaps.' },
+    { target: 'pack-spots', size: 'small', query: 'view=spots', title: 'Sniff Spots', body: 'Vets, groomers and parks, ranked by neighbors’ Wags.' },
+  ] },
+  { tab: 'matches', stops: [
+    { target: 'tab-matches', size: 'small', title: 'Matches', body: 'Everyone you matched with. Chat and plan the playdate here.' },
+  ] },
+  { tab: 'playroom', stops: [
+    { target: 'play-barkle', size: 'large', title: 'Barkle', body: 'A new breed puzzle every day. Six guesses.' },
+    { target: 'play-zoomies', size: 'small', title: 'Zoomies', body: 'Games to play: Snoot Boop and friends that talk back.' },
+    { target: 'play-treats', size: 'small', title: 'Treat Lab', body: 'Keepsakes you make about your dog.' },
+  ] },
+  { tab: 'profile', stops: [
+    { target: 'pupfile-siren', size: 'small', title: 'Lost dog siren', body: 'If your dog ever goes missing, tap this to alert owners nearby.' },
+    { target: 'pupfile-care', size: 'small', query: 'tab=care', title: 'Care', body: 'Vet visits, meds and reminders, all in one place.' },
+  ] },
 ];
 
-export const TOUR_STEPS: readonly TourStep[] = [
-  { tab: 'discover', title: 'Discover', body: 'Today’s drop: a fresh handful of dogs near you, every day. Say WOOF to one you’d like to meet. If they WOOF back, it’s a match.' },
-  { tab: 'pack', title: 'Pack', body: PACK_CHIPS[0].body, chips: PACK_CHIPS },
-  { tab: 'matches', title: 'Matches', body: 'Everyone you matched with. Chat with the other dog parent and plan the playdate here.' },
-  { tab: 'playroom', title: 'Playroom', body: 'Barkle is a new breed puzzle every day: six guesses. Then Zoomies to play, Treat Lab for keepsakes, and Adventures to do together outside.' },
-  { tab: 'profile', title: 'Pupfile', body: 'Your dog’s profile and badge. If your dog ever goes missing, tap the red siren button up top to alert dog owners nearby.' },
-];
+/** Every stop in order, with where it sits. Cursor 0 is the welcome, 1..N the stops, N+1 the finale. */
+export const TOUR_STOPS: readonly (TourStop & { tab: TourTab; page: number; part: number })[] =
+  TOUR_PAGES.flatMap((p, page) => p.stops.map((s, part) => ({ ...s, tab: p.tab, page, part })));
 
-/** Where the tour is: 0 welcome, 1..5 the steps, 6 the finishing card; chip is the Pack view. */
-export interface TourPos {
-  index: number;
-  chip: PackView;
+export const WOOF_STOP: TourStop = {
+  target: 'drop-woof', size: 'small', title: 'Say WOOF', body: 'Tap WOOF on your first dog. That’s it, you’re in.',
+};
+
+/** How full each page's story-bar segment is at this cursor, 0..1. */
+export function storyFill(index: number): number[] {
+  const at = TOUR_STOPS[Math.min(index, TOUR_STOPS.length) - 1];
+  return TOUR_PAGES.map((p, page) => {
+    if (!at || page > at.page) return 0;
+    return page < at.page ? 1 : (at.part + 1) / p.stops.length;
+  });
 }
 
-/**
- * Next (1) or Back (-1). On a step with views, Next and Back walk the views
- * first; arriving from the right lands on the last view.
- */
-export function tourMove(pos: TourPos, dir: 1 | -1): TourPos {
-  const views = TOUR_STEPS[pos.index - 1]?.chips?.map((c) => c.view) ?? [];
-  const at = views.indexOf(pos.chip);
-  if (at >= 0 && views[at + dir]) return { index: pos.index, chip: views[at + dir] };
-  const index = pos.index + dir;
-  const nextViews = TOUR_STEPS[index - 1]?.chips?.map((c) => c.view) ?? [];
-  return { index, chip: (dir === 1 ? nextViews[0] : nextViews[nextViews.length - 1]) ?? 'days' };
+/** The next cursor in `dir` whose stop is on screen; the welcome and finale always are. */
+export function stepPast(index: number, dir: 1 | -1, isMissing: (i: number) => boolean): number {
+  let next = index + dir;
+  while (next >= 1 && next <= TOUR_STOPS.length && isMissing(next)) next += dir;
+  return Math.max(0, Math.min(next, TOUR_STOPS.length + 1));
 }
 
-const nameOf =(dogName: string | undefined) => dogName?.trim() || 'your pup';
+/** WOOF only on a first run with a dog on top and its WOOF button on screen: never an RSVP, never on a replay. */
+export function finale(replay: boolean, topKind: 'dog' | 'day' | null, woofShown = true): 'woof' | 'card' {
+  return !replay && topKind === 'dog' && woofShown ? 'woof' : 'card';
+}
+
+const nameOf = (dogName: string | undefined) => dogName?.trim() || 'your pup';
 
 export function tourWelcome(
   dogName: string | undefined,

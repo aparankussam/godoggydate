@@ -127,26 +127,35 @@
   50%, 85% { background-color: #fff; color: #DC2626; }
 }
 
-/* First-run tour (AppTour): the card's words ease in, and the tab being
-   explained gets a pink ring that breathes. With reduce motion the ring stays
-   still and nothing eases. Desktop rows are the pill; on the bottom bar it is
-   the icon's pill. */
-a.rounded-full[data-tour-pulse],
-a[data-tour-pulse] > span.rounded-full {
-  box-shadow: 0 0 0 2px #FF5C8D;
+/* First-run tour (AppTour): the spotlight's huge shadow dims everything but
+   the hole, with a pink ring round it. The hole glides between targets, the
+   story bar's segment fills and the words ease in; with reduce motion they
+   just jump. */
+.tour-spot {
+  box-shadow: 0 0 0 3px #FF5C8D, 0 0 0 200vmax rgba(20, 14, 40, 0.7);
 }
 @media (prefers-reduced-motion: no-preference) {
   .animate-tour-in { animation: tourIn 200ms ease-out both; }
-  a.rounded-full[data-tour-pulse],
-  a[data-tour-pulse] > span.rounded-full { animation: tourPulse 1.6s ease-in-out infinite; }
+  .tour-spot { transition: top 320ms cubic-bezier(.2,.8,.2,1), left 320ms cubic-bezier(.2,.8,.2,1), width 320ms cubic-bezier(.2,.8,.2,1), height 320ms cubic-bezier(.2,.8,.2,1); }
+  .tour-tip { transition: left 350ms cubic-bezier(.2,.8,.2,1), top 350ms cubic-bezier(.2,.8,.2,1), bottom 350ms cubic-bezier(.2,.8,.2,1), width 350ms cubic-bezier(.2,.8,.2,1); }
+  .tour-segment { transition: width 320ms ease-out; }
+  /* Paw prints along the path the hole just took; bones over the WOOF finale. */
+  .tour-paw { animation: tourPaw 420ms ease-out both; }
+  .tour-bone { animation: tourBone 400ms ease-in both; }
+}
+@keyframes tourPaw {
+  0% { opacity: 0; transform: translate(-50%, -50%) scale(0.6) rotate(var(--paw-turn, 0deg)); }
+  40% { opacity: 1; transform: translate(-50%, -50%) scale(1) rotate(var(--paw-turn, 0deg)); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(1) rotate(var(--paw-turn, 0deg)); }
+}
+@keyframes tourBone {
+  from { opacity: 0; transform: translateY(-120px) rotate(-30deg); }
+  30% { opacity: 1; }
+  to { opacity: 0; transform: translateY(0) rotate(20deg); }
 }
 @keyframes tourIn {
   from { opacity: 0; transform: translateY(4px); }
   to { opacity: 1; transform: none; }
-}
-@keyframes tourPulse {
-  0%, 100% { box-shadow: 0 0 0 2px rgba(255, 92, 141, 1); }
-  50% { box-shadow: 0 0 0 6px rgba(255, 92, 141, 0.3); }
 }
 
 /* Keyboard focus: many fields use `outline-none` and only tint the 1px border,

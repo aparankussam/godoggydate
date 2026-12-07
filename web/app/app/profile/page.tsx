@@ -4,8 +4,8 @@
 // Always redirects unauthenticated users to the landing page.
 // Provides: edit profile, sign out, and a link back to discover.
 
-import { useState, useEffect, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useRef } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   onAuthStateChanged,
@@ -103,6 +103,11 @@ const SECTIONS: { key: ProfileSection; label: string }[] = [
 ];
 
 export default function ProfilePage() {
+  // useSearchParams needs a boundary for the static build.
+  return <Suspense><Pupfile /></Suspense>;
+}
+
+function Pupfile() {
   const router = useRouter();
 
   const [authUser,     setAuthUser]     = useState<User | null>(null);
@@ -374,9 +379,12 @@ export default function ProfilePage() {
     }
   }
 
+  // Follows ?tab=, so a link (or the tour moving to Care) switches section without a reload.
+  const tabParam = useSearchParams().get('tab');
   useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get('tab');
-    if (t === 'about' || t === 'dates' || t === 'dogtype' || t === 'care') setSection(t);
+    if (tabParam === 'about' || tabParam === 'dates' || tabParam === 'dogtype' || tabParam === 'care') setSection(tabParam);
+  }, [tabParam]);
+  useEffect(() => {
     if (new URLSearchParams(window.location.search).get('share') === '1') setSheet('share');
   }, []);
 
@@ -976,6 +984,7 @@ export default function ProfilePage() {
                   type="button"
                   role="tab"
                   aria-selected={section === key}
+                  data-tour-target={key === 'care' ? 'pupfile-care' : undefined}
                   onClick={() => { setSection(key); trackEvent('profile_section_view', { section: key }); }}
                   className={`h-11 flex-1 rounded-full text-sm font-black transition-colors ${section === key ? 'bg-brown text-paper' : 'text-brown'}`}
                 >

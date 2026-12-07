@@ -37,7 +37,7 @@ export default function TodayCard({
     <section className="space-y-2.5 rounded-[1.5rem] border-2 border-brown bg-paper p-4 shadow-[0_6px_0_rgba(42,31,74,0.14)]">
       <p className="text-xs font-extrabold uppercase tracking-[0.08em] text-rose">Today in the Playroom</p>
 
-      <div className="flex items-center gap-3">
+      <div data-tour-target="play-barkle" className="flex items-center gap-3">
         <h2 className="min-w-0 flex-1 font-display text-xl leading-tight text-brown">{streakLine}</h2>
         <Link href="/barkle" onClick={onPlayBarkle} className="btn-secondary px-4 py-1.5 text-sm">
           Play

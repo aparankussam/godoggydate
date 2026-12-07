@@ -23,7 +23,7 @@ import { getHouseholdDogsForUser } from '../lib/household';
 import { startProgressSync, stopProgressSync } from '../lib/progressSync';
 import AppNav from './AppNav';
 import AppTour from './AppTour';
-import { hasSeenTour, isTourHeld, TOUR_HOLD_EVENT } from '../lib/tour';
+import { hasSeenTour, isReplay, isTourHeld, TOUR_HOLD_EVENT } from '../lib/tour';
 
 interface Props {
   children: React.ReactNode;
@@ -251,6 +251,7 @@ export default function AppLayoutShell({ children }: Props) {
           key={authUser.uid}
           uid={authUser.uid}
           dogName={savedProfile?.name}
+          replay={isReplay(authUser.uid)}
           onDone={() => setTourOpen(false)}
         />
       )}

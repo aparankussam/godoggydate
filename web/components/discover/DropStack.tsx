@@ -127,8 +127,8 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
   const tilt = reducedMotion() ? 0 : flying ? (flying.right ? 14 : -14) : -1.5 + drag / 24;
 
   return (
-    <section aria-label="Today’s drop">
-      <div className="relative h-[clamp(260px,44dvh,420px)]">
+    <section aria-label="Today’s drop" data-tour-top={top.kind}>
+      <div data-tour-target="drop-card" className="relative h-[clamp(260px,44dvh,420px)]">
         {next && (
           <div aria-hidden="true" className={`${CARD} drop-peek`}>
             <Face key={keyOf(next)} item={next} km={km} />
@@ -159,6 +159,7 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
         </button>
         <button
           type="button" onClick={() => act(true)}
+          data-tour-target={top.kind === 'dog' ? 'drop-woof' : undefined}
           aria-label={top.kind === 'dog' ? `WOOF at ${name}` : `I'm in: ${name}`}
           className="flex h-[52px] flex-1 items-center justify-center gap-2 rounded-full border-[2.5px] border-brown bg-primary pb-[5px] font-display text-[28px] leading-none text-brown shadow-[inset_0_-6px_0_#D63A6B] outline-none hover:brightness-105 focus-visible:ring-2 focus-visible:ring-brown focus-visible:ring-offset-2 active:translate-y-px"
         >

@@ -194,6 +194,7 @@ function PackTab() {
               type="button"
               role="tab"
               aria-selected={view === v.id}
+              data-tour-target={`pack-${v.id}`}
               onClick={() => pickView(v.id)}
               className={`min-h-[44px] min-w-0 flex-auto break-words rounded-full px-1 text-[13px] font-black leading-tight transition-colors sm:text-[14px] ${view === v.id ? 'bg-brown text-cream' : 'text-brown'}`}
             >

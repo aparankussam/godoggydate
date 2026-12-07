@@ -10,6 +10,7 @@ import { router, type Href } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
 import { Gingham, Glyph, Heading, PinkButton } from '../../components/pack/kit';
 import { useSession } from '../../lib/session';
+import { useTourScroll } from '../../lib/tourTargets';
 import { trackEvent } from '../../lib/analytics';
 import { getHeroPhoto } from '../../lib/photos';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
@@ -24,6 +25,7 @@ export default function PlayroomTab() {
   const { user, profile } = useSession();
   const g = usePlayroomGlimpses(user?.uid, profile ?? null);
   const { earned, earn, go } = useCharms(user?.uid);
+  const tourScroll = useTourScroll('playroom');
 
   const pickCharm = (charm: Charm) => {
     trackEvent('playroom_card_open', { feature: charm.id, via: 'today' });
@@ -62,7 +64,7 @@ export default function PlayroomTab() {
   return (
     <SafeAreaView style={styles.container}>
       <Gingham />
-      <ScrollView contentContainerStyle={styles.content}>
+      <ScrollView {...tourScroll} contentContainerStyle={styles.content}>
         <Heading size={32}>Playroom</Heading>
 
         <TodayCard
@@ -79,7 +81,7 @@ export default function PlayroomTab() {
           earned={earned}
         />
 
-        <ToyBox title="Zoomies" icon="tennis-ball" tint={colors.goldLight} layout="grid">
+        <ToyBox title="Zoomies" tourTarget="play-zoomies" icon="tennis-ball" tint={colors.goldLight} layout="grid">
           <ZoomieCard
             label="Snoot Boop"
             glyph="gesture-tap"
@@ -95,7 +97,7 @@ export default function PlayroomTab() {
           <ZoomieCard label="Excuse Note" glyph="note-edit" glimpse="A “my dog ate it” note, made to share" isNew={!earned.includes('excuse')} onPress={open('excuse', '/fun/excuse')} />
         </ToyBox>
 
-        <ToyBox title="Treat Lab" icon="bone" tint={colors.kraft} layout="grid">
+        <ToyBox title="Treat Lab" tourTarget="play-treats" icon="bone" tint={colors.kraft} layout="grid">
           <ZoomieCard label="Wanted Poster" glyph="card-account-details-star" thumb={thumb} glimpse={`Make ${name} a wanted poster`} isNew={!earned.includes('wanted')} onPress={open('wanted', '/fun/wanted')} />
           <ZoomieCard label="Trading card" glyph="card-account-details-star" thumb={thumb} glimpse={`Share ${name}’s card and public page`} isNew={!earned.includes('card')} onPress={open('card', '/(tabs)/profile?share=1')} />
           <ZoomieCard label="Employee of the Month" glyph="medal" glimpse="A plaque for the office dog" isNew={!earned.includes('plaque')} onPress={open('plaque', '/fun/plaque')} />

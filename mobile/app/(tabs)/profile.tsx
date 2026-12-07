@@ -28,6 +28,7 @@ import { useProEntitlement } from '../../lib/useProEntitlement';
 import { onReminders } from '../../lib/reminders';
 import { getFirebase } from '../../lib/firebase';
 import { replayTour } from '../../lib/tour';
+import { useTourScroll, useTourTarget } from '../../lib/tourTargets';
 import RemindersSection from '../../components/RemindersSection';
 import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
@@ -132,6 +133,8 @@ export default function ProfileTab() {
   const handoffRef = useRef<View>(null);
   // Lets an upsell nudge scroll straight to the Pro card.
   const scrollRef = useRef<ScrollView>(null);
+  const tourScroll = useTourScroll('profile', scrollRef);
+  const careSpot = useTourTarget('pupfile-care');
   const { earned } = useCharms(user?.uid);
   const charmCount = CHARMS.filter((c) => earned.includes(c.id)).length;
   useEffect(() => {
@@ -479,6 +482,8 @@ export default function ProfileTab() {
       <Gingham />
       <ScrollView
         ref={scrollRef}
+        onScroll={tourScroll.onScroll}
+        scrollEventThrottle={tourScroll.scrollEventThrottle}
         contentContainerStyle={styles.content}
         // This page holds text boxes (reminders, quiz name, photo date, ...).
         // "handled" lets a button tap land while the keyboard is up instead of
@@ -690,6 +695,8 @@ export default function ProfileTab() {
           {(['about', 'dates', 'dogtype', 'care'] as const).map((key) => (
             <Pressable
               key={key}
+              ref={key === 'care' ? careSpot.ref : undefined}
+              onLayout={key === 'care' ? careSpot.onLayout : undefined}
               style={[styles.menuItem, section === key && styles.menuItemActive]}
               accessibilityRole="tab"
               accessibilityState={{ selected: section === key }}

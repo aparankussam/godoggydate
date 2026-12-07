@@ -28,6 +28,7 @@ import { getRenderablePhotos } from '../../lib/photos';
 import { CoverImage } from '../CoverPhotoEditor';
 import { PawIcon, StickerDog } from '../sticker';
 import { Glyph, PinkButton } from '../pack/kit';
+import { notifyTourPress, setTourTopKind, useTourTarget } from '../../lib/tourTargets';
 
 export type DropItem = { kind: 'dog'; dog: DiscoverDog; outside: string | null } | { kind: 'day'; event: PackDay };
 
@@ -56,6 +57,13 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
   const reduce = useReducedMotion();
   const card = useRef<TopCardRef>(null);
   const top = items[0];
+  // The tour spotlights the card, then WOOF (only ever on a dog, never an RSVP).
+  const cardSpot = useTourTarget('drop-card');
+  const woofSpot = useTourTarget(top?.kind === 'dog' ? 'drop-woof' : undefined);
+  useEffect(() => {
+    setTourTopKind(top?.kind ?? null);
+    return () => setTourTopKind(null);
+  }, [top?.kind]);
   if (!top) return null;
   const next = items[1];
   const name = top.kind === 'dog' ? top.dog.name : top.event.title;
@@ -63,7 +71,7 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
 
   return (
     <View>
-      <View style={{ height }}>
+      <View ref={cardSpot.ref} onLayout={cardSpot.onLayout} collapsable={false} style={{ height }}>
         {next && (
           <View
             key={keyOf(next)}
@@ -89,13 +97,17 @@ export default function DropStack({ items, total, km, onSwipe, onJoin, onHideDay
       </View>
       <View style={styles.buttons}>
         <Round icon="close" label={top.kind === 'dog' ? `Skip ${name}` : `Hide ${name} for today`} onPress={() => card.current?.act('pass')} />
-        <PinkButton
-          label={top.kind === 'dog' ? 'WOOF' : 'I’m in'}
-          icon={top.kind === 'dog' ? 'paw' : undefined}
-          accessibilityLabel={top.kind === 'dog' ? `WOOF at ${name}` : `I’m in for ${name}`}
-          onPress={() => card.current?.act('like')}
-          style={styles.main}
-        />
+        <View ref={woofSpot.ref} onLayout={woofSpot.onLayout} collapsable={false} style={styles.main}>
+          <PinkButton
+            label={top.kind === 'dog' ? 'WOOF' : 'I’m in'}
+            icon={top.kind === 'dog' ? 'paw' : undefined}
+            accessibilityLabel={top.kind === 'dog' ? `WOOF at ${name}` : `I’m in for ${name}`}
+            onPress={() => {
+              card.current?.act('like');
+              if (top.kind === 'dog') notifyTourPress('drop-woof');
+            }}
+          />
+        </View>
         <Round icon="card-account-details" label={`Details for ${name}`} onPress={() => { if (!card.current?.busy()) onDetails(top); }} />
       </View>
     </View>

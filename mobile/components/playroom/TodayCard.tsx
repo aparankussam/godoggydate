@@ -11,6 +11,7 @@ import { PaperButton, PinkButton, card } from '../pack/kit';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { CHARM_LIST, charmLabel, charmVoiceLine } from '../../../shared/charms';
 import type { Charm } from '../../lib/charms';
+import { useTourTarget } from '../../lib/tourTargets';
 
 const RING = 84;
 const RADIUS = 33;
@@ -36,11 +37,12 @@ export default function TodayCard({
   earned: string[];
 }) {
   const tried = CHARM_LIST.filter((c) => earned.includes(c.id)).length;
+  const barkleSpot = useTourTarget('play-barkle');
   return (
     <View style={[card.paper, styles.wrap]}>
       <Text style={styles.eyebrow}>Today in the Playroom</Text>
 
-      <View style={styles.barkleRow}>
+      <View ref={barkleSpot.ref} onLayout={barkleSpot.onLayout} collapsable={false} style={styles.barkleRow}>
         <Text style={styles.barkleTitle} numberOfLines={2}>{streakLine}</Text>
         <PaperButton small label="Play" onPress={onPlayBarkle} />
       </View>
