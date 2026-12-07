@@ -140,7 +140,7 @@ export default function FunPage() {
             {/* Zoomies: everything you play. Treat Lab: keepsakes you make and
                 share. Adventures: real-world quests. Every tile opens its own
                 page, same as the iPhone Playroom. */}
-            <ToyBox title="Zoomies" icon="tennis-ball" tint="bg-gold-light" layout="grid">
+            <ToyBox title="Zoomies" tourTarget="play-zoomies" icon="tennis-ball" tint="bg-gold-light" layout="grid">
               <ZoomieCard
                 label="Snoot Boop"
                 glyph="gesture-tap"
@@ -157,7 +157,7 @@ export default function FunPage() {
               <ZoomieCard label="Excuse Note" glyph="note-edit" glimpse="A “my dog ate it” note, made to share" isNew={!earned.includes('excuse')} href="/excuse" onClick={track('excuse')} />
             </ToyBox>
 
-            <ToyBox title="Treat Lab" icon="bone" tint="bg-kraft" layout="grid">
+            <ToyBox title="Treat Lab" tourTarget="play-treats" icon="bone" tint="bg-kraft" layout="grid">
               <ZoomieCard label="Wanted Poster" glyph="card-account-details-star" thumb={thumb} glimpse={`Make ${name} a wanted poster`} isNew={!earned.includes('wanted')} href="/app/fun/wanted" onClick={track('wanted')} />
               <ZoomieCard label="Trading card" glyph="card-account-details-star" thumb={thumb} glimpse={`Share ${name}’s card and public page`} isNew={!earned.includes('card')} href="/app/profile?share=1" onClick={track('card')} />
               <ZoomieCard label="Employee of the Month" glyph="medal" glimpse="A plaque for the office dog" isNew={!earned.includes('plaque')} href="/app/fun/plaque" onClick={track('plaque')} />

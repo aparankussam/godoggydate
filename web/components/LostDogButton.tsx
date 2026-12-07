@@ -27,6 +27,7 @@ export default function LostDogButton({ uid, dogName, compact, round }: {
       <Link
         href={href}
         onClick={track}
+        data-tour-target={round ? undefined : 'pupfile-siren'}
         aria-label={active ? `${dogName} is missing. Open the alert` : 'Report my dog lost'}
         className={`flex items-center gap-1.5 whitespace-nowrap rounded-full border-2 border-b-[3.5px] border-brown text-sm font-black ${
           round ? 'h-11 w-11 flex-none justify-center' : 'h-10 pl-2.5 pr-3.5'

@@ -21,6 +21,7 @@ import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
 import { Gingham, Glyph, type GlyphName, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../../components/pack/kit';
 import { useSession } from '../../lib/session';
+import { useTourScroll, useTourTarget } from '../../lib/tourTargets';
 import { listUpcomingPackDays } from '../../lib/packDay';
 import { listPackGroups } from '../../lib/packGroup';
 import { loadNewActivityCount, loadUpdates, onPostChanged, readSeenMap, readUpdatesSeen } from '../../lib/cityFeed';
@@ -75,6 +76,9 @@ export default function PackDaysTab() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [newTotal, setNewTotal] = useState(0);
   const scroll = useRef<ScrollView>(null);
+  const tourScroll = useTourScroll('pack', scroll);
+  // The tour hops across the three view tabs.
+  const viewSpots = { days: useTourTarget('pack-days'), feed: useTourTarget('pack-feed'), spots: useTourTarget('pack-spots') };
   const feedY = useRef(0);
   const gridEnd = useRef(0);
   const barHeight = useRef(62);
@@ -243,7 +247,7 @@ export default function PackDaysTab() {
       <View style={styles.body}>
       <ScrollView
         ref={scroll}
-        onScroll={handleScroll}
+        onScroll={(e) => { handleScroll(e); tourScroll.onScroll(e); }}
         scrollEventThrottle={16}
         contentContainerStyle={styles.content}
         keyboardShouldPersistTaps="handled"
@@ -264,6 +268,8 @@ export default function PackDaysTab() {
           {VIEWS.map((v) => (
             <Pressable
               key={v.id}
+              ref={viewSpots[v.id].ref}
+              onLayout={viewSpots[v.id].onLayout}
               onPress={() => setView(v.id)}
               accessibilityRole="tab"
               accessibilityState={{ selected: view === v.id }}

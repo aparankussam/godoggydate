@@ -1,12 +1,12 @@
 import { useEffect, useState, type ComponentProps } from 'react';
-import Animated, { cancelAnimation, Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withRepeat, withTiming } from 'react-native-reanimated';
 import { Tabs } from 'expo-router';
 import { StyleSheet, Text, View } from 'react-native';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts } from '../../constants/theme';
 import { useSession } from '../../lib/session';
 import { subscribeUnreadCount } from '../../lib/matches';
-import { hasSeenTour, markTourSeen, onTourReplay, type TourTab } from '../../lib/tour';
+import { hasSeenTour, isReplay, markTourSeen, onTourReplay, type TourTargetId } from '../../lib/tour';
+import { useTourTarget } from '../../lib/tourTargets';
 import AppTour from '../../components/AppTour';
 
 /** Live unread count for the Matches tab, like web's bottom-nav badge. */
@@ -39,39 +39,26 @@ const GLYPHS: Record<'discover' | 'pack' | 'matches' | 'playroom' | 'profile', G
   profile: 'dog',
 };
 
-/** A pink ring round the pill that breathes; still with Reduce Motion. */
-function TourRing() {
-  const reduce = useReducedMotion();
-  const pulse = useSharedValue(1);
-  useEffect(() => {
-    if (reduce) return undefined;
-    pulse.value = withRepeat(withTiming(0.35, { duration: 800, easing: Easing.inOut(Easing.ease) }), -1, true);
-    return () => cancelAnimation(pulse);
-  }, [reduce, pulse]);
-  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
-  return <Animated.View pointerEvents="none" style={[styles.tourRing, style]} />;
-}
-
 function TabIcon({
   glyph,
   label,
   focused,
   badge,
-  highlight,
+  tourTarget,
 }: {
   glyph: Glyph;
   label: string;
   focused: boolean;
   badge?: string | number;
-  /** The first-run tour is explaining this tab. */
-  highlight?: boolean;
+  /** The first-run tour points at this tab under this id. */
+  tourTarget?: TourTargetId;
 }) {
+  const spot = useTourTarget(tourTarget);
   // Selected = ink pill with a paper icon; otherwise a plain ink icon.
   const color = focused ? colors.paper : colors.ink;
   return (
-    <View style={styles.tabIcon}>
+    <View ref={spot.ref} style={styles.tabIcon} onLayout={spot.onLayout} collapsable={false}>
       <View style={[styles.pill, focused && styles.pillActive]}>
-        {highlight && <TourRing />}
         <MaterialCommunityIcons name={glyph} size={25} color={color} />
         {/* On the pill's top-right corner, so it never covers the icon. */}
         {badge !== undefined && (
@@ -122,7 +109,6 @@ export default function TabsLayout() {
   const matchesBadge = useUnreadMatchesBadge();
   const { user, profile } = useSession();
   const [tourOpen, setTourOpen] = useTourOpen();
-  const [tourTab, setTourTab] = useState<TourTab | null>(null);
 
   return (
     <View style={styles.root}>
@@ -149,7 +135,7 @@ export default function TabsLayout() {
             title: 'Discover',
             tabBarAccessibilityLabel: 'Discover',
             tabBarIcon: ({ focused }) => (
-              <TabIcon glyph={GLYPHS.discover} label="Discover" focused={focused} highlight={tourTab === 'discover'} />
+              <TabIcon glyph={GLYPHS.discover} label="Discover" focused={focused} />
             ),
           }}
         />
@@ -159,7 +145,7 @@ export default function TabsLayout() {
             title: 'Pack',
             tabBarAccessibilityLabel: 'Pack',
             tabBarIcon: ({ focused }) => (
-              <TabIcon glyph={GLYPHS.pack} label="Pack" focused={focused} highlight={tourTab === 'pack'} />
+              <TabIcon glyph={GLYPHS.pack} label="Pack" focused={focused} />
             ),
           }}
         />
@@ -169,7 +155,7 @@ export default function TabsLayout() {
             title: 'Matches',
             tabBarAccessibilityLabel: matchesBadge ? `Matches, ${matchesBadge} unread` : 'Matches',
             tabBarIcon: ({ focused }) => (
-              <TabIcon glyph={GLYPHS.matches} label="Matches" focused={focused} badge={matchesBadge} highlight={tourTab === 'matches'} />
+              <TabIcon glyph={GLYPHS.matches} label="Matches" focused={focused} badge={matchesBadge} tourTarget="tab-matches" />
             ),
           }}
         />
@@ -179,7 +165,7 @@ export default function TabsLayout() {
             title: 'Playroom',
             tabBarAccessibilityLabel: 'Playroom',
             tabBarIcon: ({ focused }) => (
-              <TabIcon glyph={GLYPHS.playroom} label="Playroom" focused={focused} highlight={tourTab === 'playroom'} />
+              <TabIcon glyph={GLYPHS.playroom} label="Playroom" focused={focused} />
             ),
           }}
         />
@@ -189,7 +175,7 @@ export default function TabsLayout() {
             title: 'Pupfile',
             tabBarAccessibilityLabel: 'Pupfile',
             tabBarIcon: ({ focused }) => (
-              <TabIcon glyph={GLYPHS.profile} label="Pupfile" focused={focused} highlight={tourTab === 'profile'} />
+              <TabIcon glyph={GLYPHS.profile} label="Pupfile" focused={focused} />
             ),
           }}
         />
@@ -199,8 +185,7 @@ export default function TabsLayout() {
           key={user.uid}
           uid={user.uid}
           dogName={profile?.name}
-          bottom={styles.tabBar.height + 10}
-          onStep={setTourTab}
+          replay={isReplay(user.uid)}
           onDone={() => setTourOpen(false)}
         />
       )}
@@ -232,16 +217,6 @@ const styles = StyleSheet.create({
   },
   pillActive: {
     backgroundColor: colors.ink,
-  },
-  tourRing: {
-    position: 'absolute',
-    top: -4,
-    bottom: -4,
-    left: -4,
-    right: -4,
-    borderRadius: 999,
-    borderWidth: 2.5,
-    borderColor: colors.primary,
   },
   label: {
     fontFamily: fonts.bold,

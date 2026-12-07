@@ -334,10 +334,10 @@ export default function HomePage() {
           <BrandLogo height={40} />
           <div className="text-center sm:text-left">
             <p className="text-sm font-semibold text-brown-mid">
-              © <CopyrightYear /> GoDoggyDate. Made for dogs everywhere.
+              © <CopyrightYear /> GoDoggyDate™. Made for dogs everywhere.
             </p>
             <p className="mt-1 text-xs font-semibold text-brown-mid">
-              GoDoggyDate is operated by GoBots LLC · <a href="https://gobotsai.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-brown">gobotsai.com</a>
+              GoDoggyDate is a trademark of GoBots LLC, which operates it · <a href="https://gobotsai.com" target="_blank" rel="noreferrer" className="underline underline-offset-2 hover:text-brown">gobotsai.com</a>
             </p>
           </div>
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm font-bold text-brown-mid">

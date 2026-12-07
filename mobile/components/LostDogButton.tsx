@@ -15,6 +15,7 @@ import { colors, fonts } from '../constants/theme';
 import { onMyActiveAlert, type LostAlert } from '../lib/lostDog';
 import { trackEvent } from '../lib/analytics';
 import SirenIcon from './SirenIcon';
+import { useTourTarget } from '../lib/tourTargets';
 
 // The tip shows until it is dismissed or the siren is tapped once.
 const HINT_KEY = 'lost_siren_hint_seen';
@@ -49,6 +50,8 @@ export default function LostDogButton({ uid, dogName, compact, where = 'pupfile'
 }) {
   const [active, setActive] = useState<LostAlert | null>(null);
   useEffect(() => onMyActiveAlert(uid, setActive), [uid]);
+  // The tour points at the Pupfile's siren.
+  const spot = useTourTarget(compact && where === 'pupfile' ? 'pupfile-siren' : undefined);
 
   const open = () => {
     trackEvent('lost_button_click', { where: compact ? where : 'neighbarkhood', active: !!active });
@@ -59,6 +62,8 @@ export default function LostDogButton({ uid, dogName, compact, where = 'pupfile'
   if (compact) {
     return (
       <Pressable
+        ref={spot.ref}
+        onLayout={spot.onLayout}
         onPress={open}
         accessibilityRole="button"
         accessibilityLabel={active ? `${dogName} is missing. Open the alert` : 'My dog is lost'}

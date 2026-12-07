@@ -4,7 +4,10 @@
 
 import { tourSeenKey, type TourTab } from '../../shared/tour';
 
-export { TOUR_STEPS, tourFinish, tourMove, tourWelcome, type PackView, type TourTab } from '../../shared/tour';
+export {
+  finale, stepPast, storyFill, TOUR_PAGES, TOUR_STOPS, tourFinish, tourWelcome, WOOF_STOP,
+  type PackView, type TourPage, type TourStop, type TourTab, type TourTargetId,
+} from '../../shared/tour';
 
 export const TOUR_HREF: Record<TourTab, string> = {
   discover: '/app',
@@ -16,6 +19,12 @@ export const TOUR_HREF: Record<TourTab, string> = {
 
 // Seen this page session, so Skip still sticks when storage is blocked.
 const seenThisSession = new Set<string>();
+// Asked for again from Pupfile settings: that run ends on the card, not WOOF.
+const replaying = new Set<string>();
+
+export function isReplay(uid: string): boolean {
+  return replaying.has(uid);
+}
 
 export function hasSeenTour(uid: string): boolean {
   if (seenThisSession.has(uid)) return true;
@@ -28,12 +37,14 @@ export function hasSeenTour(uid: string): boolean {
 
 export function markTourSeen(uid: string): void {
   seenThisSession.add(uid);
+  replaying.delete(uid);
   try { window.localStorage.setItem(tourSeenKey(uid), '1'); } catch { /* private window */ }
 }
 
 /** Clears the flag; the tour opens the next time Discover (/app) is shown. */
 export function replayTour(uid: string): void {
   seenThisSession.delete(uid);
+  replaying.add(uid);
   try { window.localStorage.removeItem(tourSeenKey(uid)); } catch { /* private window */ }
 }
 

@@ -1,6 +1,6 @@
 // web/components/SiteFooter.tsx
 // Shared footer for the public content and legal pages: © year (hydration-safe),
-// who operates the service (same wording as the Terms and Privacy Policy), and
+// who owns the name and operates the service (the Terms and Privacy Policy name the same LLC), and
 // the links people look for at the bottom of a page.
 
 import Link from 'next/link';
@@ -16,10 +16,10 @@ export default function SiteFooter({ note }: Props) {
     <footer className="border-t-[2.5px] border-brown bg-paper py-8">
       <div className="max-w-4xl mx-auto px-6 flex flex-col items-center gap-3 text-center">
         <p className="text-sm text-brown-mid">
-          © <CopyrightYear /> GoDoggyDate{note ? ` · ${note}` : ''}
+          © <CopyrightYear /> GoDoggyDate™{note ? ` · ${note}` : ''}
         </p>
         <p className="text-xs text-brown-mid">
-          GoDoggyDate is operated by GoBots LLC ·{' '}
+          GoDoggyDate is a trademark of GoBots LLC, which operates it ·{' '}
           <a href="https://gobotsai.com" target="_blank" rel="noreferrer" className="hover:text-brown transition-colors">
             gobotsai.com
           </a>

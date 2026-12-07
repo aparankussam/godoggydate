@@ -8,6 +8,8 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { Glyph, type GlyphName } from '../pack/kit';
 import Chevron from '../Chevron';
+import { useTourTarget } from '../../lib/tourTargets';
+import type { TourTargetId } from '../../lib/tour';
 
 const VISIBLE = 4;
 
@@ -18,16 +20,19 @@ interface Props {
   // 'grid' = 2-column cards (tilted like stickers); 'stack' = full-width rows.
   layout: 'grid' | 'stack';
   children: ReactNode;
+  /** The first-run tour spotlights the title row under this id. */
+  tourTarget?: TourTargetId;
 }
 
-export default function ToyBox({ title, icon, tint, layout, children }: Props) {
+export default function ToyBox({ title, icon, tint, layout, tourTarget, children }: Props) {
   const [all, setAll] = useState(false);
+  const spot = useTourTarget(tourTarget);
   const items = Children.toArray(children);
   const extra = items.length - VISIBLE;
   const shown = all ? items : items.slice(0, VISIBLE);
   return (
     <View style={[styles.box, { backgroundColor: tint }]}>
-      <View style={styles.head}>
+      <View ref={spot.ref} onLayout={spot.onLayout} collapsable={false} style={styles.head}>
         <View style={styles.icon}><Glyph name={icon} size={28} /></View>
         <Text style={styles.title} accessibilityRole="header">{title}</Text>
       </View>

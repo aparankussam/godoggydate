@@ -6,6 +6,7 @@
 
 import { Children, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '../icons';
+import type { TourTargetId } from '../../lib/tour';
 
 const VISIBLE = 4;
 
@@ -17,9 +18,11 @@ interface Props {
   // 'grid' = 2-column cards (tilted like stickers); 'stack' = full-width rows.
   layout: 'grid' | 'stack';
   children: ReactNode;
+  /** The first-run tour spotlights the title row under this id. */
+  tourTarget?: TourTargetId;
 }
 
-export default function ToyBox({ title, icon, tint, layout, children }: Props) {
+export default function ToyBox({ title, icon, tint, layout, tourTarget, children }: Props) {
   const [all, setAll] = useState(false);
   const items = Children.toArray(children);
   const extra = items.length - VISIBLE;
@@ -30,7 +33,7 @@ export default function ToyBox({ title, icon, tint, layout, children }: Props) {
       : 'space-y-2.5';
   return (
     <section className={`rounded-[1.5rem] border-2 border-brown p-3.5 shadow-[0_6px_0_rgba(42,31,74,0.14)] ${tint}`}>
-      <h2 className="mb-3 flex items-center gap-2 font-display text-[26px] leading-none text-brown">
+      <h2 data-tour-target={tourTarget} className="mb-3 flex items-center gap-2 font-display text-[26px] leading-none text-brown">
         <Icon name={icon} size={28} className="-rotate-6" />
         {title}
       </h2>
