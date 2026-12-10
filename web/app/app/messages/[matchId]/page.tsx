@@ -1600,6 +1600,8 @@ export default function ChatPage() {
         />
         <button
           onClick={() => sendMessage(chatInput)}
+          // Keeps focus in the box, so the phone keyboard stays up between messages.
+          onMouseDown={(e) => e.preventDefault()}
           disabled={!chatInput.trim() || sending || !canChat}
           className="btn-secondary !p-0 pb-0.5 w-[46px] h-[46px] flex items-center justify-center disabled:opacity-40 shrink-0"
           aria-label="Send"
