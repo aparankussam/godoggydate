@@ -1192,6 +1192,7 @@ export default function ChatScreen() {
               }}
               scrollEventThrottle={100}
               keyboardShouldPersistTaps="handled"
+              keyboardDismissMode="on-drag"
               // Loading earlier messages adds rows ABOVE what's on screen; this
               // keeps the message you were reading where it was. Index 1 skips
               // the "Load earlier" header.
@@ -1397,8 +1398,9 @@ export default function ChatScreen() {
                   placeholder={`Message ${dogName}…`}
                   placeholderTextColor={colors.brownLight}
                   multiline
-                  // Web (preview) only: one row to start, like iOS. Android/iOS grow anyway.
-                  numberOfLines={1}
+                  // Web (preview) only: one row to start. On iOS numberOfLines caps the
+                  // box's height, so a long message scrolled inside it and clipped.
+                  numberOfLines={Platform.OS === 'web' ? 1 : undefined}
                   maxLength={MAX_MESSAGE_LENGTH}
                   returnKeyType="send"
                   // A multiline TextInput defaults to submitBehavior 'newline': the
