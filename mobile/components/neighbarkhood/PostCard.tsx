@@ -90,6 +90,8 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const [gone, setGone] = useState(false); // deleted or blocked: hidden even if the reload fails
   const [chat, setChat] = useState<CityChat | null>(null); // the poster's current pick
   const savingRef = useRef(false); // state alone lets a same-frame double tap through
+  // Set while an answer saves: a tap meanwhile shows at once and is sent after it (undefined: none).
+  const answering = useRef<{ next?: ResponseKind | null } | null>(null);
   const saves = useRef(0); // bumped as a save starts and ends: reads begun before either are stale
   const latestPost = useRef(post); // a reload during a save may replace the prop
 
@@ -155,10 +157,11 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
   const replyCount = blocked.size ? 0 : post.replyCount; // the count includes replies a member with blocks may not see
   const barButton = { small: true, lines: 3, maxTextScale: 1.5 };
 
-  function startSave() {
+  /** `hold`: grey out the buttons until it ends. An answer doesn't: it shows at once. */
+  function startSave(hold = true) {
     savingRef.current = true;
     saves.current += 1;
-    setSaving(true);
+    if (hold) setSaving(true);
   }
 
   function endSave() {
@@ -188,24 +191,43 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
     else if (fresh) publish(fresh);
   }
 
+  /** Shown at once, saved in the background. Taps during a save are shown too,
+   *  and only the last one is sent after it, so the button never waits. */
   async function answer(kind: ResponseKind) {
-    if (!answers || savingRef.current) return;
-    startSave();
+    // An ending in progress holds the card.
+    if (!answers || (savingRef.current && !answering.current)) return;
     const next = answers.mine === kind ? null : kind;
-    const nextCounts = applyResponse(counts, answers.mine, next);
     const others = answers.names.filter((n) => n.uid !== uid);
     const everyoneSees = options.find((o) => o.kind === next)?.visibility === 'everyone';
-    setCounts(nextCounts);
+    setCounts(applyResponse(counts, answers.mine, next));
     setAnswers({ mine: next, names: next && everyoneSees ? [...others, { uid, kind: next }] : others });
-    const error = await respondCityPost(post.id, next);
+    if (answering.current) {
+      answering.current.next = next;
+      return;
+    }
+    const queued: { next?: ResponseKind | null } = {};
+    answering.current = queued;
+    startSave(false);
+    const before = { counts, mine: answers.mine };
+    let sent = next;
+    let error = await respondCityPost(post.id, sent);
+    while (!error && queued.next !== undefined) {
+      const want = queued.next;
+      queued.next = undefined;
+      if (want !== sent) {
+        sent = want;
+        error = await respondCityPost(post.id, sent);
+      }
+    }
+    answering.current = null;
     if (error) {
-      setCounts(counts);
+      setCounts(before.counts);
       setAnswers(null); // unknown until read again
       Alert.alert('That didn’t go through', error);
       await resync();
     } else {
       endSave();
-      publish({ ...latestPost.current, responseCounts: nextCounts });
+      publish({ ...latestPost.current, responseCounts: applyResponse(before.counts, before.mine, sent) });
     }
   }
 

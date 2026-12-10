@@ -37,6 +37,9 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
   const [menuFor, setMenuFor] = useState<{ reply: CityReply; name: string } | null>(null);
   const [justBlocked, setJustBlocked] = useState<string[]>([]); // hidden even if the reload fails
   const sendingRef = useRef(false); // state alone lets a same-frame double tap through
+  const pendingRef = useRef<CityReply[]>([]); // sent but not saved yet: kept on screen through reloads
+  const sendQueue = useRef<Promise<void>>(Promise.resolve()); // replies go out one at a time, in order
+  const lastSend = useRef({ value: '', at: 0 });
 
   useEffect(() => {
     let active = true; // a newer read, after a save, wins
@@ -45,7 +48,7 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     loadReplies(post.id, blocked, post.past)
       .then((rows) => {
         if (!active) return;
-        setReplies(rows);
+        setReplies([...rows, ...pendingRef.current]);
         // Read only as far as what is on screen: a later reply stays new.
         markTargetSeen(post.id, readUpTo(startedAt, rows.map((r) => r.createdAtMs)));
       })
@@ -62,41 +65,49 @@ export default function Replies({ post, uid, blocked, canReply, onChanged }: Rep
     return () => { active = false; };
   }, [replierUids]);
 
-  /** One send or removal at a time. Re-reads afterwards, also after a refusal:
-   *  the post may have ended, or the save may have landed. */
-  async function change(save: () => Promise<string | null>, onSaved?: () => void, onFailed?: () => void) {
-    if (sendingRef.current) return;
-    sendingRef.current = true;
-    setBusy(true);
-    const error = await save();
-    // The send is over: the re-read below runs without holding the box shut.
-    sendingRef.current = false;
-    setBusy(false);
-    if (error) {
-      Alert.alert('That didn’t go through', error);
-      onFailed?.();
-    } else onSaved?.();
-    const fresh = await loadPost(post.id).catch(() => undefined);
+  /** Re-reads after a save, also after a refusal: the post may have ended, or
+   *  the save may have landed. The reply list first, so a read begun before the
+   *  save can't hide a new reply. */
+  async function refresh() {
     setVersion((v) => v + 1);
+    const fresh = await loadPost(post.id).catch(() => undefined);
     if (fresh !== undefined) emitPostChanged(post.id, fresh && canSeePost(fresh, uid, Date.now()) ? fresh : null);
     onChanged(fresh ?? undefined);
   }
 
-  function send(value: string) {
+  /** One removal at a time. */
+  async function change(save: () => Promise<string | null>) {
     if (sendingRef.current) return;
-    // Shown at once, then swapped for the saved reply by the re-read after the save.
-    const pending: CityReply = { id: `pending-${Date.now()}`, uid, dogName: 'You', text: value.trim(), createdAtMs: Date.now() };
+    sendingRef.current = true;
+    setBusy(true);
+    const error = await save();
+    sendingRef.current = false;
+    setBusy(false);
+    if (error) Alert.alert('That didn’t go through', error);
+    await refresh();
+  }
+
+  /** Shown at once and sent in the background, so the box is free for the next one. */
+  function send(value: string) {
+    // The box clears on the next render: a same-frame second tap would send it twice.
+    const now = Date.now();
+    if (lastSend.current.value === value && now - lastSend.current.at < 1000) return;
+    lastSend.current = { value, at: now };
+    const pending: CityReply = { id: `pending-${now}-${pendingRef.current.length}`, uid, dogName: 'You', text: value.trim(), createdAtMs: now };
+    pendingRef.current = [...pendingRef.current, pending];
     setReplies((rows) => rows && [...rows, pending]);
     // Clears the box only if it still holds what was sent; a refusal puts it back.
-    setText((now) => (now === value ? '' : now));
-    void change(
-      () => replyCityPost(post.id, value),
-      undefined,
-      () => {
+    setText((t) => (t === value ? '' : t));
+    sendQueue.current = sendQueue.current.then(async () => {
+      const error = await replyCityPost(post.id, value);
+      pendingRef.current = pendingRef.current.filter((r) => r.id !== pending.id);
+      if (error) {
         setReplies((rows) => rows && rows.filter((r) => r.id !== pending.id));
-        setText((now) => now || value);
-      },
-    );
+        setText((t) => t || value);
+        Alert.alert('That didn’t go through', error);
+      }
+      if (!pendingRef.current.length) await refresh(); // after the last send only
+    }).catch((e) => console.warn('Reply send failed:', e));
   }
 
   const open = !post.closedAtMs && !post.claimed && isPostLive(post, Date.now());
