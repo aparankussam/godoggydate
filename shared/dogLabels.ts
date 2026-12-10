@@ -10,9 +10,11 @@ export function dogSizeLabel(size?: string | null): string | undefined {
   return size ? SIZE_WORDS[size] ?? size : undefined;
 }
 
-/** "Dachshund · puppy · Small · Male": the Pupfile header line, same on web and app. */
+/** "Dachshund · Puppy · Small · Male": the Pupfile header line, same on web and app. */
 export function dogSummaryLine(p: { breed?: string; age?: string; size?: string; sex?: string }): string {
-  return [p.breed, p.age, dogSizeLabel(p.size), p.sex ? SEX_WORDS[p.sex] ?? p.sex : undefined].filter(Boolean).join(' · ');
+  // Age is stored lower-case; every other word on the line is capitalised.
+  const age = p.age ? p.age[0].toUpperCase() + p.age.slice(1) : undefined;
+  return [p.breed, age, dogSizeLabel(p.size), p.sex ? SEX_WORDS[p.sex] ?? p.sex : undefined].filter(Boolean).join(' · ');
 }
 
 // One rating is one owner's one afternoon: "0% would meet again" off a single

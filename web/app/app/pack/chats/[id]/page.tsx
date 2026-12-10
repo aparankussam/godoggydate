@@ -246,7 +246,7 @@ export default function CityChatPage({ params }: { params: { id: string } }) {
 
   return (
     // The whole screen, like a match thread: AppLayoutShell drops the tab bar here.
-    <div className="flex h-screen h-dvh flex-col bg-sky bg-gingham">
+    <div className="flex h-dvh flex-col bg-sky bg-gingham">
       <div className="mx-auto flex min-h-0 w-full max-w-xl flex-1 flex-col">
         <header className="flex min-h-[56px] items-center gap-2 px-4 py-1.5">
           <Link

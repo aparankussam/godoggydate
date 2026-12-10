@@ -179,10 +179,18 @@ export default function DiscoverTab() {
     setSniffing(on);
   }, []);
 
+  // Only while Discover is on screen: the tab stays mounted, so finishing the
+  // Pupfile used to pop the system prompt over the Pupfile tab with no context.
+  const [onScreen, setOnScreen] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setOnScreen(true);
+    return () => setOnScreen(false);
+  }, []));
+
   // Ask for approximate location once per session if the dog profile has none stored.
   // Persists rounded coords to the user's own dog doc; respects denial silently.
   useEffect(() => {
-    if (!user || !profileComplete || !profile) return;
+    if (!user || !profileComplete || !profile || !onScreen) return;
     if (locationRequestedRef.current) return;
     const alreadyHasCoords =
       typeof profile.lat === 'number' && typeof profile.lng === 'number';
@@ -209,7 +217,7 @@ export default function DiscoverTab() {
       .catch(() => {
         setLocationStatus('unavailable');
       });
-  }, [profile, profileComplete, saveProfile, user]);
+  }, [onScreen, profile, profileComplete, saveProfile, user]);
 
   const loadDeck = useCallback(
     async (mode: DeckLoadMode) => {
@@ -700,7 +708,7 @@ export default function DiscoverTab() {
       )}
 
       {undoOffer && (
-        <View style={[styles.undoBar, showCards && styles.undoBarAboveTray]}>
+        <View style={[styles.undoBar, showCards ? styles.undoBarOverPhoto : styles.undoBarLow]}>
           <Text style={styles.undoText} numberOfLines={2}>Skipped {undoOffer.dog.name}</Text>
           <Pressable
             style={({ pressed }) => [styles.undoBtn, pressed && styles.pressed, undoing === undoOffer && styles.undoBusy]}
@@ -986,7 +994,6 @@ const styles = StyleSheet.create({
 
   undoBar: {
     position: 'absolute',
-    bottom: 12,
     left: 16,
     right: 16,
     zIndex: 20,
@@ -1006,8 +1013,9 @@ const styles = StyleSheet.create({
     shadowRadius: 0,
     elevation: 6,
   },
-  // Clear of the Skip / WOOF tray and its helper line.
-  undoBarAboveTray: { bottom: 92 },
+  undoBarLow: { bottom: 12 },
+  // Over the top of the card's photo: lower down it hid the dog's details.
+  undoBarOverPhoto: { top: 64 },
   undoText: { flex: 1, fontFamily: fonts.black, fontSize: 14, color: colors.ink },
   undoBtn: {
     minHeight: 44,

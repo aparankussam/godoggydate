@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { dogAboutText, dogSizeLabel, dogSummaryLine, showsMeetAgain } from './dogLabels.ts';
 
 test('size and sex are spelled out, so M never reads as a size', () => {
-  assert.equal(dogSummaryLine({ breed: 'Dachshund', age: 'puppy', size: 'S', sex: 'M' }), 'Dachshund · puppy · Small · Male');
+  assert.equal(dogSummaryLine({ breed: 'Dachshund', age: 'puppy', size: 'S', sex: 'M' }), 'Dachshund · Puppy · Small · Male');
   assert.equal(dogSummaryLine({ breed: 'Lab', size: 'M', sex: 'F' }), 'Lab · Medium · Female');
   assert.equal(dogSizeLabel('XL'), 'XL');
   assert.equal(dogSizeLabel(undefined), undefined);

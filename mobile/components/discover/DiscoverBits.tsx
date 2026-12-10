@@ -54,6 +54,8 @@ export function playsLine(dog: Pick<DiscoverDog, 'playStyles' | 'temperament'>):
   return [...(dog.playStyles ?? []).slice(0, 2), ...(dog.temperament ?? []).slice(0, 1).map(temperamentLabel)]
     .map(plain)
     .filter(Boolean)
+    // Play styles are stored lower-case ("explorer"); the temperament word is not.
+    .map((w) => w[0].toUpperCase() + w.slice(1))
     .join(' · ');
 }
 

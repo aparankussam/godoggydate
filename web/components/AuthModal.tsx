@@ -535,8 +535,8 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
           {process.env.NEXT_PUBLIC_USE_EMULATORS === '1' && (
             <form onSubmit={handleTestSignIn} className="w-full flex flex-col gap-2 rounded-2xl border-2 border-dashed border-brown p-3">
               <p className="text-xs font-bold text-brown">Emulator test sign-in (local only)</p>
-              <input name="email" type="email" required placeholder="email" aria-label="Test email" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-sm" />
-              <input name="password" type="password" required placeholder="password" aria-label="Test password" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-sm" />
+              <input name="email" type="email" required placeholder="email" aria-label="Test email" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-base" />
+              <input name="password" type="password" required placeholder="password" aria-label="Test password" autoComplete="off" className="rounded-xl border-2 border-border px-3 py-2 text-base" />
               <button type="submit" className="btn-secondary min-h-[44px] text-sm">Sign in as test member</button>
             </form>
           )}

@@ -3,7 +3,7 @@
 // overlay in web/components/SwipeStack.tsx: the photo with the next one as a
 // taped mini polaroid, name + place ticket + facts, the dog's Vibe Check bio,
 // the expanded fit panel ("Compatible on what owners shared"), the owner's
-// prompt answers as sticky notes, Plays / Is chips, energy and member-since, and
+// prompt answers as sticky notes, play style and personality chips, energy and member-since, and
 // the full trust block. Skip and WOOF stay reachable at the bottom.
 
 import { useState } from 'react';
@@ -98,8 +98,8 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
   const tone = fitTone(dog.compat);
   const prompts = dog.prompts.filter((p) => p.answer?.trim());
   const chipGroups = [
-    { label: 'Plays', items: dog.playStyles.map(sentenceCase) },
-    { label: 'Is', items: uniqueTemperament(dog.temperament ?? []) },
+    { label: 'Play style', items: dog.playStyles.map(sentenceCase) },
+    { label: 'Personality', items: uniqueTemperament(dog.temperament ?? []) },
   ].filter((g) => g.items.length > 0);
 
   return (
@@ -264,7 +264,7 @@ function DetailsBody({ dog, onClose, onLike, onPass, onReport }: Props & { dog: 
                 </View>
               )}
 
-              {/* Plays / Is */}
+              {/* Play style / Personality */}
               {chipGroups.length > 0 && (
                 <View style={styles.chipGroups}>
                   {chipGroups.map((g) => (
@@ -477,8 +477,9 @@ const styles = StyleSheet.create({
   noteAnswer: { fontFamily: fonts.hand, fontSize: 24, lineHeight: 27, color: colors.ink, marginTop: 2 },
 
   chipGroups: { gap: 8 },
-  chipGroup: { flexDirection: 'row', alignItems: 'flex-start', gap: 6 },
-  chipGroupLabel: { width: 40, paddingTop: 6, fontFamily: fonts.black, fontSize: 12, color: colors.brownMid },
+  // Label above the chips: a 40pt column broke "Personality" mid-word.
+  chipGroup: { gap: 6 },
+  chipGroupLabel: { fontFamily: fonts.black, fontSize: 12, color: colors.brownMid },
   chips: { flex: 1, flexDirection: 'row', flexWrap: 'wrap', gap: 6 },
   chip: {
     borderRadius: 999,

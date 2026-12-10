@@ -781,7 +781,7 @@ export default function ProfileEditor({
       </Text>
       <Text style={styles.subtitle}>
         {profileIsComplete
-          ? 'Update photos, details, and play preferences for your returning profile.'
+          ? 'Update photos, details and play preferences.'
           : hasExistingProfile
             ? 'Your profile is saved, but a few required details are still missing before discovery unlocks.'
             : 'Add your dog’s photos and a few details to get started.'}
