@@ -1059,8 +1059,10 @@ export default function ChatPage() {
     );
   };
 
+  // h-dvh only: a 100vh fallback won the cascade and made the page taller than
+  // iPhone Safari's visible area, so the message box sat under its toolbar.
   return (
-    <div className="flex flex-col h-screen h-dvh bg-sky bg-gingham">
+    <div className="flex flex-col h-dvh bg-sky bg-gingham">
 
       {showRatingModal && (
         <PlaydateRatingModal
@@ -1571,12 +1573,13 @@ export default function ChatPage() {
           {CONTENT_FILTER_MESSAGE}
         </p>
       )}
-      <div className="shrink-0 flex gap-2.5 px-3.5 pt-1.5 pb-3 bg-cream pb-safe w-full lg:max-w-3xl lg:mx-auto">
+      <div className="shrink-0 flex gap-2.5 px-3.5 pt-1.5 pb-[calc(0.75rem+env(safe-area-inset-bottom))] bg-cream w-full lg:max-w-3xl lg:mx-auto">
         <input
           ref={inputRef}
           onFocus={() => setInputFocused(true)}
           onBlur={() => setInputFocused(false)}
-          className="flex-1 min-w-0 min-h-[46px] bg-[#FFFDF6] rounded-full px-4 text-[15px] font-extrabold text-brown placeholder:text-brown-light placeholder:font-extrabold outline-none border-2 border-brown shadow-[inset_0_2px_0_rgba(42,31,74,0.08)] focus:ring-2 focus:ring-primary"
+          // 16px: iPhone Safari zooms the page on focus for anything smaller.
+          className="flex-1 min-w-0 min-h-[46px] bg-[#FFFDF6] rounded-full px-4 text-base font-extrabold text-brown placeholder:text-brown-light placeholder:font-extrabold outline-none border-2 border-brown shadow-[inset_0_2px_0_rgba(42,31,74,0.08)] focus:ring-2 focus:ring-primary"
           placeholder={`Message ${dogName}…`}
           value={chatInput}
           aria-invalid={contentError === 'message'}
