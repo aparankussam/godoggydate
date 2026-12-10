@@ -131,7 +131,8 @@ export default function MatchesTab() {
       <StickerHeader title="Matches" large style={styles.header} />
       {list.length > 0 && !error && (
         <Text style={styles.subtitle}>
-          {list.length} {list.length === 1 ? 'dog wants' : 'dogs want'} to meet yours
+          {/* Every row is already a match, so "wants to meet yours" read as a new request. */}
+          {list.length} {list.length === 1 ? 'match' : 'matches'} so far
         </Text>
       )}
 
@@ -243,7 +244,8 @@ export default function MatchesTab() {
                         quiet && styles.lastMessageNew,
                         match.unread && styles.lastMessageBold,
                       ]}
-                      numberOfLines={1}
+                      // Two lines: one cut "Open chat and say hello" to "say h…" on a phone.
+                      numberOfLines={2}
                     >
                       {previewLine(match, user.uid)}
                     </Text>

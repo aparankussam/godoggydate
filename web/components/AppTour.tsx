@@ -37,7 +37,8 @@ const WOOF: Stop = { ...WOOF_STOP, tab: 'discover', page: TOUR_PAGES.length - 1,
 const PAD = 6; // breathing room round the spotlit element
 const GAP = 14; // bubble to spotlight, arrow included
 const EDGE = 12;
-const WIDTH = { small: 240, large: 340 } as const;
+// 280: Skip, Back and Next fit on one row inside the border.
+const WIDTH = { small: 280, large: 340 } as const;
 const MISSING_AFTER = 1500; // ms on the page before an absent target counts as missing
 // The rotated square's two outer edges carry the bubble's cream outline.
 const ARROW_EDGES = { above: 'border-b-2 border-r-2', below: 'border-t-2 border-l-2', right: 'border-b-2 border-l-2' } as const;
@@ -85,7 +86,8 @@ function place(hole: Rect | null, vw: number, vh: number, wanted: number, tipH: 
   if (preferAbove && !fitsAbove && fitsBelow) side = 'below';
   else if (!preferAbove && !fitsBelow && fitsAbove) side = 'above';
   else if (!fitsAbove && !fitsBelow && canOver) side = 'over';
-  if (side === 'over') return { tip: { width, left, bottom: vh - (hole.top + hole.height) + 12 }, arrow: null, side };
+  // Pinned to the screen's foot, not the card's: inside the card it hid the dog's face.
+  if (side === 'over') return { tip: { width, left, bottom: EDGE }, arrow: null, side };
   return side === 'above'
     ? { tip: { width, left, bottom: vh - hole.top + GAP }, arrow: { left: arrowLeft, bottom: -8 }, side }
     : { tip: { width, left, top: hole.top + hole.height + GAP }, arrow: { left: arrowLeft, top: -8 }, side };
@@ -342,19 +344,6 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
         </span>
       ))}
 
-      {/* The story bar: one segment per page, filling in parts. */}
-      {index > 0 && (
-        <div className="absolute inset-x-0 top-0 px-3 pt-[calc(0.75rem+env(safe-area-inset-top))] lg:left-[16rem] lg:px-6">
-          <div aria-hidden="true" className="mx-auto flex max-w-2xl gap-1">
-            {TOUR_PAGES.map((p, i) => (
-              <span key={p.tab} className="h-1 flex-1 overflow-hidden rounded-full bg-cream/30">
-                <span className="tour-segment block h-full rounded-full bg-cream" style={{ width: `${fill[i] * 100}%` }} />
-              </span>
-            ))}
-          </div>
-        </div>
-      )}
-
       {!pending && (
         <div
           ref={tipRef}
@@ -367,6 +356,16 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
         >
           {arrow && side && side !== 'over' && (
             <span aria-hidden="true" className={`absolute h-3.5 w-3.5 rotate-45 border-cream bg-brown ${ARROW_EDGES[side]}`} style={arrow} />
+          )}
+          {/* The story bar: one segment per page, filling in parts. In the bubble, so it never covers the page. */}
+          {index > 0 && (
+            <div aria-hidden="true" className="mb-3 flex gap-1">
+              {TOUR_PAGES.map((p, i) => (
+                <span key={p.tab} className="h-1 flex-1 overflow-hidden rounded-full bg-cream/30">
+                  <span className="tour-segment block h-full rounded-full bg-cream" style={{ width: `${fill[i] * 100}%` }} />
+                </span>
+              ))}
+            </div>
           )}
           <div key={`${index}-${ending ?? ''}`} className="animate-tour-in">
             {isWelcome && welcome.tag && (
@@ -384,7 +383,7 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
             <p id="app-tour-body" aria-live="polite" className="mt-1.5 text-[15px] leading-snug text-cream/90">
               {body}
             </p>
-            {isWoof && <p className="sr-only">Tap WOOF, or press Skip.</p>}
+            {isWoof && <p className="sr-only">Tap WOOF, or press Done.</p>}
           </div>
 
           <div className="mt-4 flex items-center gap-2">
@@ -395,7 +394,8 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
                 onClick={() => finish(true)}
                 className="min-h-[44px] px-2 text-sm font-extrabold text-cream/80 underline underline-offset-2 hover:text-cream"
               >
-                {isWelcome ? 'Not now' : 'Skip'}
+                {/* At WOOF, "Skip" read as quitting; this ends the tour without liking anyone. */}
+                {isWelcome ? 'Not now' : isWoof ? 'Done' : 'Skip'}
               </button>
             )}
             <span className="flex-1" />

@@ -804,6 +804,8 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
   // other requirement was in fact met. Count every selected photo, local or
   // uploaded — the local ones upload for real on submit either way.
   const photosForCheck = Array(photos.length).fill('_placeholder_');
+  // Editing a dog that was already finished: no first-time "set up" wording.
+  const editing = !!initialProfile && isProfileComplete(initialProfile);
 
   const complete = isProfileComplete({
     name: name.trim(),
@@ -945,9 +947,11 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
   return (
     <div className="flex min-h-[80vh] flex-col items-center justify-start px-6 py-8">
       <p className="mb-3 text-4xl">🐾</p>
-      <h2 className="mb-1 font-display text-3xl text-brown">Set up your dog&apos;s profile</h2>
+      <h2 className="mb-1 font-display text-3xl text-brown">
+        {initialProfile && editing ? `Edit ${initialProfile.name || 'your dog'}’s Pupfile` : <>Set up your dog&apos;s profile</>}
+      </h2>
       <p className="mb-4 text-center text-sm font-semibold text-brown">
-        Helps us find the right matches for your pup.
+        {editing ? 'Change anything, then save.' : 'Helps us find the right matches for your pup.'}
       </p>
 
       <div className="card mb-6 w-full max-w-sm px-4 py-3">
@@ -986,7 +990,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
                   <button
                     type="button"
                     onClick={() => removePhoto(photo.id)}
-                    className="absolute right-0 top-0 flex h-10 w-10 items-center justify-center text-sm text-white"
+                    className="absolute right-0 top-0 flex h-11 w-11 items-center justify-center text-sm text-white"
                     aria-label={`Remove photo ${index + 1}`}
                   >
                     <span className="flex h-7 w-7 items-center justify-center rounded-full bg-black/55">×</span>
@@ -1628,6 +1632,8 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
             ? 'Uploading photos…'
             : saving
             ? 'Saving…'
+            : complete && editing
+            ? 'Save changes'
             : complete
             ? 'Save & Start Swiping 🐾'
             : 'Save Profile'}

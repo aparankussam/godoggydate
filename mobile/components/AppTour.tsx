@@ -110,7 +110,7 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
     if (pending) return;
     const page = step && !isWoof ? TOUR_PAGES[step.page] : null;
     const where = page && step ? `Page ${step.page + 1} of ${TOUR_PAGES.length}, stop ${step.part + 1} of ${page.stops.length}. ` : '';
-    const how = isWoof ? ' Tap WOOF, or press Skip.' : '';
+    const how = isWoof ? ' Tap WOOF, or press Done.' : '';
     AccessibilityInfo.announceForAccessibility(`${where}${title}. ${body}${how}`);
     // Once per stop, not again when the founding number arrives.
   }, [index, ending]);
@@ -348,8 +348,8 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
             <View style={styles.row}>
               {/* Skip lives here, not up top, where it would cover the screen's own buttons. */}
               {!isCard && (
-                <Pressable onPress={() => finish(true)} accessibilityRole="button" accessibilityLabel={isWelcome ? 'Not now, skip the tour' : 'Skip the tour'} style={styles.skip} hitSlop={8}>
-                  <Text style={styles.notNow} maxFontSizeMultiplier={TEXT_SCALE}>{isWelcome ? 'Not now' : 'Skip'}</Text>
+                <Pressable onPress={() => finish(true)} accessibilityRole="button" accessibilityLabel={isWelcome ? 'Not now, skip the tour' : isWoof ? 'Done, close the tour' : 'Skip the tour'} style={styles.skip} hitSlop={8}>
+                  <Text style={styles.notNow} maxFontSizeMultiplier={TEXT_SCALE}>{isWelcome ? 'Not now' : isWoof ? 'Done' : 'Skip'}</Text>
                 </Pressable>
               )}
               <View style={styles.spacer} />
