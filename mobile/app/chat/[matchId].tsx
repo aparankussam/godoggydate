@@ -210,6 +210,11 @@ export default function ChatScreen() {
   const [counterOfId, setCounterOfId] = useState<string | null>(null);
   // The message box has focus (keyboard up): the Heads-Up card folds to its header.
   const [inputFocused, setInputFocused] = useState(false);
+  // The keyboard avoider sits below the header, but measures the keyboard
+  // against its parent's top. Without the page's screen offset it lifted the
+  // composer ~124pt too little, and the keyboard covered the message box.
+  const pageRef = useRef<View>(null);
+  const [pageTop, setPageTop] = useState(0);
   const [matchMissing, setMatchMissing] = useState(false);
   // False until the match doc's listener first answers, so a chat that is
   // open doesn't flash the locked screen while access is still unknown.
@@ -1059,7 +1064,11 @@ export default function ChatScreen() {
         </Pressable>
       </View>
 
-      <View style={styles.page}>
+      <View
+        ref={pageRef}
+        style={styles.page}
+        onLayout={() => pageRef.current?.measureInWindow((_x, y) => setPageTop(y))}
+      >
         <SkyBackground />
         {!resolvedMatchId ? (
           <View style={styles.emptyChat}>
@@ -1154,7 +1163,7 @@ export default function ChatScreen() {
           <KeyboardAvoidingView
             style={{ flex: 1 }}
             behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-            keyboardVerticalOffset={0}
+            keyboardVerticalOffset={Platform.OS === 'ios' ? pageTop : 0}
           >
             {memoryCardStars !== null && (
               <View style={styles.memoryCardWrap}>
@@ -1196,7 +1205,8 @@ export default function ChatScreen() {
               // Loading earlier messages adds rows ABOVE what's on screen; this
               // keeps the message you were reading where it was. Index 1 skips
               // the "Load earlier" header.
-              maintainVisibleContentPosition={{ minIndexForVisible: 1 }}
+              // Off while empty: it shifted the "say hi" text off screen when the keyboard opened.
+              maintainVisibleContentPosition={messages.length > 0 ? { minIndexForVisible: 1 } : undefined}
               ListHeaderComponent={
                 hasOlder ? (
                   <SecondaryButton
@@ -1242,8 +1252,9 @@ export default function ChatScreen() {
               ]}
               showsVerticalScrollIndicator={false}
               ListEmptyComponent={
-                <View style={styles.emptyChat}>
-                  <StickerDog size={84} label={`A drawn sticker dog standing in for ${dogName}`} />
+                <View style={[styles.emptyChat, inputFocused && styles.emptyChatTyping]}>
+                  {/* With the keyboard up there's no room: the sticker pushed the words under the box. */}
+                  {!inputFocused && <StickerDog size={84} label={`A drawn sticker dog standing in for ${dogName}`} />}
                   <Text style={styles.emptyChatTitle}>Someone has to text first</Text>
                   <Text style={styles.emptyChatText}>
                     And dogs can’t type, so it’s on you. Say hi to {dogName}.
@@ -1579,6 +1590,7 @@ const styles = StyleSheet.create({
     paddingVertical: 40,
     gap: 10,
   },
+  emptyChatTyping: { paddingVertical: 12 },
   emptyChatTitle: { fontFamily: fonts.display, fontSize: 28, lineHeight: 31, color: colors.ink, textAlign: 'center' },
   emptyChatText: {
     fontFamily: fonts.bold,
