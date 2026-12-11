@@ -72,6 +72,9 @@ export default function FlyerPreview({ draft, dogName, dogPhoto, city, now, acce
           <input type="checkbox" checked={accepted} onChange={(e) => onAccept(e.target.checked)} className="mt-0.5 h-6 w-6 flex-none accent-[#2A1F4A]" />
           <span>I&apos;ll follow these and remind my guests</span>
         </label>
+        <p className="mt-2 text-[13px] font-extrabold text-brown-mid">
+          GoDoggyDate doesn&apos;t verify dogs or owners, and the host isn&apos;t responsible for other people&apos;s dogs.
+        </p>
       </div>
     </div>
   );

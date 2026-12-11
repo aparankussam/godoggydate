@@ -9,11 +9,11 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { colors } from '../../constants/theme';
 import { BackHeader, Gingham, Glyph, Heading, PinkButton } from '../../components/pack/kit';
 import { useSession } from '../../lib/session';
-import { createPackDay, listHostPlaceNames, packDayErrorMessage, packDayStartMs } from '../../lib/packDay';
+import { createPackDay, listHostPlaceNames, packDayErrorMessage } from '../../lib/packDay';
 import { getHeroPhoto } from '../../lib/photos';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
 import { trackEvent } from '../../lib/analytics';
-import { buildPackDayPlans, relativeWhenLabel, suggestedSpots } from '../../../shared/packDayPlans';
+import { buildPackDayPlans, localStartMs, relativeWhenLabel, suggestedSpots } from '../../../shared/packDayPlans';
 import type { PackDayPlan } from '../../../shared/packDayPlans';
 import { EMPTY_DRAFT, draftFromPlan, draftProblem, patchDraft } from '../../../shared/packHostDraft';
 import type { HostDraft } from '../../../shared/packHostDraft';
@@ -78,7 +78,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
     if (busy) return;
     if (!accepted) { setError('Tick the rules box to post'); return; }
     const problem = draftProblem(draft, Date.now());
-    const startsAtMs = draft.localDate ? packDayStartMs(draft.localDate, draft.localTime) : null;
+    const startsAtMs = draft.localDate ? localStartMs(draft.localDate, draft.localTime) : null;
     if (problem || !draft.localDate || startsAtMs === null) { setError(problem ?? 'Pick a date and time.'); return; }
     setBusy(true);
     setError(null);

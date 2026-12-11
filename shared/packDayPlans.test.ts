@@ -106,3 +106,14 @@ test('month grid covers 30 days', () => {
   assert.equal(days.length % 7, 0);
   assert.equal(days[0].localDate, '2026-12-06'); // Sunday of today's week
 });
+
+test('localStartMs reads parts and rejects malformed input', async () => {
+  const { localStartMs, packDayScheduleProblem } = await import('./packDayPlans.ts');
+  assert.equal(localStartMs('2026-12-19', '09:00'), new Date(2026, 11, 19, 9, 0).getTime());
+  assert.equal(localStartMs('', '09:00'), null);
+  assert.equal(localStartMs('2026-12-19', 'nine'), null);
+  assert.equal(localStartMs('2026-02-31', '09:00'), null);
+  const now = new Date(2026, 11, 11, 10, 0).getTime();
+  assert.equal(packDayScheduleProblem('2026-13-99x', '09:00', now), 'Pick a date and time.');
+  assert.equal(packDayScheduleProblem('2026-12-19', '', now), 'Pick a date and time.');
+});

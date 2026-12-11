@@ -74,13 +74,21 @@ export default function FlyerPreview({ draft, dogName, dogPhoto, city, now, acce
       </View>
 
       <Paper>
-        <PackDayRules accepted={accepted} onChange={onAccept} agreeLabel="I’ll follow these and remind my guests" />
+        <PackDayRules accepted={accepted} onChange={onAccept} agreeLabel="I’ll follow these and remind my guests"
+          footer={
+            <Text style={styles.smallPrint}>
+              GoDoggyDate doesn’t verify dogs or owners, and the host isn’t responsible for other people’s dogs.
+            </Text>
+          }
+        />
       </Paper>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  // No lineHeight: with one, iOS drew only the first line here until something re-rendered it.
+  smallPrint: { fontFamily: fonts.bold, fontSize: 13, color: colors.brownMid },
   sub: { fontFamily: fonts.bold, fontSize: 14, color: colors.brownMid },
   flyer: { overflow: 'hidden', borderRadius: 22, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.cream },
   hero: { height: 170, borderBottomWidth: 2, borderColor: colors.ink, justifyContent: 'flex-end', alignItems: 'flex-start', padding: 12 },

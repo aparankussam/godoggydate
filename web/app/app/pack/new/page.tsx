@@ -12,7 +12,7 @@ import type { User, SavedDogProfile } from '../../../../lib/auth';
 import { createPackDay, listHostPlaceNames, packDayErrorMessage } from '../../../../lib/packDay';
 import { getHeroPhoto, resolveHeroIndex } from '../../../../lib/photos';
 import { trackEvent } from '../../../../lib/analytics';
-import { buildPackDayPlans, relativeWhenLabel, suggestedSpots } from '../../../../../shared/packDayPlans';
+import { buildPackDayPlans, localStartMs, relativeWhenLabel, suggestedSpots } from '../../../../../shared/packDayPlans';
 import type { PackDayPlan } from '../../../../../shared/packDayPlans';
 import SignInGate from '../../../../components/SignInGate';
 import { PawIcon } from '../../../../components/PackDayFlyer';
@@ -83,7 +83,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
       const eventId = await createPackDay({
         title: draft.title.trim(),
         format: draft.format,
-        startsAtMs: new Date(`${draft.localDate}T${draft.localTime}`).getTime(),
+        startsAtMs: localStartMs(draft.localDate, draft.localTime) ?? 0,
         durationMinutes: draft.durationMinutes,
         localDate: draft.localDate,
         localTime: draft.localTime,

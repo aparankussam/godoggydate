@@ -39,10 +39,23 @@ function timeLabel(localTime: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}${m === '00' ? '' : `:${m}`} ${h < 12 ? 'AM' : 'PM'}`;
 }
 
+/** The instant of a wall-clock date and time in the device's zone, or null if malformed.
+ *  Built from parts, not a date string, so Hermes and V8 agree. */
+export function localStartMs(localDate: string, localTime: string): number | null {
+  const d = /^(\d{4})-(\d{2})-(\d{2})$/.exec(localDate);
+  const t = /^(\d{2}):(\d{2})/.exec(localTime);
+  if (!d || !t) return null;
+  const at = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2]));
+  // A date like 2026-02-31 rolls into March; treat it as malformed, as a date string would be.
+  if (Number.isNaN(at.getTime()) || at.getMonth() !== Number(d[2]) - 1 || Number(t[1]) > 23 || Number(t[2]) > 59) return null;
+  return at.getTime();
+}
+
 /** Why this start can't be saved, or null. Same checks and messages as the two Pack Day forms. */
 export function packDayScheduleProblem(localDate: string, localTime: string, nowMs: number): string | null {
-  const startsAt = new Date(`${localDate}T${localTime}`);
-  if (!localDate || !localTime || Number.isNaN(startsAt.getTime())) return 'Pick a date and time.';
+  const startsAtMs = localStartMs(localDate, localTime);
+  if (startsAtMs === null) return 'Pick a date and time.';
+  const startsAt = new Date(startsAtMs);
   const timeProblem = packDayStartTimeProblem(localTime);
   if (timeProblem) return timeProblem;
   // A wall-clock time a daylight-saving jump skips silently becomes an hour later.
