@@ -1,8 +1,28 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { PACK_DAY_LIMITS } from './packDay.ts';
-import {
+import { register } from 'node:module';
+
+// packDayPlans.ts imports its siblings without an extension (mobile's tsconfig requires it); same shim as shared/packGroup.test.ts.
+register(
+  'data:text/javascript,' +
+    encodeURIComponent(`
+export async function resolve(specifier, context, nextResolve) {
+  try {
+    return await nextResolve(specifier, context);
+  } catch (err) {
+    if (err && err.code === 'ERR_MODULE_NOT_FOUND' && /^\\.\\.?\\//.test(specifier)) {
+      for (const suffix of ['.ts', '/index.ts']) {
+        try { return await nextResolve(specifier + suffix, context); } catch {}
+      }
+    }
+    throw err;
+  }
+}`),
+);
+
+const { PACK_DAY_LIMITS } = await import('./packDay.ts');
+const {
   QUICK_START_TIMES,
   buildPackDayPlans,
   monthGridDays,
@@ -12,7 +32,7 @@ import {
   quickDays,
   relativeWhenLabel,
   suggestedSpots,
-} from './packDayPlans.ts';
+} = await import('./packDayPlans.ts');
 
 test('plans on a Friday morning', () => {
   const plans = buildPackDayPlans({ dogName: 'Kaju', dogSize: 'S', now: new Date(2026, 11, 11, 10, 0) });

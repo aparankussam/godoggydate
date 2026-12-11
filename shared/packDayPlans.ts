@@ -3,8 +3,8 @@
 // text. Dates are wall-clock 'YYYY-MM-DD' / 'HH:MM' strings in the device's time
 // zone, like the existing forms. No Intl: output must match on web and Hermes.
 
-import { PACK_DAY_LIMITS, packDayStartTimeProblem, type PackDayFormat } from './packDay.ts';
-import type { DogSize } from './types/breeds.ts';
+import { PACK_DAY_LIMITS, packDayStartTimeProblem, type PackDayFormat } from './packDay';
+import type { DogSize } from './types/breeds';
 
 export type PlanId = 'saturday-stroll' | 'little-legs' | 'calm-after-work';
 
