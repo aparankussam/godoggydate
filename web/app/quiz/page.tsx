@@ -9,6 +9,7 @@ import Link from 'next/link';
 import DogtypeQuiz from '../../components/DogtypeQuiz';
 import SiteFooter from '../../components/SiteFooter';
 import BrandLogo from '../../components/BrandLogo';
+import AppLink from '../../components/AppLink';
 
 export const dynamic = 'force-static';
 
@@ -33,7 +34,7 @@ export default function QuizPage() {
           <span aria-hidden="true" className="rounded-full border-2 border-brown bg-paper px-3 py-1 text-sm font-black text-brown">‹ Home</span>
           <BrandLogo height={32} />
         </Link>
-        <Link href="/app" className="inline-flex min-h-[44px] items-center px-2 text-sm font-black text-brown underline decoration-2 underline-offset-[3px] whitespace-nowrap">Sign up free</Link>
+        <AppLink className="inline-flex min-h-[44px] items-center px-2 text-sm font-black text-brown underline decoration-2 underline-offset-[3px] whitespace-nowrap" />
       </header>
 
       {/* The quiz itself */}
