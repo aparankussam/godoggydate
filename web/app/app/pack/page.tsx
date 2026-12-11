@@ -29,6 +29,11 @@ import { PawIcon, TreeIcon } from '../../../components/PackDayFlyer';
 import SignInGate from '../../../components/SignInGate';
 import LostDogButton from '../../../components/LostDogButton';
 import { Icon, type IconName } from '../../../components/icons';
+import { HostCard, PinnedRow } from '../../../components/packHost/PackHostCard';
+import { FilterChips, NoMatches } from '../../../components/packHost/PackFilters';
+import JoinSheet from '../../../components/discover/JoinSheet';
+import { matchesPackFilter } from '../../../../shared/packHostView';
+import type { PackFilter } from '../../../../shared/packHostView';
 
 type View = 'days' | 'feed' | 'spots';
 
@@ -69,6 +74,8 @@ function PackTab() {
   const [groups, setGroups] = useState<{ mine: PackGroup[]; discover: PackGroup[] }>({ mine: [], discover: [] });
   const [error, setError] = useState<string | null>(null);
   const [showHostSteps, setShowHostSteps] = useState(false);
+  const [packFilter, setPackFilter] = useState<PackFilter | null>(null);
+  const [joining, setJoining] = useState<PackDay | null>(null);
 
   // The tab lives in ?view=, so a refresh, a shared link or a link on this page lands on it.
   const params = useSearchParams();
@@ -134,17 +141,24 @@ function PackTab() {
     return () => { active = false; stop(); };
   }, [authUser, newCity, view]);
 
-  const { mine, nearby, elsewhere } = useMemo(() => {
+  const { mine, nearby, elsewhere, pinned, shown } = useMemo(() => {
     const uid = authUser?.uid ?? '';
     const visible = (events ?? []).filter((e) => !blocked.has(e.hostUid));
     const city = profile?.city?.trim().toLowerCase();
     const isMine = (e: PackDay) => e.hostUid === uid || e.attendeeUids.includes(uid);
+    const now = new Date();
+    const keep = (e: PackDay) => !packFilter || matchesPackFilter(e, packFilter, now);
+    const nearby = visible.filter((e) => !isMine(e) && (!city || e.city.trim().toLowerCase() === city));
+    const mine = visible.filter(isMine);
     return {
-      mine: visible.filter(isMine),
-      nearby: visible.filter((e) => !isMine(e) && (!city || e.city.trim().toLowerCase() === city)),
+      mine,
+      nearby,
       elsewhere: visible.filter((e) => !isMine(e) && city && e.city.trim().toLowerCase() !== city),
+      // Already sorted soonest first, so the first hosted one is the next one.
+      pinned: mine.find((e) => e.hostUid === uid) ?? null,
+      shown: nearby.filter(keep),
     };
-  }, [events, blocked, authUser, profile]);
+  }, [events, blocked, authUser, profile, packFilter]);
 
   // The number on My Barks. Read only while the Neighbarkhood tab can show it.
   const barks = useNewCount(view === 'feed' && newCity ? authUser?.uid : undefined);
@@ -177,9 +191,6 @@ function PackTab() {
         <h1 className="flex min-w-0 flex-1 items-center gap-2.5 font-display text-[26px] leading-none text-brown">
           {current.label}
         </h1>
-        {view === 'days' && canHost && nearby.length + mine.length + elsewhere.length > 0 && (
-          <Link href="/app/pack/new" className="btn-secondary inline-flex min-h-[44px] items-center px-4 py-1.5 text-[15px]">Host one</Link>
-        )}
       </header>
 
       <div className="w-full flex-1 p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-6">
@@ -202,6 +213,9 @@ function PackTab() {
             </button>
           ))}
         </div>
+
+        {view === 'days' && canHost && <HostCard />}
+        {view === 'days' && pinned && <PinnedRow event={pinned} now={new Date()} />}
 
         {view !== 'days' && profile === undefined && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
 
@@ -300,14 +314,13 @@ function PackTab() {
                     ))}
                   </ol>
                 )}
-                {canHost && (
-                  <Link href="/app/pack/new" className="btn-primary inline-flex min-h-[52px] items-center mt-4 px-6 py-2.5">
-                    Host a Pack Day
-                  </Link>
-                )}
               </div>
             ) : (
-              nearby.map((e) => <PackDayCard key={e.id} event={e} />)
+              <>
+                <FilterChips active={packFilter} onPick={setPackFilter} />
+                {shown.length === 0 && <NoMatches canHost={canHost} />}
+                {shown.map((e) => <PackDayCard key={e.id} event={e} onSave={canHost ? setJoining : undefined} />)}
+              </>
             )}
           </section>
         )}
@@ -315,7 +328,7 @@ function PackTab() {
         {view === 'days' && elsewhere.length > 0 && (
           <section className="space-y-3">
             <h2 className="font-display text-[22px] leading-none text-brown">{nearby.length === 0 ? 'Upcoming in nearby cities' : 'Other cities'}</h2>
-            {elsewhere.map((e) => <PackDayCard key={e.id} event={e} />)}
+            {elsewhere.map((e) => <PackDayCard key={e.id} event={e} onSave={canHost ? setJoining : undefined} />)}
           </section>
         )}
 
@@ -354,6 +367,15 @@ function PackTab() {
         )}
 
       </div>
+
+      <JoinSheet
+        event={joining}
+        onClose={() => setJoining(null)}
+        onJoined={(e) => {
+          setEvents((list) => list && list.map((x) => (x.id === e.id ? { ...x, attendeeUids: [...x.attendeeUids, authUser.uid] } : x)));
+          setJoining(null);
+        }}
+      />
 
       {view === 'feed' && !barking && myCity && (
         // Sits above the phone tab bar; the desktop rail leaves the bottom free.

@@ -58,3 +58,18 @@ export function attendeeTag(dog: { temperament?: unknown }): string | null {
   const tag = all.find((t) => CAUTION.test(t)) ?? all[0];
   return tag ? (tag.length > 26 ? `${tag.slice(0, 25)}…` : tag) : null;
 }
+
+export type PackFilter = 'weekend' | 'next-week' | 'shy';
+
+/** Pack tab filter chips. Weeks run Monday to Sunday in the device's local time. */
+export function matchesPackFilter(
+  event: { startsAtMs: number; format: string },
+  filter: PackFilter,
+  now: Date,
+): boolean {
+  if (filter === 'shy') return event.format === 'slow-walk';
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - ((now.getDay() + 6) % 7));
+  const day = (offset: number) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + offset).getTime();
+  const [from, to] = filter === 'weekend' ? [day(5), day(7)] : [day(7), day(14)];
+  return event.startsAtMs >= from && event.startsAtMs < to;
+}

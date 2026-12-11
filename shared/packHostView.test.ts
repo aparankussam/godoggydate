@@ -20,7 +20,7 @@ export async function resolve(specifier, context, nextResolve) {
 }`),
 );
 
-const { attendeeTag, checkinTime, startsIn, timeSpan } = await import('./packHostView.ts');
+const { attendeeTag, checkinTime, matchesPackFilter, startsIn, timeSpan } = await import('./packHostView.ts');
 
 const H = 3_600_000;
 
@@ -59,4 +59,19 @@ test('attendeeTag: prefers a caution, truncates, handles none', () => {
   const long = attendeeTag({ temperament: ['Shy with big dogs until warmed up'] });
   assert.equal(long?.length, 26);
   assert.ok(long?.endsWith('…'));
+});
+
+test('matchesPackFilter: weekend, next week, shy-dog friendly', () => {
+  const at = (y: number, m: number, d: number, h = 9) => new Date(y, m - 1, d, h).getTime();
+  const wed = new Date(2026, 11, 9, 12); // Wed 9 Dec 2026
+  const sun = new Date(2026, 11, 13, 8);
+  const f = (d: number, filter: 'weekend' | 'next-week') => matchesPackFilter({ startsAtMs: at(2026, 12, d), format: 'pack-walk' }, filter, wed);
+  assert.ok(!f(11, 'weekend')); // Fri
+  assert.ok(f(12, 'weekend') && f(13, 'weekend')); // Sat, Sun
+  assert.ok(!f(14, 'weekend') && f(14, 'next-week')); // next Mon
+  assert.ok(f(20, 'next-week') && !f(21, 'next-week'));
+  assert.ok(matchesPackFilter({ startsAtMs: at(2026, 12, 13), format: 'pack-walk' }, 'weekend', sun));
+  assert.ok(!matchesPackFilter({ startsAtMs: at(2026, 12, 14), format: 'pack-walk' }, 'weekend', sun));
+  assert.ok(matchesPackFilter({ startsAtMs: 0, format: 'slow-walk' }, 'shy', wed));
+  assert.ok(!matchesPackFilter({ startsAtMs: 0, format: 'small-dog' }, 'shy', wed));
 });
