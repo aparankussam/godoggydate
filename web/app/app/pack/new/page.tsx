@@ -152,7 +152,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
         )}
 
         {step === 'flyer' ? (
-          <HostBottomBar top="Tick the rules box to post" error={error} label="Post it" looksOff={!accepted} busy={busy} onClick={post} />
+          <HostBottomBar top={accepted ? draft.title : 'Tick the rules box to post'} bottom={accepted ? when : undefined} error={error} label="Post it" looksOff={!accepted} busy={busy} onClick={post} />
         ) : (
           <HostBottomBar
             top={step === 'plans' && !plan ? 'Pick a plan' : when || 'Pick a day'}
