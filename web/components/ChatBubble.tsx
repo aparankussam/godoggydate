@@ -2,6 +2,23 @@
 // web/components/ChatBubble.tsx
 // Renders a single chat message bubble.
 
+import Link from 'next/link';
+import { packDayIdFromText } from '../../shared/packDayPlans';
+
+/** Text, with this app's own Pack Day link (and only that) made tappable. */
+function MessageText({ text }: { text: string }) {
+  const origins = ['https://godoggydate.com', ...(typeof window !== 'undefined' ? [window.location.origin] : [])];
+  const hit = packDayIdFromText(text, origins);
+  if (!hit) return <>{text}</>;
+  return (
+    <>
+      {hit.before}
+      <Link href={`/app/pack/${hit.id}`} className="underline">{`/pack/${hit.id}`}</Link>
+      {hit.after}
+    </>
+  );
+}
+
 interface Props {
   text: string;
   fromMe: boolean;
@@ -33,7 +50,7 @@ export default function ChatBubble({ text, fromMe, isSystem, time, pending }: Pr
             : 'bg-cream rounded-[15px_15px_15px_4px] -rotate-[0.6deg]'
         } text-brown`}
       >
-        {text}
+        <MessageText text={text} />
       </div>
       {pending ? (
         <span className="text-xs italic font-bold text-brown-mid px-1" role="status">Sending…</span>

@@ -51,6 +51,8 @@ import { requestApproxLocation } from '../../lib/location';
 import * as Location from 'expo-location';
 import { webUrl } from '../../lib/webLinks';
 import PackDayRules from '../../components/PackDayRules';
+import HostSummary from '../../components/packHost/HostSummary';
+import PostedState from '../../components/packHost/PostedState';
 import {
   checkedInDogCount,
   formatPackDayWhen,
@@ -86,7 +88,8 @@ function openUrl(url: string, what: string) {
 export default function PackDayScreen() {
   const params = useLocalSearchParams<{ id?: string | string[]; new?: string | string[]; checkin?: string | string[] }>();
   const eventId = firstParam(params.id);
-  const justCreated = firstParam(params.new) === '1';
+  const [showPosted, setShowPosted] = useState(firstParam(params.new) === '1');
+  const justCreated = showPosted;
   // The host's QR code opens this screen (or the web page) with ?checkin=1.
   const fromQr = firstParam(params.checkin) === '1';
   const { user, profile, profileComplete, loading: sessionLoading } = useSession();
@@ -100,6 +103,13 @@ export default function PackDayScreen() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Matches invited from this screen, shared by the posted state and the host view so one match isn't invited twice.
+  const [invited, setInvited] = useState<ReadonlyMap<string, 'sending' | 'sent'>>(new Map());
+  const markInvited = useCallback((id: string, status: 'sending' | 'sent' | null) => setInvited((prev) => {
+    const next = new Map(prev);
+    if (status) next.set(id, status); else next.delete(id);
+    return next;
+  }), []);
 
   const reload = useCallback(async () => {
     if (!eventId) {
@@ -336,6 +346,67 @@ export default function PackDayScreen() {
   const canJoin = live && !going;
   const checkedIn = checkins.some((c) => c.uid === uid);
   const checkinOpen = going && isCheckinOpen(event, Date.now());
+  // Hosts of a live Pack Day get the host view; cancelled or finished ones see the page as before.
+  const hostView = isHost && live;
+
+  const reportAttendee = (a: PackDayAttendee) =>
+    openReportSheet(
+      { reporterId: uid, targetUserId: a.uid, source: 'packday', eventId: event.id },
+      { name: a.name, onBlocked: () => setBlocked((ids) => new Set(ids).add(a.uid)) },
+    );
+
+  // The first screen after posting: invite matches, share, calendar.
+  if (justCreated && hostView) {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Gingham />
+        {header(false)}
+        <ScrollView contentContainerStyle={styles.content}>
+          <PostedState
+            event={event}
+            uid={uid}
+            dogPhoto={attendees.find((a) => a.uid === uid)?.photo ?? null}
+            onShare={() => void handleShare()}
+            onCalendar={() => void handleSaveTheDate()}
+            onSeePackDay={() => { setShowPosted(false); router.setParams({ new: undefined }); }}
+            invited={invited}
+            onInvited={markInvited}
+          />
+          {message && <Slip tone="ok" live>{message}</Slip>}
+          {error && <Slip tone="error">{error}</Slip>}
+        </ScrollView>
+      </SafeAreaView>
+    );
+  }
+
+  const checkinBlock = (
+    <>
+      {!cancelled && checkins.length > 0 && (
+        <Text style={type.strong}>{checkedInDogCount(checkins)} checked in</Text>
+      )}
+      {going && checkedIn && <Slip tone="ok" icon="check-bold">You’re checked in.</Slip>}
+      {checkinOpen && !checkedIn && (
+        <PinkButton label={busy ? 'Checking in…' : 'I’m here'} icon="map-marker-check" onPress={() => handleCheckIn(uid, event.city)} disabled={busy} />
+      )}
+      {isHost && checkinOpen && (
+        <Paper style={styles.joinBox}>
+          <Text style={type.strong}>Check-in code</Text>
+          <Text style={type.soft}>Neighbors scan this with their camera when they arrive.</Text>
+          <Image
+            source={{ uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(webUrl(`/app/pack/${event.id}?checkin=1`))}` }}
+            style={styles.qr}
+            accessibilityLabel="QR code for checking in to this Pack Day"
+          />
+        </Paper>
+      )}
+    </>
+  );
+  const notices = (
+    <>
+      {message && <Slip tone="ok" live>{message}</Slip>}
+      {error && <Slip tone="error">{error}</Slip>}
+    </>
+  );
 
   return (
     <SafeAreaView style={styles.container}>
@@ -343,11 +414,6 @@ export default function PackDayScreen() {
       {header(!isHost)}
 
       <ScrollView contentContainerStyle={styles.content}>
-        {justCreated && isHost && live && (
-          <Slip tone="ok" icon="party-popper">
-            Your Pack Day is live. Share the link with neighbors. Six dogs makes a great one.
-          </Slip>
-        )}
         {cancelled && <Slip icon="calendar-remove">This Pack Day was cancelled.</Slip>}
         {!cancelled && over && <Slip icon="calendar-check">This Pack Day is over.</Slip>}
 
@@ -357,8 +423,28 @@ export default function PackDayScreen() {
           </Pressable>
         )}
 
+        {hostView && (
+          <>
+            {notices}
+            <HostSummary
+              event={event}
+              uid={uid}
+              attendees={visibleAttendees}
+              nowMs={Date.now()}
+              busy={busy}
+              onReport={reportAttendee}
+              onShare={() => void handleShare()}
+              onCalendar={() => void handleSaveTheDate()}
+              onCancel={handleCancel}
+              checkin={checkinBlock}
+              invited={invited}
+              onInvited={markInvited}
+            />
+          </>
+        )}
+
         {/* ── The flyer ─────────────────────────────────────────────────── */}
-        <Paper tape style={styles.flyer}>
+        {!hostView && <Paper tape style={styles.flyer}>
           <FlyerFacts
             event={event}
             onMap={() => {
@@ -368,34 +454,17 @@ export default function PackDayScreen() {
           />
           <GoingTokens capacity={event.capacity} count={event.attendeeUids.length} status={event.status} />
           {!canJoin && <View style={styles.flyerRules}><RulesSlip /></View>}
-        </Paper>
+        </Paper>}
 
         {event.foundingHost && !cancelled && (
           <Slip icon="star">Founding Host: this is their first Pack Day.</Slip>
         )}
 
         {/* ── Check-in ─────────────────────────────────────────────────── */}
-        {!cancelled && checkins.length > 0 && (
-          <Text style={type.strong}>{checkedInDogCount(checkins)} checked in</Text>
-        )}
-        {going && checkedIn && <Slip tone="ok" icon="check-bold">You’re checked in.</Slip>}
-        {checkinOpen && !checkedIn && (
-          <PinkButton label={busy ? 'Checking in…' : 'I’m here'} icon="map-marker-check" onPress={() => handleCheckIn(uid, event.city)} disabled={busy} />
-        )}
-        {isHost && checkinOpen && (
-          <Paper style={styles.joinBox}>
-            <Text style={type.strong}>Check-in code</Text>
-            <Text style={type.soft}>Neighbors scan this with their camera when they arrive.</Text>
-            <Image
-              source={{ uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(webUrl(`/app/pack/${event.id}?checkin=1`))}` }}
-              style={styles.qr}
-              accessibilityLabel="QR code for checking in to this Pack Day"
-            />
-          </Paper>
-        )}
+        {!hostView && checkinBlock}
 
         {/* ── Who's going (members only; a cancelled event shows no head count) ── */}
-        {!cancelled && visibleAttendees.length > 0 && (
+        {!cancelled && !hostView && visibleAttendees.length > 0 && (
           <View style={styles.section}>
             <Heading size={22}>Who’s going</Heading>
             {event.smallDogsOnly && <Text style={styles.mixLine}>Small dogs only</Text>}
@@ -417,10 +486,7 @@ export default function PackDayScreen() {
                   {a.uid !== uid && (
                     <Pressable
                       style={styles.attendeeReport}
-                      onPress={() => openReportSheet(
-                        { reporterId: uid, targetUserId: a.uid, source: 'packday', eventId: event.id },
-                        { name: a.name, onBlocked: () => setBlocked((ids) => new Set(ids).add(a.uid)) },
-                      )}
+                      onPress={() => reportAttendee(a)}
                       accessibilityRole="button"
                       accessibilityLabel={`Report or block ${humanName(a.name)}`}
                     >
@@ -444,8 +510,7 @@ export default function PackDayScreen() {
         )}
 
         {/* ── Actions ──────────────────────────────────────────────────── */}
-        {message && <Slip tone="ok" live>{message}</Slip>}
-        {error && <Slip tone="error">{error}</Slip>}
+        {!hostView && notices}
 
         {canJoin && (
           !profileComplete ? (
@@ -486,7 +551,7 @@ export default function PackDayScreen() {
 
         {/* The group chat is free and opens with the RSVP; it stays readable
             (and the album open) for 48 hours after the event. */}
-        {going && !cancelled && (
+        {going && !cancelled && !hostView && (
           <PinkButton
             label="Open the Pack Day chat"
             icon="chat"
@@ -494,7 +559,7 @@ export default function PackDayScreen() {
           />
         )}
 
-        {live && (
+        {live && !hostView && (
           <View style={styles.actionRow}>
             <PaperButton small label="Share" icon="export-variant" onPress={() => void handleShare()} style={styles.actionBtn} />
             {going && (

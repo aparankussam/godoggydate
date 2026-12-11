@@ -13,7 +13,7 @@ import { discoverFromPackDay } from '../lib/dogtypeDiscovery';
 import { computeDogtype } from '../../shared/dogtype';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { getFirebase } from '../shared/utils/firebase';
 import { onAuthStateChanged, getUserDogProfile, isProfileComplete } from '../lib/auth';
 import type { User, SavedDogProfile } from '../lib/auth';
@@ -48,6 +48,8 @@ import {
 } from '../../shared/packDay';
 import { dogMixSummary } from '../../shared/packGroup';
 import QrSvg from './QrSvg';
+import HostSummary from './packHost/HostSummary';
+import PostedState from './packHost/PostedState';
 import type { PackDay } from '../../shared/packDay';
 import { packDayHeadsUps } from '../../shared/packDayHeadsUp';
 import type { PublicPackDay } from '../lib/packDayPublic';
@@ -85,6 +87,7 @@ interface Props {
 }
 
 export default function PackDayDetail({ eventId, publicSummary }: Props) {
+  const router = useRouter();
   const search = useSearchParams();
   const justCreated = search?.get('new') === '1';
   // The host's QR code opens this page with ?checkin=1.
@@ -104,6 +107,13 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept here, not in the invite card: router.replace from the posted screen keeps this page mounted.
+  const [invited, setInvited] = useState<ReadonlyMap<string, 'sending' | 'sent'>>(new Map());
+  const markInvited = useCallback((id: string, status: 'sending' | 'sent' | null) => setInvited((prev) => {
+    const next = new Map(prev);
+    if (status) next.set(id, status); else next.delete(id);
+    return next;
+  }), []);
 
   useEffect(() => {
     const { auth } = getFirebase();
@@ -308,6 +318,29 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const canCheckIn = checkinOpen && !checkedIn;
   const hasDog = isProfileComplete(profile);
   const openDog = openDogUid ? visibleAttendees.find((a) => a.uid === openDogUid) ?? null : null;
+  // Hosts of a live Pack Day get the host view; cancelled or finished ones see the page as before.
+  const hostView = isHost && !cancelled && !over;
+
+  if (justCreated && hostView) {
+    return (
+      <div className="min-h-screen">
+        <div className="p-4 pt-8 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-10 space-y-4">
+          <PostedState
+            event={event}
+            uid={uid}
+            dogPhoto={attendees.find((a) => a.uid === uid)?.photo ?? null}
+            onShare={handleShare}
+            onCalendar={handleCalendar}
+            onSeePackDay={() => router.replace(`/app/pack/${event.id}`)}
+            invited={invited}
+            onInvited={markInvited}
+          />
+          {message && <p role="status" className={NOTICE}>{message}</p>}
+          {error && <p role="alert" className={NOTICE}>{error}</p>}
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen">
@@ -327,11 +360,6 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
       </header>
 
       <div className="p-4 lg:max-w-2xl lg:mx-auto lg:px-8 lg:py-8 space-y-5">
-        {justCreated && isHost && (
-          <p className={NOTICE}>
-            Your Pack Day is live. Share the link with neighbors. Six dogs makes a great one.
-          </p>
-        )}
         {cancelled && (
           <p role="status" className={NOTICE}>
             This Pack Day was cancelled.
@@ -341,10 +369,26 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
           <p className={NOTICE}>This Pack Day is over.</p>
         )}
 
-        <EventSummary event={event} />
+        {hostView ? (
+          <HostSummary
+            event={event}
+            uid={uid}
+            attendees={visibleAttendees}
+            nowMs={Date.now()}
+            busy={busy}
+            onOpenDog={setOpenDogUid}
+            onShare={handleShare}
+            onCalendar={handleCalendar}
+            onCancel={handleCancel}
+            invited={invited}
+            onInvited={markInvited}
+          />
+        ) : (
+          <EventSummary event={event} />
+        )}
 
         {/* ── Who's going (a cancelled event says Cancelled above, not a head count) ── */}
-        {!cancelled && (
+        {!cancelled && !hostView && (
           <section aria-labelledby="pd-going">
             <h2 id="pd-going" className="font-display text-[22px] leading-none text-brown">
               {goingSummary(event)}
@@ -446,7 +490,7 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
         )}
 
         {/* The chat is free and opens with the RSVP; it stays readable 48 hours after the event. */}
-        {going && (
+        {going && !hostView && (
           <Link href={`/app/pack/chat/${event.id}`} className="btn-secondary flex min-h-[52px] items-center justify-center py-3 text-center">
             Open the Pack Day chat
           </Link>
@@ -480,7 +524,7 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
         )}
 
         <div className="flex flex-wrap gap-2">
-          {!cancelled && !over && (
+          {!cancelled && !over && !hostView && (
             <>
               <button type="button" onClick={handleShare} className="btn-secondary min-h-[44px] px-5 py-2 text-[15px]">Share</button>
               {going && (
@@ -493,16 +537,6 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
           {going && !isHost && !over && !cancelled && (
             <button type="button" onClick={handleLeave} disabled={busy} className="btn-secondary min-h-[44px] px-5 py-2 text-[15px] disabled:opacity-60">
               Can&apos;t make it
-            </button>
-          )}
-          {isHost && !cancelled && !over && (
-            <button
-              type="button"
-              onClick={handleCancel}
-              disabled={busy}
-              className="btn-secondary min-h-[44px] px-5 py-2 text-[15px] disabled:opacity-60"
-            >
-              Cancel Pack Day
             </button>
           )}
         </div>
