@@ -66,9 +66,10 @@ export async function sendPackDayInvite({ matchId, uid, text }: { matchId: strin
     isSystem: false,
     createdAt: serverTimestamp(),
   });
+  // The message is already sent; a failed preview update must not make the invite look failed (it would be re-sent).
   await updateDoc(doc(db, 'matches', matchId), {
     lastMessage: 'New message',
     lastMessageTime: serverTimestamp(),
     lastMessageFromUid: uid,
-  });
+  }).catch((e) => console.warn('Pack Day invite sent, but the chat preview did not update', e));
 }
