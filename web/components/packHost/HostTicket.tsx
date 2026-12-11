@@ -6,7 +6,7 @@ import { PACK_DAY_FORMATS, PACK_DAY_FORMAT_KEYS, PACK_DAY_LIMITS, packDayStartTi
 import { QUICK_START_TIMES, quickDays } from '../../../shared/packDayPlans';
 import MonthGrid from './MonthGrid';
 import SpotField from './SpotField';
-import type { HostDraft } from './hostDraft';
+import type { HostDraft } from '../../../shared/packHostDraft';
 
 interface Props {
   draft: HostDraft;

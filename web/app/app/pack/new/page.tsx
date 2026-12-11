@@ -12,8 +12,7 @@ import type { User, SavedDogProfile } from '../../../../lib/auth';
 import { createPackDay, listHostPlaceNames, packDayErrorMessage } from '../../../../lib/packDay';
 import { getHeroPhoto, resolveHeroIndex } from '../../../../lib/photos';
 import { trackEvent } from '../../../../lib/analytics';
-import { checkContentFields, CONTENT_FILTER_MESSAGE } from '../../../../../shared/contentFilter';
-import { buildPackDayPlans, packDayScheduleProblem, relativeWhenLabel, suggestedSpots } from '../../../../../shared/packDayPlans';
+import { buildPackDayPlans, relativeWhenLabel, suggestedSpots } from '../../../../../shared/packDayPlans';
 import type { PackDayPlan } from '../../../../../shared/packDayPlans';
 import SignInGate from '../../../../components/SignInGate';
 import { PawIcon } from '../../../../components/PackDayFlyer';
@@ -21,21 +20,10 @@ import PlanPicker from '../../../../components/packHost/PlanPicker';
 import HostTicket from '../../../../components/packHost/HostTicket';
 import FlyerPreview from '../../../../components/packHost/FlyerPreview';
 import HostBottomBar from '../../../../components/packHost/HostBottomBar';
-import { EMPTY_DRAFT, draftFromPlan, patchDraft } from '../../../../components/packHost/hostDraft';
-import type { HostDraft } from '../../../../components/packHost/hostDraft';
+import { EMPTY_DRAFT, draftFromPlan, draftProblem, patchDraft } from '../../../../../shared/packHostDraft';
+import type { HostDraft } from '../../../../../shared/packHostDraft';
 
 type Step = 'plans' | 'custom' | 'flyer';
-
-/** Why the draft can't be previewed yet, in the order the host would fix it. */
-function draftProblem(d: HostDraft): string | null {
-  if (!d.localDate) return 'Pick a day first';
-  if (!d.placeName.trim()) return 'Pick where to meet first';
-  if (!d.title.trim()) return 'Add a title.';
-  const schedule = packDayScheduleProblem(d.localDate, d.localTime, Date.now());
-  if (schedule) return schedule;
-  // Same filter the server runs in createPackDay; checked here so the host keeps their text.
-  return checkContentFields([d.title, d.placeName]).ok ? null : CONTENT_FILTER_MESSAGE;
-}
 
 function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
   const router = useRouter();
@@ -77,7 +65,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
 
   function seeFlyer() {
     if (step === 'plans' && !plan) { setError('Pick a plan first'); return; }
-    const problem = draftProblem(draft);
+    const problem = draftProblem(draft, Date.now());
     if (problem) { setError(problem); return; }
     setOrigin(step === 'custom' ? 'custom' : 'plans');
     setAccepted(false);
@@ -87,7 +75,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
   async function post() {
     if (busy) return;
     if (!accepted) { setError('Tick the rules box to post'); return; }
-    const problem = draftProblem(draft);
+    const problem = draftProblem(draft, Date.now());
     if (problem || !draft.localDate) { setError(problem); return; }
     setBusy(true);
     setError(null);

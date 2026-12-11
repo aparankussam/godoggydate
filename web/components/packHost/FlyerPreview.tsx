@@ -5,7 +5,8 @@ import { PACK_DAY_FORMATS } from '../../../shared/packDay';
 import { relativeWhenLabel } from '../../../shared/packDayPlans';
 import { PackDayPicture } from './PlanPicker';
 import { RulesSlip } from '../PackDayFlyer';
-import type { HostDraft } from './hostDraft';
+import { spanLabel } from '../../../shared/packHostDraft';
+import type { HostDraft } from '../../../shared/packHostDraft';
 
 interface Props {
   draft: HostDraft;
@@ -19,20 +20,6 @@ interface Props {
   onChangeWhen: () => void;
   onChangeWhere: () => void;
   onChangeCount: () => void;
-}
-
-function clock(totalMinutes: number): { h: number; m: number; ap: string } {
-  const h24 = Math.floor(totalMinutes / 60) % 24;
-  return { h: h24 % 12 === 0 ? 12 : h24 % 12, m: totalMinutes % 60, ap: h24 < 12 ? 'AM' : 'PM' };
-}
-
-/** "9:00 to 10:00 AM", or "11:30 AM to 12:30 PM" when the span crosses noon. */
-function spanLabel(localTime: string, durationMinutes: number): string {
-  const start = Number(localTime.slice(0, 2)) * 60 + Number(localTime.slice(3, 5));
-  const a = clock(start);
-  const b = clock(start + durationMinutes);
-  const f = (c: typeof a) => `${c.h}:${String(c.m).padStart(2, '0')}`;
-  return a.ap === b.ap ? `${f(a)} to ${f(b)} ${b.ap}` : `${f(a)} ${a.ap} to ${f(b)} ${b.ap}`;
 }
 
 function Row({ onChange, label, children, last }: { onChange: () => void; label: string; children: React.ReactNode; last?: boolean }) {
