@@ -121,6 +121,20 @@ export async function listUpcomingPackDays(nowMs: number = Date.now()): Promise<
     .filter((event) => event.status === 'open' && !isPast(event, nowMs));
 }
 
+/** The Pack Day chat's newest message, for a one-line preview. Never throws; null when none. */
+export async function latestPackDayMessage(eventId: string): Promise<{ text: string; fromUserId: string } | null> {
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(query(collection(db, 'packDays', eventId, 'messages'), orderBy('createdAt', 'desc'), limit(1)));
+    const d = snap.docs[0]?.data();
+    if (!d) return null;
+    const text = d.moderated ? 'Message removed' : d.kind === 'photo' ? 'Photo' : String(d.text ?? '').trim();
+    return text ? { text, fromUserId: String(d.fromUserId ?? '') } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function packDayUrl(eventId: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://godoggydate.com';
   return `${origin}/pack/${eventId}`;

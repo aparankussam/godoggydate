@@ -107,6 +107,9 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // Kept here, not in the invite card: router.replace from the posted screen keeps this page mounted.
+  const [invited, setInvited] = useState<ReadonlySet<string>>(new Set());
+  const markInvited = useCallback((id: string) => setInvited((prev) => new Set(prev).add(id)), []);
 
   useEffect(() => {
     const { auth } = getFirebase();
@@ -325,6 +328,8 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
             onShare={handleShare}
             onCalendar={handleCalendar}
             onSeePackDay={() => router.replace(`/app/pack/${event.id}`)}
+            invited={invited}
+            onInvited={markInvited}
           />
           {message && <p role="status" className={NOTICE}>{message}</p>}
           {error && <p role="alert" className={NOTICE}>{error}</p>}
@@ -371,6 +376,8 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
             onShare={handleShare}
             onCalendar={handleCalendar}
             onCancel={handleCancel}
+            invited={invited}
+            onInvited={markInvited}
           />
         ) : (
           <EventSummary event={event} />

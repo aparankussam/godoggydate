@@ -19,9 +19,12 @@ interface Props {
   whenLabel: string;
   /** Host view: say so when there is nobody to invite instead of hiding the card. */
   emptyNote?: string;
+  /** Matches already invited (held by the page so it survives screen changes). */
+  invited: ReadonlySet<string>;
+  onInvited: (matchId: string) => void;
 }
 
-export default function InviteMatches({ eventId, uid, dogName, title, whenLabel, emptyNote }: Props) {
+export default function InviteMatches({ eventId, uid, dogName, title, whenLabel, emptyNote, invited, onInvited }: Props) {
   const [matches, setMatches] = useState<InvitableMatch[] | null>(null);
   const [state, setState] = useState<Record<string, RowState>>({});
   const started = useRef(new Set<string>());
@@ -33,11 +36,12 @@ export default function InviteMatches({ eventId, uid, dogName, title, whenLabel,
   }, [uid]);
 
   async function invite(m: InvitableMatch) {
-    if (started.current.has(m.matchId)) return;
+    if (invited.has(m.matchId) || started.current.has(m.matchId)) return;
     started.current.add(m.matchId);
     setState((s) => ({ ...s, [m.matchId]: 'sending' }));
     try {
       await sendPackDayInvite({ matchId: m.matchId, uid, text: packDayInviteText({ dogName, title, whenLabel, url: packDayUrl(eventId) }) });
+      onInvited(m.matchId);
       setState((s) => ({ ...s, [m.matchId]: 'sent' }));
     } catch {
       started.current.delete(m.matchId); // a failed send may be retried
@@ -53,7 +57,7 @@ export default function InviteMatches({ eventId, uid, dogName, title, whenLabel,
       <h2 id="pd-invite" className="text-[15px] font-black text-brown">Invite dogs {dogName} already likes</h2>
       <ul className="space-y-2.5">
         {matches.map((m) => {
-          const s = state[m.matchId];
+          const s = state[m.matchId] ?? (invited.has(m.matchId) ? 'sent' : undefined);
           return (
             <li key={m.matchId} className="flex items-center gap-2.5">
               {m.photo ? (

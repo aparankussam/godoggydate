@@ -16,11 +16,13 @@ interface Props {
   onShare: () => void;
   onCalendar: () => void;
   onSeePackDay: () => void;
+  invited: ReadonlySet<string>;
+  onInvited: (matchId: string) => void;
 }
 
 const SECONDARY = 'btn-secondary flex min-h-[48px] flex-1 items-center justify-center px-3 py-2 text-[15px]';
 
-export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar, onSeePackDay }: Props) {
+export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar, onSeePackDay, invited, onInvited }: Props) {
   const dog = event.hostDogName || 'Your dog';
   return (
     <div className="flex flex-col items-center gap-3.5 text-center">
@@ -36,6 +38,8 @@ export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar,
           dogName={dog}
           title={event.title}
           whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date())}
+          invited={invited}
+          onInvited={onInvited}
         />
       </div>
       <button type="button" onClick={onShare} className="btn-primary min-h-[54px] w-full py-3">Share the flyer</button>

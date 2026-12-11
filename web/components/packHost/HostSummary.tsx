@@ -5,14 +5,15 @@
 // the actions. No "Edit details" (owner decision).
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { PackDay } from '../../../shared/packDay';
-import { CHECKIN_OPENS_BEFORE_MS, PACK_DAY_FORMATS, mapsSearchUrl } from '../../../shared/packDay';
+import { PACK_DAY_FORMATS, mapsSearchUrl } from '../../../shared/packDay';
 import { dogMixSummary } from '../../../shared/packGroup';
 import { relativeWhenLabel } from '../../../shared/packDayPlans';
 import { dogFactsLine, toHeadsUpDogs } from '../../lib/packDayAttendees';
 import type { Attendee } from '../../lib/packDayAttendees';
-import { temperamentLabel } from '../../../shared/temperament';
+import { attendeeTag, checkinTime, startsIn, timeSpan } from '../../../shared/packHostView';
+import { latestPackDayMessage } from '../../lib/packDay';
 import { PackDayPicture } from './PlanPicker';
 import InviteMatches from './InviteMatches';
 
@@ -26,52 +27,23 @@ interface Props {
   onShare: () => void;
   onCalendar: () => void;
   onCancel: () => void;
-}
-
-/** "9 to 10 AM", "11:30 AM to 12:30 PM". Local wall-clock arithmetic, no time zones. */
-function clock(totalMin: number): { text: string; pm: boolean } {
-  const m = ((totalMin % 1440) + 1440) % 1440;
-  const h = Math.floor(m / 60);
-  const min = m % 60;
-  return { text: `${h % 12 || 12}${min ? `:${String(min).padStart(2, '0')}` : ''}`, pm: h >= 12 };
-}
-export function timeSpan(localTime: string, durationMinutes: number): string {
-  const [h, m] = localTime.split(':').map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return '';
-  const a = clock(h * 60 + m);
-  const b = clock(h * 60 + m + durationMinutes);
-  return a.pm === b.pm ? `${a.text} to ${b.text} ${b.pm ? 'PM' : 'AM'}` : `${a.text} ${a.pm ? 'PM' : 'AM'} to ${b.text} ${b.pm ? 'PM' : 'AM'}`;
-}
-export function checkinTime(localTime: string): string {
-  const [h, m] = localTime.split(':').map(Number);
-  if (!Number.isFinite(h) || !Number.isFinite(m)) return '';
-  const c = clock(h * 60 + m - CHECKIN_OPENS_BEFORE_MS / 60_000);
-  return `${c.text} ${c.pm ? 'PM' : 'AM'}`;
-}
-/** Hours under 48 hours, otherwise days. */
-export function startsIn(startsAtMs: number, nowMs: number): string {
-  const diff = startsAtMs - nowMs;
-  if (diff <= 0) return 'Now';
-  const hours = diff / 3_600_000;
-  if (hours < 1) return `${Math.max(1, Math.round(diff / 60_000))} min`;
-  if (hours < 48) { const h = Math.round(hours); return `${h} ${h === 1 ? 'hour' : 'hours'}`; }
-  const d = Math.floor(hours / 24);
-  return `${d} days`;
-}
-
-const CAUTION = /reactive|shy|nervous|anxious|fearful|careful|leash/i;
-/** One short tag from the dog's own profile: a caution if it lists one, else its first temperament. */
-export function attendeeTag(dog: Attendee['dog']): string | null {
-  const all = (dog.temperament ?? []).filter((t): t is string => typeof t === 'string' && t.trim() !== '').map((t) => temperamentLabel(t).trim());
-  const tag = all.find((t) => CAUTION.test(t)) ?? all[0];
-  return tag ? (tag.length > 26 ? `${tag.slice(0, 25)}…` : tag) : null;
+  /** Matches already invited this page view, shared with the posted screen. */
+  invited: ReadonlySet<string>;
+  onInvited: (matchId: string) => void;
 }
 
 const TILE = 'rounded-2xl border-2 border-brown bg-cream px-3 py-2.5';
 const TILE_LABEL = 'text-[11px] font-black uppercase tracking-[0.1em] text-brown-mid';
 
-export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpenDog, onShare, onCalendar, onCancel }: Props) {
+export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpenDog, onShare, onCalendar, onCancel, invited, onInvited }: Props) {
   const [inviting, setInviting] = useState(false);
+  const [latest, setLatest] = useState<{ text: string; fromUserId: string } | null>(null);
+  useEffect(() => {
+    let alive = true;
+    void latestPackDayMessage(event.id).then((m) => alive && setLatest(m));
+    return () => { alive = false; };
+  }, [event.id]);
+  const latestFrom = latest && (latest.fromUserId === uid ? 'You' : attendees.find((a) => a.uid === latest.fromUserId)?.name);
   const host = attendees.find((a) => a.uid === event.hostUid);
   const dogs = toHeadsUpDogs(attendees).map((d) => d.profile);
   const count = event.attendeeUids.length;
@@ -141,11 +113,14 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpen
       </section>
 
       <Link href={`/app/pack/chat/${event.id}`} className="flex min-h-[52px] items-center gap-2.5 rounded-[18px] border-2 border-brown bg-[#DCEEFB] px-3.5 py-3">
-        <span className="min-w-0 flex-1 text-[15px] font-black text-brown">Pack Day chat</span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] font-black text-brown">Pack Day chat</span>
+          {latest && <span className="block truncate text-[13px] font-extrabold text-brown-mid">{latestFrom ? `${latestFrom}: ` : ''}{latest.text}</span>}
+        </span>
         <span aria-hidden="true" className="text-xl font-black text-brown">›</span>
       </Link>
 
-      {inviting && <InviteMatches eventId={event.id} uid={uid} dogName={event.hostDogName || 'Your dog'} title={event.title} whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date(nowMs))} emptyNote="No matches to invite yet. Share the flyer instead." />}
+      {inviting && <InviteMatches eventId={event.id} uid={uid} dogName={event.hostDogName || 'Your dog'} title={event.title} whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date(nowMs))} invited={invited} onInvited={onInvited} emptyNote="No matches to invite yet. Share the flyer instead." />}
 
       <div className="flex gap-2.5">
         <button type="button" onClick={() => setInviting(true)} className="btn-primary min-h-[52px] flex-1 py-2.5">Invite more</button>
