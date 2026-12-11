@@ -1,7 +1,7 @@
 // web/components/packHost/MonthGrid.tsx
 // "Other day": the next 30 days as weeks starting Sunday. Days outside the range are dimmed and disabled.
 
-import { monthGridDays } from '../../../shared/packDayPlans';
+import { longDayLabel, monthGridDays } from '../../../shared/packDayPlans';
 
 const WEEKDAY_LETTERS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -19,7 +19,7 @@ export default function MonthGrid({ now, value, onPick }: { now: Date; value: st
             type="button"
             disabled={!d.inRange}
             aria-pressed={value === d.localDate}
-            aria-label={d.localDate}
+            aria-label={longDayLabel(d.localDate)}
             onClick={() => onPick(d.localDate)}
             className={`min-h-[44px] rounded-xl border-2 text-[15px] font-black focus:outline-none focus-visible:ring-2 focus-visible:ring-brown ${
               value === d.localDate ? 'border-brown bg-brown text-cream' : d.inRange ? 'border-brown bg-white text-brown' : 'border-transparent text-brown-mid opacity-40'

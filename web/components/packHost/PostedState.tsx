@@ -5,7 +5,7 @@
 
 import type { PackDay } from '../../../shared/packDay';
 import { formatPackDayWhen } from '../../../shared/packDay';
-import { relativeWhenLabel } from '../../../shared/packDayPlans';
+import { absoluteWhenLabel } from '../../../shared/packDayPlans';
 import { PackDayPicture } from './PlanPicker';
 import InviteMatches from './InviteMatches';
 
@@ -16,8 +16,8 @@ interface Props {
   onShare: () => void;
   onCalendar: () => void;
   onSeePackDay: () => void;
-  invited: ReadonlySet<string>;
-  onInvited: (matchId: string) => void;
+  invited: ReadonlyMap<string, 'sending' | 'sent'>;
+  onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
 }
 
 const SECONDARY = 'btn-secondary flex min-h-[48px] flex-1 items-center justify-center px-3 py-2 text-[15px]';
@@ -37,7 +37,7 @@ export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar,
           uid={uid}
           dogName={dog}
           title={event.title}
-          whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date())}
+          whenLabel={absoluteWhenLabel(event.localDate, event.localTime)}
           invited={invited}
           onInvited={onInvited}
         />

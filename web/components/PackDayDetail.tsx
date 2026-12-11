@@ -108,8 +108,12 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Kept here, not in the invite card: router.replace from the posted screen keeps this page mounted.
-  const [invited, setInvited] = useState<ReadonlySet<string>>(new Set());
-  const markInvited = useCallback((id: string) => setInvited((prev) => new Set(prev).add(id)), []);
+  const [invited, setInvited] = useState<ReadonlyMap<string, 'sending' | 'sent'>>(new Map());
+  const markInvited = useCallback((id: string, status: 'sending' | 'sent' | null) => setInvited((prev) => {
+    const next = new Map(prev);
+    if (status) next.set(id, status); else next.delete(id);
+    return next;
+  }), []);
 
   useEffect(() => {
     const { auth } = getFirebase();

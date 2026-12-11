@@ -7,7 +7,7 @@ import { colors, fonts } from '../../constants/theme';
 import { PaperButton, PinkButton } from '../pack/kit';
 import { formatPackDayWhen } from '../../../shared/packDay';
 import type { PackDay } from '../../../shared/packDay';
-import { relativeWhenLabel } from '../../../shared/packDayPlans';
+import { absoluteWhenLabel } from '../../../shared/packDayPlans';
 import { PackDayPicture } from './PlanPicker';
 import InviteMatches from './InviteMatches';
 
@@ -18,8 +18,8 @@ interface Props {
   onShare: () => void;
   onCalendar: () => void;
   onSeePackDay: () => void;
-  invited: ReadonlySet<string>;
-  onInvited: (matchId: string) => void;
+  invited: ReadonlyMap<string, 'sending' | 'sent'>;
+  onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
 }
 
 export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar, onSeePackDay, invited, onInvited }: Props) {
@@ -36,7 +36,7 @@ export default function PostedState({ event, uid, dogPhoto, onShare, onCalendar,
           uid={uid}
           dogName={event.hostDogName || 'Your dog'}
           title={event.title}
-          whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date())}
+          whenLabel={absoluteWhenLabel(event.localDate, event.localTime)}
           invited={invited}
           onInvited={onInvited}
         />

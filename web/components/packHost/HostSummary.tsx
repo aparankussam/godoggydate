@@ -9,7 +9,7 @@ import { useEffect, useState } from 'react';
 import type { PackDay } from '../../../shared/packDay';
 import { PACK_DAY_FORMATS, mapsSearchUrl } from '../../../shared/packDay';
 import { dogMixSummary } from '../../../shared/packGroup';
-import { relativeWhenLabel } from '../../../shared/packDayPlans';
+import { absoluteWhenLabel, relativeWhenLabel } from '../../../shared/packDayPlans';
 import { dogFactsLine, toHeadsUpDogs } from '../../lib/packDayAttendees';
 import type { Attendee } from '../../lib/packDayAttendees';
 import { attendeeTag, checkinTime, startsIn, timeSpan } from '../../../shared/packHostView';
@@ -28,8 +28,8 @@ interface Props {
   onCalendar: () => void;
   onCancel: () => void;
   /** Matches already invited this page view, shared with the posted screen. */
-  invited: ReadonlySet<string>;
-  onInvited: (matchId: string) => void;
+  invited: ReadonlyMap<string, 'sending' | 'sent'>;
+  onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
 }
 
 const TILE = 'rounded-2xl border-2 border-brown bg-cream px-3 py-2.5';
@@ -120,7 +120,7 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpen
         <span aria-hidden="true" className="text-xl font-black text-brown">›</span>
       </Link>
 
-      {inviting && <InviteMatches eventId={event.id} uid={uid} dogName={event.hostDogName || 'Your dog'} title={event.title} whenLabel={relativeWhenLabel(event.localDate, event.localTime, new Date(nowMs))} invited={invited} onInvited={onInvited} emptyNote="No matches to invite yet. Share the flyer instead." />}
+      {inviting && <InviteMatches eventId={event.id} uid={uid} dogName={event.hostDogName || 'Your dog'} title={event.title} whenLabel={absoluteWhenLabel(event.localDate, event.localTime)} invited={invited} onInvited={onInvited} emptyNote="No matches to invite yet. Share the flyer instead." />}
 
       <div className="flex gap-2.5">
         <button type="button" onClick={() => setInviting(true)} className="btn-primary min-h-[52px] flex-1 py-2.5">Invite more</button>

@@ -3,7 +3,7 @@
 // Invite posts the Pack Day link into that match's chat. One send per match.
 // Mirrors web/components/packHost/InviteMatches.tsx.
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { fetchInvitableMatches, sendPackDayInvite } from '../../lib/packDayInvite';
@@ -11,7 +11,7 @@ import type { InvitableMatch } from '../../lib/packDayInvite';
 import { packDayUrl } from '../../lib/packDay';
 import { packDayInviteText } from '../../../shared/packDayPlans';
 
-type RowState = 'sending' | 'sent' | 'failed';
+type RowState = 'failed';
 
 interface Props {
   eventId: string;
@@ -22,14 +22,13 @@ interface Props {
   /** Host view: say so when there is nobody to invite instead of hiding the card. */
   emptyNote?: string;
   /** Matches already invited (held by the Pack Day screen so it survives screen changes). */
-  invited: ReadonlySet<string>;
-  onInvited: (matchId: string) => void;
+  invited: ReadonlyMap<string, 'sending' | 'sent'>;
+  onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
 }
 
 export default function InviteMatches({ eventId, uid, dogName, title, whenLabel, emptyNote, invited, onInvited }: Props) {
   const [matches, setMatches] = useState<InvitableMatch[] | null>(null);
   const [state, setState] = useState<Record<string, RowState>>({});
-  const started = useRef(new Set<string>());
 
   useEffect(() => {
     let alive = true;
@@ -38,15 +37,13 @@ export default function InviteMatches({ eventId, uid, dogName, title, whenLabel,
   }, [uid]);
 
   async function invite(m: InvitableMatch) {
-    if (invited.has(m.matchId) || started.current.has(m.matchId)) return;
-    started.current.add(m.matchId);
-    setState((s) => ({ ...s, [m.matchId]: 'sending' }));
+    if (invited.has(m.matchId)) return; // sending or sent, from any view
+    onInvited(m.matchId, 'sending');
     try {
       await sendPackDayInvite({ matchId: m.matchId, uid, text: packDayInviteText({ dogName, title, whenLabel, url: packDayUrl(eventId) }) });
-      onInvited(m.matchId);
-      setState((s) => ({ ...s, [m.matchId]: 'sent' }));
+      onInvited(m.matchId, 'sent');
     } catch {
-      started.current.delete(m.matchId); // a failed send may be retried
+      onInvited(m.matchId, null); // a failed send may be retried
       setState((s) => ({ ...s, [m.matchId]: 'failed' }));
     }
   }
@@ -58,7 +55,7 @@ export default function InviteMatches({ eventId, uid, dogName, title, whenLabel,
     <View style={styles.card}>
       <Text style={styles.heading} accessibilityRole="header">Invite dogs {dogName} already likes</Text>
       {matches.map((m) => {
-        const s = state[m.matchId] ?? (invited.has(m.matchId) ? 'sent' : undefined);
+        const s = invited.get(m.matchId) ?? state[m.matchId];
         return (
           <View key={m.matchId} style={styles.row}>
             {m.photo ? (

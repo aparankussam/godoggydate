@@ -250,7 +250,6 @@ export default function PackDaysTab() {
   }
 
   const canHost = profileComplete;
-  const anyEvents = mine.length + nearby.length + elsewhere.length > 0;
   const showHome = view === 'feed' && !!myCity;
   const blurb = VIEWS.find((v) => v.id === view)?.blurb;
 
@@ -271,9 +270,6 @@ export default function PackDaysTab() {
           <View style={styles.titleRow}>
             <Text style={styles.title} accessibilityRole="header" numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>{VIEWS.find((v) => v.id === view)?.label}</Text>
           </View>
-          {view === 'days' && canHost && anyEvents && (
-            <PaperButton small label="Host one" icon="plus" onPress={handleHost} accessibilityLabel="Host a Pack Day" />
-          )}
         </View>
         {!!blurb && <Text style={styles.subtitle}>{blurb}</Text>}
 

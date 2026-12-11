@@ -12,7 +12,7 @@ import { Glyph, PaperButton, PinkButton } from '../pack/kit';
 import { PACK_DAY_FORMATS, mapsSearchUrl } from '../../../shared/packDay';
 import type { PackDay } from '../../../shared/packDay';
 import { dogMixSummary } from '../../../shared/packGroup';
-import { relativeWhenLabel } from '../../../shared/packDayPlans';
+import { absoluteWhenLabel, relativeWhenLabel } from '../../../shared/packDayPlans';
 import { attendeeTag, checkinTime, startsIn, timeSpan } from '../../../shared/packHostView';
 import type { DogProfile } from '../../../shared/types';
 import { latestPackDayMessage } from '../../lib/packDay';
@@ -33,8 +33,8 @@ interface Props {
   /** Event-day check-in ("I'm here" and the QR), kept above Cancel. */
   checkin?: ReactNode;
   /** Matches already invited this screen view, shared with the posted state. */
-  invited: ReadonlySet<string>;
-  onInvited: (matchId: string) => void;
+  invited: ReadonlyMap<string, 'sending' | 'sent'>;
+  onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
 }
 
 const SIZE_LABEL: Record<string, string> = { S: 'Small', M: 'Medium', L: 'Large', XL: 'Extra large' };
@@ -146,7 +146,7 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onRepo
           uid={uid}
           dogName={event.hostDogName || 'Your dog'}
           title={event.title}
-          whenLabel={when}
+          whenLabel={absoluteWhenLabel(event.localDate, event.localTime)}
           invited={invited}
           onInvited={onInvited}
           emptyNote="No matches to invite yet. Share the flyer instead."

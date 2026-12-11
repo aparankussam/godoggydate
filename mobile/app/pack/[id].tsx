@@ -88,7 +88,8 @@ function openUrl(url: string, what: string) {
 export default function PackDayScreen() {
   const params = useLocalSearchParams<{ id?: string | string[]; new?: string | string[]; checkin?: string | string[] }>();
   const eventId = firstParam(params.id);
-  const justCreated = firstParam(params.new) === '1';
+  const [showPosted, setShowPosted] = useState(firstParam(params.new) === '1');
+  const justCreated = showPosted;
   // The host's QR code opens this screen (or the web page) with ?checkin=1.
   const fromQr = firstParam(params.checkin) === '1';
   const { user, profile, profileComplete, loading: sessionLoading } = useSession();
@@ -103,8 +104,12 @@ export default function PackDayScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // Matches invited from this screen, shared by the posted state and the host view so one match isn't invited twice.
-  const [invited, setInvited] = useState<ReadonlySet<string>>(new Set());
-  const markInvited = useCallback((id: string) => setInvited((prev) => new Set(prev).add(id)), []);
+  const [invited, setInvited] = useState<ReadonlyMap<string, 'sending' | 'sent'>>(new Map());
+  const markInvited = useCallback((id: string, status: 'sending' | 'sent' | null) => setInvited((prev) => {
+    const next = new Map(prev);
+    if (status) next.set(id, status); else next.delete(id);
+    return next;
+  }), []);
 
   const reload = useCallback(async () => {
     if (!eventId) {
@@ -363,7 +368,7 @@ export default function PackDayScreen() {
             dogPhoto={attendees.find((a) => a.uid === uid)?.photo ?? null}
             onShare={() => void handleShare()}
             onCalendar={() => void handleSaveTheDate()}
-            onSeePackDay={() => router.replace({ pathname: '/pack/[id]', params: { id: event.id } })}
+            onSeePackDay={() => { setShowPosted(false); router.setParams({ new: undefined }); }}
             invited={invited}
             onInvited={markInvited}
           />
