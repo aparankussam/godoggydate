@@ -103,6 +103,12 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const [openDogUid, setOpenDogUid] = useState<string | null>(null);
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [checkins, setCheckins] = useState<Array<{ uid: string; dogId: string }>>([]);
+  // Re-render each minute so "Starts in", check-in opening and "over" keep up with the clock.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -311,15 +317,47 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
   const isHost = event.hostUid === uid;
   const going = event.attendeeUids.includes(uid);
   const cancelled = event.status === 'cancelled';
-  const over = isPast(event, Date.now());
+  const over = isPast(event, nowMs);
   const left = spotsLeft(event);
   const checkedIn = checkins.some((c) => c.uid === uid);
-  const checkinOpen = going && isCheckinOpen(event, Date.now());
+  const checkinOpen = going && isCheckinOpen(event, nowMs);
   const canCheckIn = checkinOpen && !checkedIn;
   const hasDog = isProfileComplete(profile);
   const openDog = openDogUid ? visibleAttendees.find((a) => a.uid === openDogUid) ?? null : null;
   // Hosts of a live Pack Day get the host view; cancelled or finished ones see the page as before.
   const hostView = isHost && !cancelled && !over;
+
+  // Check-in, from 30 min before start: "I'm here" for the host (who holds the code) and
+  // whoever opened its QR link. The web can't turn a location into a city, so no location check.
+  // The host view shows it above Cancel.
+  const checkinBlock = (
+    <>
+      {!cancelled && checkins.length > 0 && (
+        <p className="text-[15px] font-black text-brown">{checkedInDogCount(checkins)} checked in</p>
+      )}
+      {going && checkedIn && <p className={NOTICE}>You&apos;re checked in ✓</p>}
+      {canCheckIn && !fromQr && !isHost && (
+        <p className={NOTICE}>You&apos;re here? Scan the host&apos;s check-in code with your phone camera.</p>
+      )}
+      {canCheckIn && (fromQr || isHost) && (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void run(() => checkInToPackDay(eventId, uid, uid, 'qr'), 'You’re checked in.', 'We couldn’t check you in. Try again.')}
+          className="btn-primary min-h-[52px] w-full py-3 disabled:opacity-60"
+        >
+          I&apos;m here
+        </button>
+      )}
+      {isHost && checkinOpen && (
+        <section className="card flex flex-col items-center gap-2 px-5 py-4 text-center">
+          <h2 className="text-[15px] font-black text-brown">Check-in code</h2>
+          <p className="text-[13px] font-extrabold text-brown-mid">Neighbors scan this with their camera when they arrive.</p>
+          <QrSvg text={`${window.location.origin}/app/pack/${event.id}?checkin=1`} size={240} label="QR code for checking in to this Pack Day" />
+        </section>
+      )}
+    </>
+  );
 
   if (justCreated && hostView) {
     return (
@@ -374,12 +412,16 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
             event={event}
             uid={uid}
             attendees={visibleAttendees}
-            nowMs={Date.now()}
+            nowMs={nowMs}
             busy={busy}
-            onOpenDog={setOpenDogUid}
+            onOpenDog={(dogUid) => {
+              trackEvent('packday_attendee_card_open', { eventId });
+              setOpenDogUid(dogUid);
+            }}
             onShare={handleShare}
             onCalendar={handleCalendar}
             onCancel={handleCancel}
+            checkin={checkinBlock}
             invited={invited}
             onInvited={markInvited}
           />
@@ -496,32 +538,7 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
           </Link>
         )}
 
-        {/* ── Check-in, from 30 min before start: "I'm here" for the host (who holds the code) and
-            whoever opened its QR link. The web can't turn a location into a city, so no location check. ── */}
-        {!cancelled && checkins.length > 0 && (
-          <p className="text-[15px] font-black text-brown">{checkedInDogCount(checkins)} checked in</p>
-        )}
-        {going && checkedIn && <p className={NOTICE}>You&apos;re checked in ✓</p>}
-        {canCheckIn && !fromQr && !isHost && (
-          <p className={NOTICE}>You&apos;re here? Scan the host&apos;s check-in code with your phone camera.</p>
-        )}
-        {canCheckIn && (fromQr || isHost) && (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run(() => checkInToPackDay(eventId, uid, uid, 'qr'), 'You’re checked in.', 'We couldn’t check you in. Try again.')}
-            className="btn-primary min-h-[52px] w-full py-3 disabled:opacity-60"
-          >
-            I&apos;m here
-          </button>
-        )}
-        {isHost && checkinOpen && (
-          <section className="card flex flex-col items-center gap-2 px-5 py-4 text-center">
-            <h2 className="text-[15px] font-black text-brown">Check-in code</h2>
-            <p className="text-[13px] font-extrabold text-brown-mid">Neighbors scan this with their camera when they arrive.</p>
-            <QrSvg text={`${window.location.origin}/app/pack/${event.id}?checkin=1`} size={240} label="QR code for checking in to this Pack Day" />
-          </section>
-        )}
+        {!hostView && checkinBlock}
 
         <div className="flex flex-wrap gap-2">
           {!cancelled && !over && !hostView && (

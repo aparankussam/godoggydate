@@ -77,7 +77,8 @@ export function packDayTitle(input: { dogName: string; format: PackDayFormat; lo
   const part = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : 'evening';
   const what = { 'pack-walk': 'pack walk', 'small-dog': 'small-dog social', 'slow-walk': 'calm walk' }[input.format];
   const weekday = WEEKDAYS[parseDate(input.localDate).getDay()];
-  return `${input.dogName}'s ${weekday} ${part} ${what}`.slice(0, PACK_DAY_LIMITS.maxTitleLength);
+  // Drop a lone high surrogate the cut may leave (half an emoji).
+  return `${input.dogName}'s ${weekday} ${part} ${what}`.slice(0, PACK_DAY_LIMITS.maxTitleLength).replace(/[\uD800-\uDBFF]$/, '');
 }
 
 export function buildPackDayPlans(input: { dogName: string; dogSize: DogSize | undefined; now: Date }): PackDayPlan[] {

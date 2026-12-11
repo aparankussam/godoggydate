@@ -118,6 +118,8 @@ export default function HostTicket({ draft, now, suggestions, onPatch }: Props) 
           maxLength={PACK_DAY_LIMITS.maxTitleLength}
           placeholder="Pick a day and your title appears"
           onChange={(e) => onPatch({ title: e.target.value, titleEdited: true })}
+          // Left empty: go back to the title written for you.
+          onBlur={() => { if (!draft.title.trim()) onPatch({ titleEdited: false }); }}
           className="mt-1 min-h-[44px] w-full rounded-lg bg-transparent font-display text-[22px] leading-[1.15] text-brown placeholder:font-body placeholder:text-[14px] placeholder:text-brown-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-brown"
         />
       </div>

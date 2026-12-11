@@ -1,7 +1,7 @@
 // mobile/components/packHost/PackFilters.tsx
 // Filter chips for the Pack Day list. The matching rule lives in shared/packHostView.ts.
 
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { colors, fonts } from '../../constants/theme';
 import { Chip } from '../sticker';
 import type { PackFilter } from '../../../shared/packHostView';
@@ -24,17 +24,22 @@ export function FilterChips({ active, onPick }: { active: PackFilter | null; onP
 
 export function NoMatches({ canHost, onHost }: { canHost: boolean; onHost: () => void }) {
   return (
-    <Text style={styles.none}>
-      Nothing matches that yet.{' '}
+    <View style={styles.noneRow}>
+      <Text style={styles.none}>Nothing matches that yet.</Text>
       {canHost && (
-        <Text onPress={onHost} accessibilityRole="link" style={styles.link}>Host one</Text>
+        // Its own Pressable so the tap target is 44pt tall, not one line of text.
+        <Pressable onPress={onHost} accessibilityRole="link" hitSlop={8} style={styles.linkHit}>
+          <Text style={styles.link}>Host one</Text>
+        </Pressable>
       )}
-    </Text>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   row: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
-  none: { fontFamily: fonts.black, fontSize: 15, color: colors.brownMid, marginBottom: 12 },
-  link: { fontFamily: fonts.black, color: colors.primary, textDecorationLine: 'underline' },
+  noneRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6, marginBottom: 12 },
+  none: { fontFamily: fonts.black, fontSize: 15, color: colors.brownMid },
+  linkHit: { minHeight: 44, justifyContent: 'center' },
+  link: { fontFamily: fonts.black, fontSize: 15, color: colors.primary, textDecorationLine: 'underline' },
 });

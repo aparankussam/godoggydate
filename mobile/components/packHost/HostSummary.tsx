@@ -15,6 +15,7 @@ import { dogMixSummary } from '../../../shared/packGroup';
 import { absoluteWhenLabel, relativeWhenLabel } from '../../../shared/packDayPlans';
 import { attendeeTag, checkinTime, startsIn, timeSpan } from '../../../shared/packHostView';
 import type { DogProfile } from '../../../shared/types';
+import { humanName } from '../../../shared/safetyWording';
 import { latestPackDayMessage } from '../../lib/packDay';
 import type { PackDayAttendee } from '../../lib/packDay';
 import { PackDayPicture } from './PlanPicker';
@@ -119,7 +120,7 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onRepo
               </View>
               {tag && <Text style={styles.tag} numberOfLines={1}>{tag}</Text>}
               {a.uid !== uid && (
-                <Pressable onPress={() => onReport(a)} accessibilityRole="button" accessibilityLabel={`Report or block ${a.name}`} style={styles.flag}>
+                <Pressable onPress={() => onReport(a)} accessibilityRole="button" accessibilityLabel={`Report or block ${humanName(a.name)}`} style={styles.flag}>
                   <Glyph name="flag" size={16} />
                 </Pressable>
               )}

@@ -5,7 +5,7 @@
 // the actions. No "Edit details" (owner decision).
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import type { PackDay } from '../../../shared/packDay';
 import { PACK_DAY_FORMATS, mapsSearchUrl } from '../../../shared/packDay';
 import { dogMixSummary } from '../../../shared/packGroup';
@@ -27,6 +27,8 @@ interface Props {
   onShare: () => void;
   onCalendar: () => void;
   onCancel: () => void;
+  /** Event-day check-in ("I'm here" and the QR), kept above Cancel. */
+  checkin?: ReactNode;
   /** Matches already invited this page view, shared with the posted screen. */
   invited: ReadonlyMap<string, 'sending' | 'sent'>;
   onInvited: (matchId: string, status: 'sending' | 'sent' | null) => void;
@@ -35,7 +37,7 @@ interface Props {
 const TILE = 'rounded-2xl border-2 border-brown bg-cream px-3 py-2.5';
 const TILE_LABEL = 'text-[11px] font-black uppercase tracking-[0.1em] text-brown-mid';
 
-export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpenDog, onShare, onCalendar, onCancel, invited, onInvited }: Props) {
+export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpenDog, onShare, onCalendar, onCancel, checkin, invited, onInvited }: Props) {
   const [inviting, setInviting] = useState(false);
   const [latest, setLatest] = useState<{ text: string; fromUserId: string } | null>(null);
   useEffect(() => {
@@ -127,6 +129,9 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpen
         <button type="button" onClick={() => setInviting(true)} className="btn-primary min-h-[52px] flex-1 py-2.5">Invite more</button>
         <button type="button" onClick={onShare} className="btn-secondary min-h-[52px] flex-1 py-2.5">Share flyer</button>
       </div>
+
+      {checkin}
+
       <div className="flex flex-wrap justify-center gap-4">
         <button type="button" onClick={onCalendar} className="min-h-[44px] text-[14px] font-black text-brown underline">Add to calendar</button>
         <button type="button" onClick={onCancel} disabled={busy} className="min-h-[44px] text-[14px] font-black text-red-700 underline disabled:opacity-60">Cancel Pack Day</button>

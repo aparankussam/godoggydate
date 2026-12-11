@@ -99,6 +99,12 @@ export default function PackDayScreen() {
   const [blocked, setBlocked] = useState<Set<string>>(new Set());
   const [loadState, setLoadState] = useState<'loading' | 'ready' | 'missing' | 'error'>('loading');
   const [checkins, setCheckins] = useState<Array<{ uid: string; dogId: string }>>([]);
+  // Re-render each minute so "Starts in", check-in opening and "over" keep up with the clock.
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNowMs(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const [accepted, setAccepted] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -335,7 +341,7 @@ export default function PackDayScreen() {
   const isHost = event.hostUid === uid;
   const going = event.attendeeUids.includes(uid);
   const cancelled = event.status === 'cancelled';
-  const over = isPast(event, Date.now());
+  const over = isPast(event, nowMs);
   const live = !cancelled && !over;
   const visibleAttendees = attendees.filter((a) => !blocked.has(a.uid));
   const dogName = profile?.name?.trim() || 'my dog';
@@ -345,7 +351,7 @@ export default function PackDayScreen() {
     : [];
   const canJoin = live && !going;
   const checkedIn = checkins.some((c) => c.uid === uid);
-  const checkinOpen = going && isCheckinOpen(event, Date.now());
+  const checkinOpen = going && isCheckinOpen(event, nowMs);
   // Hosts of a live Pack Day get the host view; cancelled or finished ones see the page as before.
   const hostView = isHost && live;
 
@@ -430,7 +436,7 @@ export default function PackDayScreen() {
               event={event}
               uid={uid}
               attendees={visibleAttendees}
-              nowMs={Date.now()}
+              nowMs={nowMs}
               busy={busy}
               onReport={reportAttendee}
               onShare={() => void handleShare()}
