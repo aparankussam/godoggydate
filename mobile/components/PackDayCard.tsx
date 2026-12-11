@@ -6,29 +6,43 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { colors, fonts } from '../constants/theme';
-import { formatPackDayWhen } from '../../shared/packDay';
+import { formatPackDayWhen, spotsLeft } from '../../shared/packDay';
 import type { PackDay } from '../../shared/packDay';
 import { FormatTag, GoingTokens } from './pack/flyer';
-import { Glyph, card, ink, paper, softInk } from './pack/kit';
+import { Glyph, PinkButton, card, ink, paper, softInk } from './pack/kit';
+import PackDayScene from './packHost/PackDayScene';
+
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
 
 interface Props {
   event: PackDay;
   /** The signed-in member is hosting or already signed up. */
   badge?: 'hosting' | 'going';
+  /** Shows "Save a spot" when set (not for your own, cancelled or full Pack Days). */
+  onSave?: (event: PackDay) => void;
 }
 
-export default function PackDayCard({ event, badge }: Props) {
+export default function PackDayCard({ event, badge, onSave }: Props) {
   const when = formatPackDayWhen(event);
   const cancelled = event.status === 'cancelled';
   const going = event.attendeeUids.length;
 
   return (
+    <View style={styles.card}>
     <Pressable
-      style={({ pressed }) => [styles.card, pressed && styles.cardPressed]}
+      style={({ pressed }) => [pressed && styles.cardPressed]}
       onPress={() => router.push({ pathname: '/pack/[id]', params: { id: event.id } })}
       accessibilityRole="button"
       accessibilityLabel={`${event.title}, ${when}, ${event.placeName}. ${cancelled ? 'Cancelled' : `${going} of ${event.capacity} dogs going`}.`}
     >
+      <View style={styles.scene}>
+        <PackDayScene format={event.format} style={StyleSheet.absoluteFill} />
+        <View style={styles.dateBadge}>
+          <Text style={styles.dateMonth}>{MONTHS[Number(event.localDate.slice(5, 7)) - 1] ?? ''}</Text>
+          <Text style={styles.dateDay}>{Number(event.localDate.slice(8, 10)) || ''}</Text>
+        </View>
+      </View>
+      <View style={styles.body}>
       <View style={styles.topRow}>
         <View style={styles.titleWrap}>
           <FormatTag format={event.format} official={event.official} />
@@ -55,17 +69,31 @@ export default function PackDayCard({ event, badge }: Props) {
         </Text>
       </View>
       <GoingTokens size="sm" capacity={event.capacity} count={going} status={event.status} />
+      </View>
     </Pressable>
+    {onSave && !cancelled && spotsLeft(event) > 0 && (
+      <View style={styles.save}>
+        <PinkButton small label="Save a spot" accessibilityLabel={`Save a spot at ${event.title}`} onPress={() => onSave(event)} />
+      </View>
+    )}
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
   card: {
     ...card.paper,
-    paddingHorizontal: 18,
-    paddingVertical: 16,
     marginBottom: 16,
   },
+  scene: { height: 96, borderTopLeftRadius: 22, borderTopRightRadius: 22, overflow: 'hidden' },
+  dateBadge: {
+    position: 'absolute', left: 12, top: 12, alignItems: 'center', backgroundColor: paper,
+    borderWidth: 2, borderColor: ink, borderRadius: 12, paddingHorizontal: 10, paddingVertical: 4,
+  },
+  dateMonth: { fontFamily: fonts.black, fontSize: 11, color: ink },
+  dateDay: { fontFamily: fonts.black, fontSize: 20, lineHeight: 22, color: ink },
+  body: { paddingHorizontal: 18, paddingTop: 12, paddingBottom: 16 },
+  save: { paddingHorizontal: 18, paddingBottom: 16 },
   cardPressed: { transform: [{ translateY: 1 }], opacity: 0.94 },
   topRow: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 },
   titleWrap: { flex: 1, minWidth: 0 },

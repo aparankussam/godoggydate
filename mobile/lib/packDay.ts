@@ -208,6 +208,20 @@ export function packDayStartMs(localDate: string, localTime: string): number | n
   return Number.isNaN(ms) ? null : ms;
 }
 
+/** The Pack Day chat's newest message, for a one-line preview. Never throws; null when none. */
+export async function latestPackDayMessage(eventId: string): Promise<{ text: string; fromUserId: string } | null> {
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(query(collection(db, 'packDays', eventId, 'messages'), orderBy('createdAt', 'desc'), limit(1)));
+    const d = snap.docs[0]?.data();
+    if (!d) return null;
+    const text = d.moderated ? 'Message removed' : d.kind === 'photo' ? 'Photo' : String(d.text ?? '').trim();
+    return text ? { text, fromUserId: String(d.fromUserId ?? '') } : null;
+  } catch {
+    return null;
+  }
+}
+
 /** The host's 10 newest meeting spots, any status. Never throws. */
 export async function listHostPlaceNames(uid: string): Promise<string[]> {
   if (!uid) return [];

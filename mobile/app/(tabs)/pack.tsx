@@ -28,12 +28,16 @@ import { loadNewActivityCount, loadUpdates, onPostChanged, readSeenMap, readUpda
 import { getBlockedUserIds } from '../../lib/blocks';
 import { trackEvent } from '../../lib/analytics';
 import PackDayCard from '../../components/PackDayCard';
+import { HostCard, PinnedRow } from '../../components/packHost/PackHostCard';
+import { FilterChips, NoMatches } from '../../components/packHost/PackFilters';
+import JoinSheet from '../../components/discover/JoinSheet';
 import FrontScreen from '../../components/neighbarkhood/FrontScreen';
 import MyBarksButton from '../../components/neighbarkhood/MyBarksButton';
 import Composer from '../../components/neighbarkhood/Composer';
 import SpotsView from '../../components/neighbarkhood/SpotsView';
 import LostDogButton from '../../components/LostDogButton';
 import type { PackDay } from '../../../shared/packDay';
+import { matchesPackFilter, type PackFilter } from '../../../shared/packHostView';
 import { listedPackGroups, packGroupScheduleLabel, type PackGroup } from '../../../shared/packGroup';
 import { GRID_ORDER, newLines, type FeedFilter, type PostTemplate } from '../../../shared/cityFeed';
 
@@ -65,6 +69,9 @@ export default function PackDaysTab() {
   const [refreshing, setRefreshing] = useState(false);
   const [reloadToken, setReloadToken] = useState(0);
   const [view, setView] = useState<PackView>('days');
+  const [packFilter, setPackFilter] = useState<PackFilter | null>(null);
+  // The Pack Day whose join sheet (rules and agree box) is open.
+  const [joining, setJoining] = useState<PackDay | null>(null);
   // The tile the Neighbarkhood feed is filtered to.
   const [filter, setFilter] = useState<FeedFilter>('all');
   // The Neighbarkhood post form: shut, asking what kind, or open on a kind.
@@ -188,17 +195,23 @@ export default function PackDaysTab() {
     }, [user, myCity, view, reloadToken, ended]),
   );
 
-  const { mine, nearby, elsewhere } = useMemo(() => {
+  const { mine, nearby, elsewhere, pinned, shown } = useMemo(() => {
     const uid = user?.uid ?? '';
     const visible = (events ?? []).filter((e) => !blocked.has(e.hostUid));
     const city = profile?.city?.trim().toLowerCase();
     const isMine = (e: PackDay) => e.hostUid === uid || e.attendeeUids.includes(uid);
+    const now = new Date();
+    const mine = visible.filter(isMine);
+    const nearby = visible.filter((e) => !isMine(e) && (!city || e.city.trim().toLowerCase() === city));
     return {
-      mine: visible.filter(isMine),
-      nearby: visible.filter((e) => !isMine(e) && (!city || e.city.trim().toLowerCase() === city)),
+      mine,
+      nearby,
       elsewhere: visible.filter((e) => !isMine(e) && !!city && e.city.trim().toLowerCase() !== city),
+      // Already sorted soonest first, so the first hosted one is the next one.
+      pinned: mine.find((e) => e.hostUid === uid) ?? null,
+      shown: nearby.filter((e) => !packFilter || matchesPackFilter(e, packFilter, now)),
     };
-  }, [events, blocked, user, profile]);
+  }, [events, blocked, user, profile, packFilter]);
 
   function handleRefresh() {
     setRefreshing(true);
@@ -315,6 +328,9 @@ export default function PackDaysTab() {
 
         {view === 'spots' && <SpotsView reloadToken={reloadToken} />}
 
+        {view === 'days' && canHost && <HostCard onPress={handleHost} />}
+        {view === 'days' && pinned && <PinnedRow event={pinned} now={new Date()} />}
+
         {view === 'days' && !canHost && events && (
           <Paper style={styles.setupCard}>
             <Heading size={24} style={styles.centerText}>Add your dog to join in</Heading>
@@ -371,7 +387,11 @@ export default function PackDaysTab() {
                 {canHost && <PinkButton label="Host a Pack Day" icon="tree" onPress={handleHost} style={styles.emptyBtn} />}
               </Paper>
             ) : (
-              nearby.map((e) => <PackDayCard key={e.id} event={e} />)
+              <>
+                <FilterChips active={packFilter} onPick={setPackFilter} />
+                {shown.length === 0 && <NoMatches canHost={canHost} onHost={handleHost} />}
+                {shown.map((e) => <PackDayCard key={e.id} event={e} onSave={canHost ? setJoining : undefined} />)}
+              </>
             )}
           </View>
         )}
@@ -415,7 +435,7 @@ export default function PackDaysTab() {
         {elsewhere.length > 0 && (
           <View style={styles.section}>
             <Heading size={22} style={styles.sectionLabel}>{nearby.length === 0 ? 'Upcoming in nearby cities' : 'Other cities'}</Heading>
-            {elsewhere.map((e) => <PackDayCard key={e.id} event={e} />)}
+            {elsewhere.map((e) => <PackDayCard key={e.id} event={e} onSave={canHost ? setJoining : undefined} />)}
           </View>
         )}
         </>)}
@@ -441,6 +461,14 @@ export default function PackDaysTab() {
         </View>
       )}
       </View>
+      <JoinSheet
+        event={joining}
+        onClose={() => setJoining(null)}
+        onJoined={(e) => {
+          setEvents((list) => list && list.map((x) => (x.id === e.id ? { ...x, attendeeUids: [...x.attendeeUids, user.uid] } : x)));
+          setJoining(null);
+        }}
+      />
       {view === 'feed' && !barking && !!profile?.city?.trim() && (
         <View style={styles.barkBar}>
           {canHost
