@@ -27,6 +27,9 @@ const {
   buildPackDayPlans,
   monthGridDays,
   packDayInviteText,
+  absoluteWhenLabel,
+  longDayLabel,
+  packDayIdFromText,
   packDayScheduleProblem,
   packDayTitle,
   quickDays,
@@ -93,8 +96,8 @@ test('suggested spots', () => {
 });
 test('invite text', () => {
   assert.equal(
-    packDayInviteText({ dogName: 'Kaju', title: "Kaju's Saturday stroll", whenLabel: 'Tomorrow · Sat Dec 12 · 9 AM', url: 'https://godoggydate.com/pack/abc' }),
-    "Kaju is hosting a Pack Day: Kaju's Saturday stroll, Tomorrow · Sat Dec 12 · 9 AM. Come along! https://godoggydate.com/pack/abc",
+    packDayInviteText({ dogName: 'Kaju', title: "Kaju's Saturday stroll", whenLabel: 'Sat Dec 12 · 9 AM', url: 'https://godoggydate.com/pack/abc' }),
+    "Kaju is hosting a Pack Day: Kaju's Saturday stroll, Sat Dec 12 · 9 AM. Come along! https://godoggydate.com/pack/abc",
   );
 });
 test('month grid covers 30 days', () => {
@@ -116,4 +119,18 @@ test('localStartMs reads parts and rejects malformed input', async () => {
   const now = new Date(2026, 11, 11, 10, 0).getTime();
   assert.equal(packDayScheduleProblem('2026-13-99x', '09:00', now), 'Pick a date and time.');
   assert.equal(packDayScheduleProblem('2026-12-19', '', now), 'Pick a date and time.');
+});
+test('absolute labels', () => {
+  assert.equal(absoluteWhenLabel('2026-12-12', '09:00'), 'Sat Dec 12 · 9 AM');
+  assert.equal(longDayLabel('2026-12-12'), 'Saturday, December 12');
+});
+test('own Pack Day link is found, others are not', () => {
+  const o = ['https://godoggydate.com', 'http://localhost:3000'];
+  assert.deepEqual(packDayIdFromText('Come along! https://godoggydate.com/pack/abc123 see you', o), { before: 'Come along! ', id: 'abc123', after: ' see you' });
+  assert.equal(packDayIdFromText('http://localhost:3000/pack/x9', o)?.id, 'x9');
+  assert.equal(packDayIdFromText('https://evil.com/pack/abc', o), null);
+  assert.equal(packDayIdFromText('https://godoggydate.com.evil.com/pack/abc', o), null);
+  assert.equal(packDayIdFromText('https://godoggydate.com/d/abc', o), null);
+  assert.equal(packDayIdFromText('https://godoggydate.com/pack/abc/extra', o), null);
+  assert.equal(packDayIdFromText('https://godoggydate.com/pack/', o), null);
 });

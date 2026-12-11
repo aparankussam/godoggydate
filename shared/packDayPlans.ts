@@ -24,6 +24,7 @@ const DAY_MS = 86_400_000;
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+const FULL_MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 const pad = (n: number) => String(n).padStart(2, '0');
 const dateKey = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 /** Local midnight of `now`'s day plus `days` calendar days (DST-safe). */
@@ -140,6 +141,31 @@ export function suggestedSpots(pastPlaceNames: readonly string[], max = 2): stri
 
 export function packDayInviteText(input: { dogName: string; title: string; whenLabel: string; url: string }): string {
   return `${input.dogName} is hosting a Pack Day: ${input.title}, ${input.whenLabel}. Come along! ${input.url}`;
+}
+
+/** Absolute "Sat Dec 12 · 9 AM", safe to keep in a lasting chat message. */
+export function absoluteWhenLabel(localDate: string, localTime: string): string {
+  const day = parseDate(localDate);
+  return `${WEEKDAYS[day.getDay()].slice(0, 3)} ${MONTHS[day.getMonth()]} ${day.getDate()} · ${timeLabel(localTime)}`;
+}
+
+/** "Saturday, December 12" for screen readers. */
+export function longDayLabel(localDate: string): string {
+  const day = parseDate(localDate);
+  return `${WEEKDAYS[day.getDay()]}, ${FULL_MONTHS[day.getMonth()]} ${day.getDate()}`;
+}
+
+/**
+ * Finds this app's own Pack Day link (`{origin}/pack/{id}`, id alphanumeric) in a
+ * message. Only the given origins match; any other URL is left as plain text.
+ */
+export function packDayIdFromText(text: string, origins: readonly string[]): { before: string; id: string; after: string } | null {
+  for (const origin of origins) {
+    const re = new RegExp(`${origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/pack/([A-Za-z0-9]+)(?![A-Za-z0-9/_-])`);
+    const m = re.exec(text);
+    if (m) return { before: text.slice(0, m.index), id: m[1], after: text.slice(m.index + m[0].length) };
+  }
+  return null;
 }
 
 /** Weeks starting Sunday that cover today through today + maxLeadDays. */

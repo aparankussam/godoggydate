@@ -4,6 +4,9 @@
 // Port of web/components/ChatBubble.tsx.
 
 import { StyleSheet, Text, View } from 'react-native';
+import { router } from 'expo-router';
+import { packDayIdFromText } from '../../../shared/packDayPlans';
+import { webBaseUrl } from '../../lib/webLinks';
 import { colors, fonts } from '../../constants/theme';
 
 interface Props {
@@ -28,7 +31,19 @@ export default function ChatBubble({ text, fromMe, time, moderated }: Props) {
   return (
     <View style={[styles.wrap, fromMe ? styles.wrapMe : styles.wrapThem]}>
       <View style={[styles.bubble, fromMe ? styles.me : styles.them]}>
-        <Text style={styles.text}>{text}</Text>
+        <Text style={styles.text}>
+          {(() => {
+            const hit = packDayIdFromText(text, [webBaseUrl()]);
+            if (!hit) return text;
+            return (
+              <>
+                {hit.before}
+                <Text style={styles.link} accessibilityRole="link" onPress={() => router.push(`/pack/${hit.id}`)}>{`/pack/${hit.id}`}</Text>
+                {hit.after}
+              </>
+            );
+          })()}
+        </Text>
       </View>
       {time ? <Text style={styles.time}>{time}</Text> : null}
     </View>
@@ -69,6 +84,7 @@ const styles = StyleSheet.create({
     transform: [{ rotate: '-0.6deg' }],
   },
   text: { fontFamily: fonts.bold, fontSize: 15, lineHeight: 21, color: colors.ink },
+  link: { textDecorationLine: 'underline' },
   moderated: {
     backgroundColor: colors.creamDark,
     borderStyle: 'dashed',
