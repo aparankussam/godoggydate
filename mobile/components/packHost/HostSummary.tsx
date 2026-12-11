@@ -89,6 +89,7 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onRepo
         <View style={{ flex: 1 }}>
           <Text style={styles.placeName}>{event.placeName}</Text>
           <Text style={styles.tileSmall}>Check-in opens at {checkinTime(event.localTime)}</Text>
+          {event.note ? <Text style={styles.hostNote}>“{event.note}”</Text> : null}
         </View>
         <Pressable
           onPress={() => Linking.openURL(mapsSearchUrl(event)).catch(() => undefined)}
@@ -186,6 +187,7 @@ const styles = StyleSheet.create({
   dotOn: { backgroundColor: colors.ink },
   place: { flex: 0, flexDirection: 'row', alignItems: 'center', gap: 10 },
   placeName: { fontFamily: fonts.black, fontSize: 15, color: colors.ink },
+  hostNote: { marginTop: 4, fontFamily: fonts.bold, fontSize: 13, color: colors.ink },
   link: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 4 },
   linkText: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, textDecorationLine: 'underline' },
   going: { borderRadius: 18, borderWidth: 2, borderColor: colors.ink, backgroundColor: colors.cream, paddingHorizontal: 14, paddingVertical: 12, gap: 4 },

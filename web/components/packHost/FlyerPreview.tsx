@@ -1,7 +1,7 @@
 // web/components/packHost/FlyerPreview.tsx
 // Step 2: the flyer neighbors will see, a Change on every line, then the rules and the tick.
 
-import { PACK_DAY_FORMATS } from '../../../shared/packDay';
+import { PACK_DAY_FORMATS, PACK_DAY_LIMITS } from '../../../shared/packDay';
 import { relativeWhenLabel } from '../../../shared/packDayPlans';
 import { PackDayPicture } from './PlanPicker';
 import { RulesSlip } from '../PackDayFlyer';
@@ -20,6 +20,7 @@ interface Props {
   onChangeWhen: () => void;
   onChangeWhere: () => void;
   onChangeCount: () => void;
+  onNote: (note: string) => void;
 }
 
 function Row({ onChange, label, children, last }: { onChange: () => void; label: string; children: React.ReactNode; last?: boolean }) {
@@ -31,7 +32,7 @@ function Row({ onChange, label, children, last }: { onChange: () => void; label:
   );
 }
 
-export default function FlyerPreview({ draft, dogName, dogPhoto, city, now, accepted, onAccept, onChangeTitle, onChangeWhen, onChangeWhere, onChangeCount }: Props) {
+export default function FlyerPreview({ draft, dogName, dogPhoto, city, now, accepted, onAccept, onChangeTitle, onChangeWhen, onChangeWhere, onChangeCount, onNote }: Props) {
   const format = PACK_DAY_FORMATS[draft.format];
   return (
     <div className="space-y-3">
@@ -65,6 +66,24 @@ export default function FlyerPreview({ draft, dogName, dogPhoto, city, now, acce
           <span className="text-[14px] font-black text-brown">{dogName} is hosting · {draft.capacity} spots open</span>
         </Row>
       </article>
+
+      <div>
+        <label htmlFor="host-note" className="mb-1 block text-[14px] font-black text-brown">
+          Note for guests <span className="font-extrabold text-brown-mid">(optional)</span>
+        </label>
+        <textarea
+          id="host-note"
+          rows={3}
+          value={draft.note}
+          onChange={(e) => onNote(e.target.value)}
+          maxLength={PACK_DAY_LIMITS.maxNoteLength}
+          placeholder="Where to park, which gate, bring water…"
+          className="w-full rounded-2xl border-2 border-brown bg-white px-3 py-2.5 text-[16px] font-bold text-brown placeholder:text-brown-mid focus:outline-none focus-visible:ring-2 focus-visible:ring-brown"
+        />
+        <p className="mt-1 text-[13px] font-extrabold text-brown-mid">
+          No links or phone numbers. Members who match after you meet can message each other in the app.
+        </p>
+      </div>
 
       <div className="rounded-[18px] border-2 border-brown bg-cream p-3">
         <RulesSlip />

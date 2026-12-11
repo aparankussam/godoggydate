@@ -41,6 +41,10 @@ test('draftProblem reports the first thing to fix', () => {
   assert.equal(draftProblem({ ...d, placeName: 'Cedar Park' }, now.getTime()), null);
   assert.equal(draftProblem({ ...d, placeName: 'Cedar Park', title: ' ' }, now.getTime()), 'Add a title.');
   assert.match(draftProblem({ ...d, placeName: 'Cedar Park' }, new Date(2027, 5, 1).getTime()) ?? '', /ahead|hour/);
+  // The optional note is filtered like the title and place.
+  assert.equal(EMPTY_DRAFT.note, '');
+  assert.equal(draftProblem({ ...d, placeName: 'Cedar Park', note: 'Park by the north gate' }, now.getTime()), null);
+  assert.notEqual(draftProblem({ ...d, placeName: 'Cedar Park', note: 'send nudes' }, now.getTime()), null);
 });
 
 test('spanLabel', () => {

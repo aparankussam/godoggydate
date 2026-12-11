@@ -88,7 +88,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
         localDate: draft.localDate,
         localTime: draft.localTime,
         placeName: draft.placeName.trim(),
-        note: '',
+        note: draft.note.trim(),
         capacity: draft.capacity,
         acceptedRules: true,
       });
@@ -123,10 +123,10 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
           <PlanPicker
             dogName={dogName} dogPhoto={dogPhoto} plans={plans} selectedId={planId} placeName={draft.placeName}
             suggestions={spots} now={now}
-            onSelect={(p) => { setPlanId(p.id); setError(null); setDraft((d) => draftFromPlan(p, d.placeName, dogName)); }}
+            onSelect={(p) => { setPlanId(p.id); setError(null); setDraft((d) => ({ ...draftFromPlan(p, d.placeName, dogName), note: d.note })); }}
             onPlace={(placeName) => patch({ placeName })}
             onChange={() => go('custom')}
-            onMakeOwn={() => { setPlanId(null); setDraft((d) => ({ ...EMPTY_DRAFT, placeName: d.placeName })); go('custom'); }}
+            onMakeOwn={() => { setPlanId(null); setDraft((d) => ({ ...EMPTY_DRAFT, placeName: d.placeName, note: d.note })); go('custom'); }}
           />
         )}
         {step === 'custom' && <HostTicket draft={draft} now={now} suggestions={spots} onPatch={edit} />}
@@ -134,7 +134,7 @@ function HostFlow({ uid, profile }: { uid: string; profile: SavedDogProfile }) {
           <FlyerPreview
             draft={draft} dogName={dogName} dogPhoto={dogPhoto} city={profile.city ?? ''} now={now}
             accepted={accepted} onAccept={(v) => { setAccepted(v); setError(null); }}
-            onChangeTitle={() => go('custom')} onChangeWhen={() => go('custom')} onChangeCount={() => go('custom')}
+            onChangeTitle={() => go('custom')} onChangeWhen={() => go('custom')} onChangeCount={() => go('custom')} onNote={(note) => patch({ note })}
             onChangeWhere={() => go(origin)}
           />
         )}

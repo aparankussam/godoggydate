@@ -17,6 +17,8 @@ export interface HostDraft {
   placeName: string;
   title: string;
   titleEdited: boolean;
+  /** Optional: where to park, which gate. Up to PACK_DAY_LIMITS.maxNoteLength. */
+  note: string;
 }
 
 export const EMPTY_DRAFT: HostDraft = {
@@ -28,6 +30,7 @@ export const EMPTY_DRAFT: HostDraft = {
   placeName: '',
   title: '',
   titleEdited: false,
+  note: '',
 };
 
 /** Applies a change and keeps the written title in step until the host edits it. */
@@ -54,7 +57,7 @@ export function draftProblem(d: HostDraft, nowMs: number): string | null {
   const schedule = packDayScheduleProblem(d.localDate, d.localTime, nowMs);
   if (schedule) return schedule;
   // Same filter the server runs in createPackDay; checked here so the host keeps their text.
-  return checkContentFields([d.title, d.placeName]).ok ? null : CONTENT_FILTER_MESSAGE;
+  return checkContentFields([d.title, d.placeName, d.note]).ok ? null : CONTENT_FILTER_MESSAGE;
 }
 
 function clock(totalMinutes: number): { h: number; m: number; ap: string } {

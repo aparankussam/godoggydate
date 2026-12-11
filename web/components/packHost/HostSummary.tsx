@@ -79,6 +79,7 @@ export default function HostSummary({ event, uid, attendees, nowMs, busy, onOpen
         <div className="min-w-0 flex-1">
           <p className="break-words text-[15px] font-black text-brown">{event.placeName}</p>
           <p className="text-[12px] font-extrabold text-brown-mid">Check-in opens at {checkinTime(event.localTime)}</p>
+          {event.note && <p className="mt-1 break-words text-[13px] font-extrabold text-brown">&ldquo;{event.note}&rdquo;</p>}
         </div>
         <a href={mapsSearchUrl(event)} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center px-1 text-[13px] font-black text-brown underline decoration-2 underline-offset-4">Directions</a>
       </div>
