@@ -207,3 +207,15 @@ export function packDayStartMs(localDate: string, localTime: string): number | n
   const ms = new Date(Number(d[1]), Number(d[2]) - 1, Number(d[3]), Number(t[1]), Number(t[2])).getTime();
   return Number.isNaN(ms) ? null : ms;
 }
+
+/** The host's 10 newest meeting spots, any status. Never throws. */
+export async function listHostPlaceNames(uid: string): Promise<string[]> {
+  if (!uid) return [];
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(query(collection(db, 'packDays'), where('hostUid', '==', uid), orderBy('startsAtMs', 'desc'), limit(10)));
+    return snap.docs.map((d) => String(d.data().placeName ?? '').trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}

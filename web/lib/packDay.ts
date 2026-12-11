@@ -125,3 +125,15 @@ export function packDayUrl(eventId: string): string {
   const origin = typeof window !== 'undefined' ? window.location.origin : 'https://godoggydate.com';
   return `${origin}/pack/${eventId}`;
 }
+
+/** The host's 10 newest meeting spots, any status. Never throws. */
+export async function listHostPlaceNames(uid: string): Promise<string[]> {
+  if (!uid) return [];
+  try {
+    const { db } = getFirebase();
+    const snap = await getDocs(query(collection(db, 'packDays'), where('hostUid', '==', uid), orderBy('startsAtMs', 'desc'), limit(10)));
+    return snap.docs.map((d) => String(d.data().placeName ?? '').trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
