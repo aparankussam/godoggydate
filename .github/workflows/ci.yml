@@ -129,3 +129,50 @@ jobs:
 
       - name: Test Firestore and Storage security rules
         run: npx --yes firebase-tools@13 emulators:exec --only firestore,storage --project demo-rules-test "npm --prefix firebase/tests test"
+
+  # Runs the real site against Auth/Firestore/Storage emulators (demo project, no
+  # real accounts) and checks that signed-in members never look logged out on the
+  # public pages. Separate job so it runs beside `validate`.
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Install web deps
+        run: npm ci
+        working-directory: web
+
+      - name: Cache Firebase emulators
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/firebase/emulators
+          key: firebase-emulators-${{ runner.os }}-tools13
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+        working-directory: web
+
+      - name: Run e2e smoke tests
+        run: npm run test:e2e
+        working-directory: web
+
+      - name: Upload traces on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-traces
+          path: web/test-results
+          retention-days: 7
