@@ -77,6 +77,9 @@ test('titles', () => {
   assert.equal(packDayTitle({ dogName: 'Kaju', format: 'pack-walk', localDate: '2026-12-12', localTime: '09:00' }), "Kaju's Saturday morning pack walk");
   assert.equal(packDayTitle({ dogName: 'Kaju', format: 'slow-walk', localDate: '2026-12-14', localTime: '17:30' }), "Kaju's Monday evening calm walk");
   assert.ok(packDayTitle({ dogName: 'A'.repeat(80), format: 'small-dog', localDate: '2026-12-13', localTime: '10:00' }).length <= PACK_DAY_LIMITS.maxTitleLength);
+  // Cutting at the limit never leaves half an emoji behind.
+  const emoji = packDayTitle({ dogName: 'A'.repeat(PACK_DAY_LIMITS.maxTitleLength - 1) + '🐶', format: 'pack-walk', localDate: '2026-12-12', localTime: '09:00' });
+  assert.equal(emoji, 'A'.repeat(PACK_DAY_LIMITS.maxTitleLength - 1));
 });
 test('relative labels', () => {
   const now = new Date(2026, 11, 11, 10);

@@ -38,7 +38,7 @@ export default function SpotField({ id, label, value, suggestions, onChange, chi
         value={value}
         onChange={(e) => onChange(e.target.value)}
         maxLength={PACK_DAY_LIMITS.maxPlaceLength}
-        placeholder="Search a park or trail"
+        placeholder="Type a park or trail name"
         className="mt-2 min-h-[46px] w-full rounded-2xl border-2 border-brown bg-white px-3 text-[15px] font-extrabold text-brown focus:outline-none focus-visible:ring-2 focus-visible:ring-brown"
       />
       <p className="mt-1 text-[12px] font-extrabold text-brown-mid">Public spots only. Never your home.</p>

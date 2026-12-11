@@ -29,7 +29,7 @@ export default function SpotField({ label, value, suggestions, onChange }: Props
         value={value}
         onChangeText={onChange}
         maxLength={PACK_DAY_LIMITS.maxPlaceLength}
-        placeholder="Search a park or trail"
+        placeholder="Type a park or trail name"
         placeholderTextColor={colors.brownLight}
         returnKeyType="done"
         accessibilityLabel={label}

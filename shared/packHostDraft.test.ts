@@ -31,6 +31,8 @@ test('title follows the draft until the host edits it', () => {
   const d2 = patchDraft(d1, { title: 'Mine', titleEdited: true }, 'Rex');
   assert.equal(patchDraft(d2, { localTime: '17:00' }, 'Rex').title, 'Mine');
   assert.equal(patchDraft(EMPTY_DRAFT, {}, 'Rex').title, '');
+  // Clearing the title and leaving the field brings the written one back.
+  assert.equal(patchDraft({ ...d2, title: '' }, { titleEdited: false }, 'Rex').title, "Rex's Saturday morning pack walk");
 });
 
 test('draftProblem reports the first thing to fix', () => {

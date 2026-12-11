@@ -203,12 +203,14 @@ export default function PackDaysTab() {
     const now = new Date();
     const mine = visible.filter(isMine);
     const nearby = visible.filter((e) => !isMine(e) && (!city || e.city.trim().toLowerCase() === city));
+    // Already sorted soonest first, so the first hosted one is the next one.
+    const pinned = mine.find((e) => e.hostUid === uid) ?? null;
     return {
-      mine,
+      // The pinned row already shows it; don't list it again under Yours.
+      mine: mine.filter((e) => e !== pinned),
       nearby,
       elsewhere: visible.filter((e) => !isMine(e) && !!city && e.city.trim().toLowerCase() !== city),
-      // Already sorted soonest first, so the first hosted one is the next one.
-      pinned: mine.find((e) => e.hostUid === uid) ?? null,
+      pinned,
       shown: nearby.filter((e) => !packFilter || matchesPackFilter(e, packFilter, now)),
     };
   }, [events, blocked, user, profile, packFilter]);

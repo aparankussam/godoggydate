@@ -114,6 +114,8 @@ export default function HostTicket({ draft, now, suggestions, onPatch }: Props) 
           placeholder="Pick a day and your title appears"
           placeholderTextColor={colors.brownLight}
           onChangeText={(title) => onPatch({ title, titleEdited: true })}
+          // Left empty: go back to the title written for you.
+          onBlur={() => { if (!draft.title.trim()) onPatch({ titleEdited: false }); }}
           returnKeyType="done"
           accessibilityLabel="Title"
         />
