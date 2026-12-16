@@ -174,7 +174,7 @@ export const MODERATION_NOTICE_FIELDS: readonly string[] = [
 
 // One reason per notice. When fields failed for different reasons, name the
 // most serious.
-const REASONS_MOST_SERIOUS_FIRST: readonly ContentFilterReason[] = ['threat', 'slur', 'sexual'];
+const REASONS_MOST_SERIOUS_FIRST: readonly ContentFilterReason[] = ['threat', 'slur', 'sexual', 'abuse'];
 
 export interface ModerationNotice {
   fields: string[];

@@ -8,6 +8,7 @@ import { getBlockedUserIds } from './blocks';
 import { getRenderablePhotos } from './photos';
 import { isExpiredSkip } from '../../shared/skips';
 import { validRadius } from '../../shared/discoverLanding';
+import { sameReviewWorld } from '../../shared/appReview';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
 export interface DiscoverDog {
@@ -281,6 +282,8 @@ export async function fetchDiscoverFeed(
     const id = docSnap.id;
     const saved = normalizeSavedProfile(docSnap.data() as SavedDogProfile);
     if (id === userId) continue;
+    // The App Review demo world and real members never see each other, "Today's drop" included.
+    if (!sameReviewWorld(userId, id)) continue;
     if (isSeedUserId(id)) continue;
     if (saved.memorialSince) continue; // a dog that has passed away is never offered as a match
     const swipe = swipes.get(id);

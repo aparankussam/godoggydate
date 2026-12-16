@@ -1581,6 +1581,7 @@ export default function ChatPage() {
           // 16px: iPhone Safari zooms the page on focus for anything smaller.
           className="flex-1 min-w-0 min-h-[46px] bg-[#FFFDF6] rounded-full px-4 text-base font-extrabold text-brown placeholder:text-brown-light placeholder:font-extrabold outline-none border-2 border-brown shadow-[inset_0_2px_0_rgba(42,31,74,0.08)] focus:ring-2 focus:ring-primary"
           placeholder={`Message ${dogName}…`}
+          aria-label={`Message ${dogName}`}
           value={chatInput}
           aria-invalid={contentError === 'message'}
           aria-describedby={contentError === 'message' ? 'chat-content-error' : undefined}

@@ -3,7 +3,7 @@
 // some of the dog's profile text for breaking the community rules (the
 // content-filter trigger in firebase/functions). The server writes
 // users/{uid}/private/moderationNotice as
-//   { fields: string[], reason: 'slur' | 'sexual' | 'threat', at: Timestamp }
+//   { fields: string[], reason: 'slur' | 'sexual' | 'threat' | 'abuse', at: Timestamp }
 // and the owner can read and delete it under the existing private-doc rule.
 // Dismissing deletes the doc, so it doesn't come back on the next launch or on
 // web. The reason isn't shown: the point is to tell the owner what changed and

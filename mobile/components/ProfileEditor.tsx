@@ -1,10 +1,11 @@
-import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { loadRevealed } from '../lib/dogtypeDiscovery';
 import { computeDogtype, describeTypeChange } from '../../shared/dogtype';
 import {
   ActivityIndicator,
   Alert,
   Image,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -166,7 +167,7 @@ function countComplete(p: {
   city: string;
 }): number {
   let n = 0;
-  if (p.photos > 0) n++;
+  if (p.photos >= 3) n++; // 3 are required, like isProfileComplete
   if (p.name.trim()) n++;
   if (p.breed.trim()) n++;
   if (p.age) n++;
@@ -255,6 +256,7 @@ export default function ProfileEditor({
   const [zip, setZip] = useState(initialProfile?.zip ?? '');
   const [city, setCity] = useState(initialProfile?.city ?? '');
   const [usState, setUsState] = useState(initialProfile?.state ?? '');
+  const [picking, setPicking] = useState(false);
   const [photos, setPhotos] = useState<PhotoItem[]>(
     (initialProfile?.photos ?? [])
       .filter((url) => url && !url.startsWith('_'))
@@ -286,6 +288,7 @@ export default function ProfileEditor({
 
   const scrollRef = useRef<ScrollView | null>(null);
   const scrolledToSection = useRef(false);
+  const photosY = useRef(0);
 
   // Vibe Check — photos in, pre-filled fields out. Mirrors web: it fills the
   // fields below and the owner reviews and saves them as usual. The server
@@ -359,7 +362,7 @@ export default function ProfileEditor({
     energyLevel,
     temperament,
     playStyles,
-    city: zipStr || cityStr,
+    city: cityStr && stateStr ? cityStr : '',
   });
   const progressPct = Math.round((completedCount / PROGRESS_SECTIONS) * 100);
   const complete = isProfileComplete({
@@ -504,25 +507,25 @@ export default function ProfileEditor({
     const trimmedZip = zip.trim();
     const trimmedCity = city.trim();
     const trimmedState = usState.trim().toUpperCase();
-    const zipValid = /^\d{5}(-\d{4})?$/.test(trimmedZip);
+    // 00000 is ZIP-shaped but no real ZIP (the lowest in use is 00501).
+    const zipValid = /^(?!00000)\d{5}(-\d{4})?$/.test(trimmedZip);
 
-    if (trimmedZip) {
-      if (!zipValid) next.zip = 'Use a valid ZIP code';
-    } else {
-      if (!trimmedCity) next.city = 'Enter a city or use ZIP';
-      if (!trimmedState) next.state = 'Enter a 2-letter state';
-      else if (!isUsStateCode(trimmedState)) next.state = 'Use a 2-letter state code, like MI';
-    }
-    // The state box is saved even when a ZIP is given, so a typed value must be
-    // a real state either way (web's <select> can't hold anything else).
-    if (trimmedZip && trimmedState && !isUsStateCode(trimmedState)) {
-      next.state = 'Use a 2-letter state code, like MI';
-    }
+    // City and state are what other dogs find you by (the ZIP stays private),
+    // so both are needed even when a ZIP is given.
+    if (trimmedZip && !zipValid) next.zip = 'Use a valid ZIP code';
+    if (!trimmedCity) next.city = 'Enter your city';
+    if (!trimmedState) next.state = 'Enter a 2-letter state';
+    else if (!isUsStateCode(trimmedState)) next.state = 'Use a 2-letter state code, like MI';
 
     return next;
   }
 
   function focusFirstInvalid(next: ValidationErrors, promptIndex = 0) {
+    // Photos come first on the form, so their error is the one to show first.
+    if (next.photos) {
+      Keyboard.dismiss();
+      return scrollRef.current?.scrollTo({ y: Math.max(0, photosY.current - 16), animated: true });
+    }
     if (next.name) return nameRef.current?.focus();
     if (next.breed) return breedRef.current?.focus();
     if (next.zip) return zipRef.current?.focus();
@@ -567,18 +570,17 @@ export default function ProfileEditor({
 
   async function pickPhoto() {
     if (photos.length >= 6) return;
+    // A field still focused here gets focus back when the picker closes, and
+    // the form scrolls down to it, away from the photos.
+    Keyboard.dismiss();
+    setPicking(true);
 
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Photo access needed', 'Allow photo access to upload your dog’s photos.');
-      return;
-    }
-
+    // The system photo picker needs no library permission, so none is asked.
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
       allowsEditing: true,
       quality: 0.8,
-    });
+    }).finally(() => setPicking(false));
 
     if (result.canceled || !result.assets[0]) return;
     const asset = result.assets[0];
@@ -625,6 +627,16 @@ export default function ProfileEditor({
     });
   }
 
+  // After a failed Save, an error goes as soon as its field passes, instead of
+  // staying red until the next Save. Never adds errors; Save still does that.
+  useEffect(() => {
+    const shown = Object.keys(errors) as (keyof ValidationErrors)[];
+    if (!shown.some((key) => errors[key])) return;
+    const now: ValidationErrors = { ...validate(), ...(contentFilterErrors()?.errors ?? {}) };
+    const fixed = shown.filter((key) => errors[key] && !now[key]);
+    if (fixed.length) setErrors((prev: ValidationErrors) => ({ ...prev, ...Object.fromEntries(fixed.map((key) => [key, ''])) }));
+  });
+
   async function handleSubmit() {
     const nextErrors = validate();
     setErrors(nextErrors);
@@ -662,6 +674,7 @@ export default function ProfileEditor({
     }
 
     setUploading(true);
+    let failedPhoto = 0;
     try {
       // All at once, in order. The index keeps two photos with the same file name from sharing a path.
       const uploadedPhotos: string[] = await Promise.all(photos.map((photo, i) => (
@@ -672,7 +685,10 @@ export default function ProfileEditor({
             photo.uri,
             `${i}_${photo.fileName ?? `dog-photo-${Date.now()}.jpg`}`,
             photo.mimeType ?? 'image/jpeg',
-          )
+          ).catch((error: unknown) => {
+            failedPhoto ||= i + 1;
+            throw error;
+          })
       )));
 
       const safePhotos = uploadedPhotos.slice(0, 6);
@@ -740,6 +756,14 @@ export default function ProfileEditor({
         ],
         temperament,
       });
+    } catch (error) {
+      // onSubmit reports its own save errors, so what lands here is a photo
+      // upload that failed. The form keeps everything the owner entered.
+      console.warn('[ProfileEditor] photo upload failed', error);
+      Alert.alert(
+        failedPhoto ? `Couldn’t upload photo ${failedPhoto}` : 'Couldn’t save your Pupfile',
+        'Check your connection and try again. Everything you entered is still here.',
+      );
     } finally {
       setUploading(false);
     }
@@ -792,7 +816,7 @@ export default function ProfileEditor({
         <View style={styles.progressRow}>
           <Text style={styles.progressCount}>{completedCount}/{PROGRESS_SECTIONS} sections complete</Text>
           <Text style={[styles.progressStatus, complete && styles.progressStatusDone]}>
-            {complete ? '✓ Ready to swipe!' : `${progressPct}% — complete to unlock swipe`}
+            {complete ? '✓ Ready to meet dogs!' : `${progressPct}% — finish to start meeting dogs`}
           </Text>
         </View>
         <View
@@ -811,7 +835,7 @@ export default function ProfileEditor({
         </View>
       </View>
 
-      <View style={styles.card}>
+      <View style={styles.card} onLayout={(event) => { photosY.current = event.nativeEvent.layout.y; }}>
         <Text style={styles.cardTitle} accessibilityRole="header">Photos</Text>
         <Text style={styles.helper}>Add at least 3 photos. You can upload up to 6.</Text>
         <View style={styles.photoGrid}>
@@ -830,9 +854,20 @@ export default function ProfileEditor({
             </View>
           ))}
           {photos.length < 6 && (
-            <Pressable style={styles.addPhoto} onPress={pickPhoto} accessibilityRole="button" accessibilityLabel="Add photo">
-              <MaterialCommunityIcons name="plus-circle" size={30} color={colors.ink} />
-              <Text style={styles.addPhotoText}>Add photo</Text>
+            <Pressable
+              style={({ pressed }) => [styles.addPhoto, (pressed || picking) && { opacity: 0.6 }]}
+              onPress={pickPhoto}
+              disabled={picking}
+              accessibilityRole="button"
+              accessibilityLabel="Add photo"
+              accessibilityState={{ busy: picking }}
+            >
+              {picking ? (
+                <ActivityIndicator color={colors.ink} />
+              ) : (
+                <MaterialCommunityIcons name="plus-circle" size={30} color={colors.ink} />
+              )}
+              <Text style={styles.addPhotoText}>{picking ? 'Opening…' : 'Add photo'}</Text>
             </Pressable>
           )}
         </View>
@@ -912,7 +947,7 @@ export default function ProfileEditor({
         <TextInput
           ref={nameRef}
           style={styles.input}
-          placeholder="Kaju"
+          placeholder="e.g. Kaju"
           placeholderTextColor={PLACEHOLDER}
           value={name}
           onChangeText={setName}
@@ -1105,11 +1140,11 @@ export default function ProfileEditor({
 
       <View style={styles.card}>
       <Text style={styles.cardTitle} accessibilityRole="header">Location</Text>
-      <Field label="ZIP code">
+      <Field label="ZIP code (optional)">
         <TextInput
           ref={zipRef}
           style={styles.input}
-          placeholder="48084"
+          placeholder="5 digits"
           placeholderTextColor={PLACEHOLDER}
           value={zip}
           onChangeText={setZip}
@@ -1125,13 +1160,11 @@ export default function ProfileEditor({
         {errors.zip ? <Text style={styles.error}>{errors.zip}</Text> : null}
       </Field>
 
-      <Text style={styles.orText}>or</Text>
-
       <Field label="City" error={errors.city}>
         <TextInput
           ref={cityRef}
           style={styles.input}
-          placeholder="Troy"
+          placeholder="e.g. Austin"
           placeholderTextColor={PLACEHOLDER}
           value={city}
           onChangeText={setCity}
@@ -1148,7 +1181,7 @@ export default function ProfileEditor({
         <TextInput
           ref={stateRef}
           style={styles.input}
-          placeholder="MI"
+          placeholder="2 letters, like TX"
           placeholderTextColor={PLACEHOLDER}
           value={usState}
           // Letters only: digits, spaces and emoji are dropped as they arrive.
@@ -1320,7 +1353,7 @@ export default function ProfileEditor({
           button. */}
       {!complete && (
         <View style={styles.missingCard}>
-          <Text style={styles.missingTitle}>To unlock swiping, add:</Text>
+          <Text style={styles.missingTitle}>To start meeting dogs, add:</Text>
           {photos.length < 3 && <Text style={styles.missingItem}>• At least 3 photos ({photos.length}/3)</Text>}
           {!name.trim() && <Text style={styles.missingItem}>• Dog’s name</Text>}
           {!breed.trim() && <Text style={styles.missingItem}>• Breed</Text>}
@@ -1329,7 +1362,7 @@ export default function ProfileEditor({
           {temperament.length === 0 && playStyles.length === 0 && (
             <Text style={styles.missingItem}>• At least one temperament or play style</Text>
           )}
-          {!zipStr && !(cityStr && stateStr) && <Text style={styles.missingItem}>• ZIP code or city + state</Text>}
+          {!(cityStr && stateStr) && <Text style={styles.missingItem}>• City and state</Text>}
         </View>
       )}
 
@@ -1644,14 +1677,6 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     paddingHorizontal: 10,
     paddingVertical: 8,
-  },
-  orText: {
-    fontFamily: fonts.black,
-    fontSize: 13,
-    color: colors.brownMid,
-    textAlign: 'center',
-    marginTop: -4,
-    marginBottom: 10,
   },
   subLabel: {
     fontFamily: fonts.bold,

@@ -68,10 +68,6 @@
     </dict>
     <key>NSCameraUsageDescription</key>
     <string>GoDoggyDate uses the camera so you can take photos of your dog for the profile, adventures and lost dog alerts.</string>
-    <key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
-    <string>GoDoggyDate uses your location only while you use the app, to show dogs near you, mark lost dog sightings and check in to Pack Days.</string>
-    <key>NSLocationAlwaysUsageDescription</key>
-    <string>GoDoggyDate uses your location only while you use the app, to show dogs near you, mark lost dog sightings and check in to Pack Days.</string>
     <key>NSLocationWhenInUseUsageDescription</key>
     <string>GoDoggyDate uses your location to show dogs near you, mark lost dog sightings and check in to Pack Days.</string>
     <key>NSMicrophoneUsageDescription</key>

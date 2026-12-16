@@ -90,7 +90,13 @@ export default function Composer({ uid, city, template: fixed, onPosted, onCance
 
   if (!template) {
     return (
-      <div className="card flex flex-col gap-3 p-4">
+      // Nothing is typed yet on this step, so Escape can close it safely.
+      <div
+        role="group"
+        aria-label="What’s your bark about?"
+        onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); }}
+        className="card flex flex-col gap-3 p-4"
+      >
         <FormTitle>What’s your bark about?</FormTitle>
         {TEMPLATE_ORDER.map((k) => (
           <button key={k} type="button" onClick={() => setChosen(k)} className="chip min-h-[44px] justify-center gap-2">

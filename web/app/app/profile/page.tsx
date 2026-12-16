@@ -321,6 +321,7 @@ function Pupfile() {
     }, listenerError('dog profile'));
   }, [authUser]);
 
+  const [householdNames, setHouseholdNames] = useState<Record<string, string> | null>(null);
   // Household member NAMES now live in a private subcollection (moved off the
   // world-readable dog doc), readable only by the owner + household. Read the
   // id→name map from there.
@@ -333,7 +334,8 @@ function Pupfile() {
         const name = d.data()?.name;
         if (typeof name === 'string') map[d.id] = name;
       });
-      setSavedProfile((prev) => (prev ? { ...prev, householdMemberNames: map } : prev));
+      // Kept apart from the profile: names that arrived before it loaded were dropped.
+      setHouseholdNames(map);
     }, listenerError('household names'));
   }, [authUser]);
 
@@ -1076,7 +1078,7 @@ function Pupfile() {
                 <HouseholdSection
                   dogName={savedProfile.name}
                   memberIds={savedProfile.householdMemberIds ?? []}
-                  memberNames={savedProfile.householdMemberNames}
+                  memberNames={householdNames ?? savedProfile.householdMemberNames}
                 />
               </div>
             )}

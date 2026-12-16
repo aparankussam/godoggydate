@@ -35,6 +35,8 @@ export default function LostNowPage() {
   const [active, setActive] = useState<LostAlert | null | undefined>(undefined);
   const [lastSeen, setLastSeen] = useState('');
   const [sending, setSending] = useState(false);
+  // The alert pushes to members nearby and puts up a public poster, so it asks once first.
+  const [confirming, setConfirming] = useState(false);
   const [pin, setPin] = useState<{ lat: number; lng: number } | null>(null);
   const [locating, setLocating] = useState(false);
   const [sent, setSent] = useState(false);
@@ -187,14 +189,46 @@ export default function LostNowPage() {
         <Icon name="map-marker" /> {locating ? 'Finding you…' : pin ? 'Neighbors around here are told first' : 'Use where I am now'}
       </button>
       {error && <p role="alert" className="text-[15px] font-black text-rose">{error}</p>}
-      <button
-        type="button"
-        onClick={send}
-        disabled={sending || profile === undefined}
-        className="flex min-h-[60px] w-full items-center justify-center rounded-full border-2 border-brown bg-red-600 px-4 font-display text-[24px] text-white disabled:opacity-60"
-      >
-        {sending ? 'Sending…' : 'Alert my neighbors'}
-      </button>
+      {confirming ? (
+        <div role="alertdialog" aria-labelledby="lost-confirm-title" className="space-y-3 rounded-2xl border-2 border-brown bg-cream p-4">
+          <p id="lost-confirm-title" className="text-[17px] font-black text-brown">Send the alert for {profile?.name?.trim() || 'your dog'}?</p>
+          <p className="text-[14px] font-semibold leading-snug text-brown">
+            Members nearby get a notification, and a public poster goes up that anyone with the link can see.
+            {!lastSeen.trim() ? ' You haven’t said where you last saw them. Neighbors look harder with a place to start.' : ''}
+          </p>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setConfirming(false)}
+              className="btn-secondary inline-flex min-h-[44px] flex-1 items-center justify-center px-4 text-sm"
+            >
+              Go back
+            </button>
+            <button
+              type="button"
+              autoFocus
+              onClick={() => { setConfirming(false); void send(); }}
+              disabled={sending}
+              className="inline-flex min-h-[44px] flex-1 items-center justify-center rounded-full border-2 border-brown bg-red-600 px-4 font-black text-white disabled:opacity-60"
+            >
+              Send alert
+            </button>
+          </div>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => {
+            setError('');
+            if (lastSeen.trim() && !checkContent(lastSeen).ok) { setError(CONTENT_FILTER_MESSAGE); return; }
+            setConfirming(true);
+          }}
+          disabled={sending || profile === undefined}
+          className="flex min-h-[60px] w-full items-center justify-center rounded-full border-2 border-brown bg-red-600 px-4 font-display text-[24px] text-white disabled:opacity-60"
+        >
+          {sending ? 'Sending…' : 'Alert my neighbors'}
+        </button>
+      )}
       <p className="text-center text-[13px] font-semibold leading-snug text-brown">
         Makes a public poster with a link. Your phone number and address are never shown.
         {!(kit.photoUrl || kit.markings) ? ' You can add markings and a newer photo later.' : ''}

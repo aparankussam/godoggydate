@@ -44,6 +44,13 @@ function HouseholdJoinContent() {
     });
   }, []);
 
+  // Cleared if the page goes away first, so it can't navigate from nowhere.
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => router.push('/app/profile'), 1500);
+    return () => clearTimeout(timer);
+  }, [success, router]);
+
   async function handleJoin() {
     if (!code.trim()) {
       setError('Enter the invite code');
@@ -54,7 +61,6 @@ function HouseholdJoinContent() {
     try {
       await acceptHouseholdInvite(code.trim());
       setSuccess(true);
-      setTimeout(() => router.push('/app/profile'), 1500);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not join — check the code and try again');
     } finally {

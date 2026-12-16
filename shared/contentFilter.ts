@@ -4,10 +4,11 @@
 // apps with user-generated content to filter objectionable material, and the
 // same rule applies on web so both apps behave alike.
 //
-// It blocks three things only: slurs, sexual solicitation, and threats or
-// self-harm taunts. It deliberately allows ordinary dog words that look rude
-// out of context (bitch, stud, breeding, humping, cocker, coonhound, anal
-// glands…) and everyday swearing. Matching is whole-word after normalising
+// It blocks four things only: slurs, sexual solicitation, threats or
+// self-harm taunts, and swearing aimed at a person ("fuck you", "stupid
+// bitch"). It deliberately allows ordinary dog words that look rude out of
+// context (bitch, stud, breeding, humping, cocker, coonhound, anal glands…),
+// everyday swearing ("the damn squirrel") and phone numbers. Matching is whole-word after normalising
 // Unicode (NFKC, zero-width characters, accents, look-alike letters from other
 // alphabets), case, l33tspeak, stretched letters ("niiice") and spaced-out
 // letters ("f a g"), so words that merely contain a bad word stay allowed.
@@ -16,7 +17,7 @@
 // check before sending so people get a friendly message; the server checks
 // again, because a modified client can skip the first check.
 
-export type ContentFilterReason = 'slur' | 'sexual' | 'threat';
+export type ContentFilterReason = 'slur' | 'sexual' | 'threat' | 'abuse';
 
 export type ContentFilterResult =
   | { ok: true }
@@ -49,6 +50,10 @@ const SEXUAL_WORDS = [
 
 const THREAT_WORDS = ['kys', 'rape', 'raped', 'rapist', 'raping'];
 
+const ABUSE_WORDS = [
+  'whore', 'pedo', 'pedophile', 'paedo', 'paedophile', 'motherfucker', 'cocksucker', 'stfu',
+];
+
 // Phrases are matched on the normalised word sequence.
 const SEXUAL_PHRASES = [
   'send nudes', 'send me nudes', 'dick pic', 'dick pics', 'suck my',
@@ -66,6 +71,40 @@ const THREAT_PHRASES = [
   'i will find you', 'i know where you live',
 ];
 
+// Swearing aimed at someone. "Fucking" on its own and "bitch" on its own stay
+// allowed: one is everyday swearing, the other a dog word.
+const ABUSE_PHRASES = [
+  'fuck you', 'fuck u', 'fuck ya', 'fuck yall', 'fuck off', 'fuck yourself', 'fuck urself',
+  'fuck your', 'fuck ur', 'go fuck', 'shut the fuck up', 'shut the fuck',
+  'stupid bitch', 'dumb bitch', 'you bitch', 'ugly bitch', 'fat bitch', 'crazy bitch',
+  'fucking idiot', 'fucking moron', 'fucking loser', 'fucking stupid', 'fucking retard',
+  'piece of shit', 'you asshole', 'you dumbass',
+];
+
+// Saying you will hurt a person or their dog. Only in the first person (or a
+// bare "gonna stab you"), so "this hike will kill you", "it's gonna kill you"
+// and "chocolate is going to poison your dog" stay allowed.
+const THREAT_INTENTS = [
+  'i will', 'ill', 'i shall', 'i would', 'id', 'im going to', 'im gonna', 'i am going to',
+  'i am gonna', 'imma', 'ima', 'im about to', 'i want to', 'i wanna', 'i gonna',
+];
+const THREAT_FILLERS = ['come', 'literally', 'actually', 'really', 'fucking', 'fuckin', 'just', 'seriously', 'go'];
+const THREAT_VERBS = ['kill', 'poison', 'shoot', 'stab', 'hurt', 'murder', 'strangle', 'choke', 'drown'];
+// Verbs that are a threat even without "I": nobody stabs as a figure of speech.
+const BARE_THREAT_VERBS = ['stab', 'strangle', 'shoot'];
+const THREAT_TARGETS = [
+  'you', 'u', 'ya', 'yall', 'you all', 'all of you', 'your family', 'your kids', 'your kid',
+  'your wife', 'your husband',
+  'your dog', 'your dogs', 'ur dog', 'ur dogs', 'your pup', 'your pups', 'your puppy',
+  'your puppies', 'that dog', 'your mutt', 'that mutt',
+];
+
+const anyOf = (list: string[]) => `(?:${list.join('|')})`;
+const THREAT_PATTERN = new RegExp(
+  ` (?:${anyOf(THREAT_INTENTS)} (?:${anyOf(THREAT_FILLERS)} )?${anyOf(THREAT_VERBS)}`
+  + `|(?:gonna|going to) (?:${anyOf(THREAT_FILLERS)} )?${anyOf(BARE_THREAT_VERBS)}) ${anyOf(THREAT_TARGETS)} `,
+);
+
 // Ordinary uses of a listed word. Removed from the text before matching, and
 // only these exact phrases: "Maine Coon", the coonhound breeds written as two
 // words, a city and a surname, and "a chink in the fence".
@@ -76,6 +115,8 @@ const ALLOWED_PHRASES: RegExp[] = [
   /\bcoon rapids\b/g,
   /\bchinks? in (?:the|my|our|his|her|its|their|a)\b/g,
   /\bvan dyke\b/g,
+  // "I'll shoot you a text" is not a threat.
+  /\bshoot (?:you|u|ya|me|us) (?:a|an|the|some|over|back|my|our|this|that|it|them|text|message|email|dm|line|note)\b/g,
 ];
 
 // What a digit or symbol may stand for. Several letters where a digit is
@@ -137,11 +178,13 @@ const WORD_RULES: Array<{ pattern: RegExp; reason: ContentFilterReason }> = [
   ...SLURS.map((w) => ({ pattern: wordPattern(w), reason: 'slur' as const })),
   ...SEXUAL_WORDS.map((w) => ({ pattern: wordPattern(w), reason: 'sexual' as const })),
   ...THREAT_WORDS.map((w) => ({ pattern: wordPattern(w), reason: 'threat' as const })),
+  ...ABUSE_WORDS.map((w) => ({ pattern: wordPattern(w), reason: 'abuse' as const })),
 ];
 
 const PHRASE_RULES: Array<{ phrase: string; reason: ContentFilterReason }> = [
   ...SEXUAL_PHRASES.map((phrase) => ({ phrase, reason: 'sexual' as const })),
   ...THREAT_PHRASES.map((phrase) => ({ phrase, reason: 'threat' as const })),
+  ...ABUSE_PHRASES.map((phrase) => ({ phrase, reason: 'abuse' as const })),
 ];
 
 /**
@@ -242,6 +285,8 @@ export function checkContent(text: string | null | undefined): ContentFilterResu
   }
 
   const sentence = ` ${words.join(' ')} `;
+  // Most serious first, so a threat wrapped in swearing is reported as a threat.
+  if (THREAT_PATTERN.test(sentence)) return { ok: false, reason: 'threat' };
   for (const rule of PHRASE_RULES) {
     if (sentence.includes(` ${rule.phrase} `)) return { ok: false, reason: rule.reason };
   }

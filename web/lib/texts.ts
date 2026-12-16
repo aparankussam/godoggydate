@@ -7,6 +7,7 @@
 // renders and shares. Cadence is weekly, enforced server-side.
 
 import { getFirebase } from '../shared/utils/firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface DogTexts {
   /** The thread of short messages, in order, in the dog's first-person voice. */
@@ -30,6 +31,7 @@ async function currentIdToken(): Promise<string> {
  * but never obeyed. Returns { texts, dogName }.
  */
 export async function requestDogTexts(context?: string): Promise<DogTexts> {
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch('/api/ai/texts', {
     method: 'POST',

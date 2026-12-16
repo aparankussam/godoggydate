@@ -11,6 +11,7 @@
 import { computeMilestones, type Milestone } from '../../shared/milestones';
 import type { SavedDogProfile } from './profile';
 import { getFirebase } from './firebase';
+import { requireAiConsent } from './aiConsent';
 
 // Kept in sync with LETTER_WINDOW_DAYS in web/app/api/ai/letter/route.ts — the
 // section only offers a letter when the server will actually honour it.
@@ -97,6 +98,7 @@ async function currentIdToken(): Promise<string> {
 export async function requestLetter(kind?: LetterKind): Promise<Letter> {
   const base = webBase();
   if (!base) throw new Error('The letter writer is not configured for this build.');
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch(`${base}/api/ai/letter`, {
     method: 'POST',

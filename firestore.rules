@@ -18,7 +18,34 @@ service cloud.firestore {
     // linked provider, and can then create the profile.
     function isRealAccount() {
       return isSignedIn()
-          && request.auth.token.firebase.sign_in_provider in ['google.com', 'apple.com'];
+          && (request.auth.token.firebase.sign_in_provider in ['google.com', 'apple.com']
+              || isAppReviewAccount());
+    }
+
+    // The App Review demo account (shared/appReview.ts). Only the server mints
+    // custom tokens, so a custom sign-in with this uid prefix is ours; a Google or
+    // Apple uid can't be chosen. Demo accounts live in their own world: no swipes
+    // across it (swipes below), and their dog can't leave the demo town.
+    function isAppReviewAccount() {
+      return isSignedIn()
+          && request.auth.token.firebase.sign_in_provider == 'custom'
+          && request.auth.uid.matches('appreview_.*');
+    }
+
+    // The demo town's name is reserved: the city feed, its digest and Pack Groups
+    // are keyed by city name, so a real member there would join the demo world.
+    function avoidsDemoTown() {
+      return isAppReviewAccount()
+          || !(request.resource.data.get('city', null) is string
+               && request.resource.data.city.trim().lower() == 'barkhaven');
+    }
+
+    function keepsDogLocation() {
+      return request.resource.data.get('city', null) == resource.data.get('city', null)
+          && request.resource.data.get('state', null) == resource.data.get('state', null)
+          && request.resource.data.get('location', null) == resource.data.get('location', null)
+          && request.resource.data.get('lat', null) == resource.data.get('lat', null)
+          && request.resource.data.get('lng', null) == resource.data.get('lng', null);
     }
 
     // ── Shape helpers ─────────────────────────────────────────────────────────
@@ -270,7 +297,14 @@ service cloud.firestore {
           && (docId != 'push'
               || (okStrList(d.get('expoPushTokens', null), 50, 15000)
                   && okStrList(d.get('fcmWebTokens', null), 50, 15000)))
-          && (docId != 'lostKit' || validLostKit(d));
+          && (docId != 'lostKit' || validLostKit(d))
+          // The owner's yes to AI tools (mobile/lib/aiConsent.ts); the /api/ai
+          // routes read it. Only a yes, stamped now, can be written.
+          && (docId != 'aiConsent'
+              || (d.keys().hasOnly(['allowed', 'provider', 'at'])
+                  && d.get('allowed', null) == true
+                  && okStr(d.get('provider', null), 40)
+                  && d.get('at', null) == request.time));
     }
 
     match /users/{userId} {
@@ -378,13 +412,18 @@ service cloud.firestore {
       allow create: if isRealAccount()
                     && request.auth.uid == dogId
                     && hasNoServerOnlyDogFields()
-                    && validDogShape(request.resource.data);
+                    && validDogShape(request.resource.data)
+                    && avoidsDemoTown();
       allow update: if isSignedIn()
                     && request.auth.uid == dogId
                     && preservesServerOnlyDogFields()
-                    && validDogUpdate();
-      allow delete: if isSignedIn()
-                    && request.auth.uid == dogId;
+                    && validDogUpdate()
+                    && avoidsDemoTown()
+                    && (!isAppReviewAccount() || keepsDogLocation());
+      // Never from an app: deleting and re-creating the profile reset its
+      // server-written trust score and left its subcollections behind. Account
+      // deletion goes through the deleteAccount function, which uses admin access.
+      allow delete: if false;
 
       // Cadence — private reminders (dose dates, licence renewal, the
       // insurance claim window). Owner OR an invited household member —
@@ -451,6 +490,8 @@ service cloud.firestore {
       // iPhone adds targetDogId). The ids are Firestore document ids.
       allow create, update: if isSignedIn()
                             && request.auth.uid == userId
+                            // Demo and real accounts never swipe on each other, so never match or chat.
+                            && userId.matches('appreview_.*') == targetDogId.matches('appreview_.*')
                             && request.resource.data.keys().hasOnly(['action', 'timestamp', 'targetUserId', 'targetDogId'])
                             && request.resource.data.targetUserId is string
                             && request.resource.data.targetUserId.size() <= 128
@@ -506,6 +547,16 @@ service cloud.firestore {
                     // after creation — a client setting it at create time could
                     // hand itself a permanent free pass once density gating is on.
                     && !request.resource.data.keys().hasAny(['paymentId', 'chatFreeZone'])
+                    // The preview and read markers start empty and the time is the
+                    // server's: made-up values could pin the thread to the top, keep
+                    // it unread, or (a non-null lastMessage) keep an empty match from
+                    // cleanupStaleMatches.
+                    && request.resource.data.get('lastMessage', null) == null
+                    && request.resource.data.get('lastMessageTime', null) == null
+                    && request.resource.data.get('lastMessageFromUid', null) == null
+                    && request.resource.data.get('dog1LastReadAt', null) == null
+                    && request.resource.data.get('dog2LastReadAt', null) == null
+                    && request.resource.data.get('createdAt', request.time) == request.time
                     && exists(/databases/$(database)/documents/swipes/$(request.resource.data.dog1UserId)/decisions/$(request.resource.data.dog2Id))
                     && exists(/databases/$(database)/documents/swipes/$(request.resource.data.dog2UserId)/decisions/$(request.resource.data.dog1Id))
                     && get(/databases/$(database)/documents/swipes/$(request.resource.data.dog1UserId)/decisions/$(request.resource.data.dog2Id)).data.action == 'like'
@@ -524,7 +575,21 @@ service cloud.firestore {
                            'lastMessageFromUid',
                            'dog1LastReadAt',
                            'dog2LastReadAt'
-                         ]);
+                         ])
+                    // The preview is a fixed label, never message text: the
+                    // server filter checks messages, not this field.
+                    && (!('lastMessage' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.lastMessage == 'New message')
+                    && (!('lastMessageFromUid' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.lastMessageFromUid == request.auth.uid)
+                    // Server time only, so no thread can be pinned to the top of the
+                    // other person's list or shown as unread for ever.
+                    && (!('lastMessageTime' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.lastMessageTime == request.time)
+                    && (!('dog1LastReadAt' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.dog1LastReadAt == request.time)
+                    && (!('dog2LastReadAt' in request.resource.data.diff(resource.data).affectedKeys())
+                        || request.resource.data.dog2LastReadAt == request.time);
       allow delete: if false;
 
       match /messages/{messageId} {
@@ -541,6 +606,8 @@ service cloud.firestore {
                          ])
                       && request.resource.data.text is string
                       && request.resource.data.text.size() <= 1000
+                      // Server time, so a message can't be backdated or float to the top.
+                      && request.resource.data.createdAt == request.time
                       && okStr(request.resource.data.get('senderId', null), 128)
                       && okBool(request.resource.data.get('read', null))
                       && (!('type' in request.resource.data)
@@ -618,6 +685,11 @@ service cloud.firestore {
                     && request.resource.data.wouldMeetAgain is bool
                     && request.resource.data.matchId is string
                     && request.resource.data.matchId.size() <= 128
+                    // Stamped by the server: the trust score weights ratings by
+                    // age, so a future date would outweigh every real rating.
+                    && request.resource.data.createdAt == request.time
+                    // A blocked member can't rate the dog of whoever blocked them.
+                    && !isBlockedEitherWay(request.auth.uid, request.resource.data.dogId)
                     && request.resource.data.keys().size() <= 10;
 
       allow update: if false;

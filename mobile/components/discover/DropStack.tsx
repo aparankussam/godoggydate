@@ -255,9 +255,11 @@ function Face({ item, km, bars }: { item: DropItem; km: boolean; bars?: { total:
       <View style={styles.foot}>
         <View style={styles.nameRow}>
           <PawIcon size={18} />
-          <Text style={styles.name} numberOfLines={1}>{dog.name}</Text>
+          {/* Capped: the card has a fixed height, and at the largest text sizes an
+              uncapped name pushed itself under the tab bar. */}
+          <Text style={styles.name} numberOfLines={1} maxFontSizeMultiplier={1.4}>{dog.name}</Text>
         </View>
-        <Text style={styles.reason} numberOfLines={1}>{reason}</Text>
+        <Text style={styles.reason} numberOfLines={1} maxFontSizeMultiplier={1.6}>{reason}</Text>
       </View>
     </View>
   );

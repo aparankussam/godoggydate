@@ -420,6 +420,32 @@ describe('city feed endings and cleanup', () => {
     assert.deepEqual([post.replyCount, post.giftedTo], [0, undefined]);
   });
 
+  test('account deletion clears check-ins, helping marks, chat lists and other people’s blocks', async () => {
+    const [leaver, other] = [randomUUID(), randomUUID()];
+    const [eventId, alertId] = [randomUUID(), randomUUID()];
+    await seed(`packDays/${eventId}`, { hostUid: other, attendeeUids: [other], status: 'open' });
+    await seed(`packDays/${eventId}/checkins/${leaver}`, { uid: leaver, dogId: leaver, method: 'qr', at: new Date() });
+    await seed(`packDays/${eventId}/checkins/${other}`, { uid: other, dogId: other, method: 'qr', at: new Date() });
+    await seed(`packDays/${eventId}/chatControl/state`, { mutedUids: [leaver, other], removedUids: [leaver] });
+    // Already notified, so onLostAlertCreated leaves it be (with no dog for `other` it deletes the alert, which raced this test).
+    await seed(`lostAlerts/${alertId}`, { ownerId: other, status: 'active', notifiedAt: new Date() });
+    await seed(`lostAlerts/${alertId}/helpers/${leaver}`, { createdAt: new Date() });
+    await seed(`lostAlerts/${alertId}/helpers/${other}`, { createdAt: new Date() });
+    await seed(`blocks/${other}/blocked/${leaver}`, { targetUserId: leaver });
+    await seed(`blocks/${leaver}/blockedBy/${other}`, { createdAt: new Date() });
+    const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, leaver, { dryRun: true });
+    assert.ok(await read(`packDays/${eventId}/checkins/${leaver}`));
+    await deleteUserData(deps, leaver);
+    assert.deepEqual((await list(`packDays/${eventId}/checkins`)).map((c) => c.id), [other]);
+    const control = await read(`packDays/${eventId}/chatControl/state`);
+    assert.deepEqual([control.mutedUids, control.removedUids], [[other], []]);
+    assert.deepEqual((await list(`lostAlerts/${alertId}/helpers`)).map((h) => h.id), [other]);
+    // Blocks against the leaver stay, in case the same uid signs back in.
+    assert.ok(await read(`blocks/${other}/blocked/${leaver}`));
+    assert.ok(await read(`blocks/${leaver}/blockedBy/${other}`));
+  });
+
   test('account deletion takes the member’s replies off other posts', async () => {
     const [author, leaver] = [await member(), await member()];
     const postId = await livePost(author.uid);
@@ -816,6 +842,17 @@ const localParts = (ms) => {
 
 describe('stage 5 posting', () => {
   const create = (uid, data) => server.createCityPost.run(data, as(uid));
+
+  test('the App Review account may post on its first day; a new real account still waits', async () => {
+    const demo = `appreview_${randomUUID().slice(0, 8)}`;
+    await serverApp.auth().createUser({ uid: demo });
+    await seed(`dogs/${demo}`, { ...completeDog('Barkhaven'), state: 'NV' });
+    const { postId } = await create(demo, { template: 'ask', text: 'Any dog-friendly cafés here?', place: '' });
+    assert.equal((await read(`cityPosts/${postId}`)).city, 'Barkhaven');
+    const young = await member();
+    await refuses(create(young.uid, { template: 'ask', text: 'Any dog-friendly cafés here?', place: '' }), 'failed-precondition',
+      'You can post after a few days here, or right after your first Pack Day.');
+  });
 
   test('walk with a start time expires two hours after it starts', async () => {
     const { uid } = await poster();

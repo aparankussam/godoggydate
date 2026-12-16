@@ -10,12 +10,12 @@
 // Required for Apple App Store Guideline 5.1.1(v).
 
 import { Platform } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as AppleAuthentication from 'expo-apple-authentication';
 import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { signOut } from '@firebase/auth';
 import { getFirebase } from './firebase';
+import { trackEvent } from './analytics';
 
 // ── Terms acceptance ─────────────────────────────────────────────────────────
 
@@ -25,7 +25,6 @@ import { getFirebase } from './firebase';
  */
 export const TERMS_VERSION = '2026-11';
 
-const DEVICE_TERMS_KEY = 'godoggydate.termsAcceptedVersion';
 
 /** True when users/{uid} already records 18+ and the current Terms version. */
 export async function hasAcceptedCurrentTerms(uid: string): Promise<boolean> {
@@ -44,26 +43,6 @@ export async function recordTermsAcceptance(uid: string): Promise<void> {
     { termsAcceptedAt: serverTimestamp(), termsVersion: TERMS_VERSION, ageConfirmed18: true },
     { merge: true },
   );
-}
-
-/**
- * Remembers that the current Terms were accepted on this device, so the box on
- * the welcome screen comes back already ticked after a sign-out. Best effort.
- */
-export async function rememberTermsAcceptedOnDevice(): Promise<void> {
-  try {
-    await AsyncStorage.setItem(DEVICE_TERMS_KEY, TERMS_VERSION);
-  } catch {
-    // Storage is a convenience here; the Firestore record is the real one.
-  }
-}
-
-export async function wasTermsAcceptedOnDevice(): Promise<boolean> {
-  try {
-    return (await AsyncStorage.getItem(DEVICE_TERMS_KEY)) === TERMS_VERSION;
-  } catch {
-    return false;
-  }
 }
 
 // ── Account deletion ─────────────────────────────────────────────────────────
@@ -120,6 +99,7 @@ async function revokeAppleTokensBestEffort(): Promise<void> {
       if (!response.ok) {
         const detail = await response.text().catch(() => '');
         console.warn('[account] Apple token revocation failed', response.status, detail.slice(0, 300));
+        trackEvent('apple_revoke_failed', { status: response.status });
       }
     } finally {
       clearTimeout(timer);
@@ -127,6 +107,8 @@ async function revokeAppleTokensBestEffort(): Promise<void> {
   } catch (error) {
     // Includes ERR_REQUEST_CANCELED when the person dismisses Apple's sheet.
     console.warn('[account] Apple token revocation skipped', error);
+    const code = (error as { code?: unknown })?.code;
+    if (code !== 'ERR_REQUEST_CANCELED') trackEvent('apple_revoke_failed', { status: 0 });
   }
 }
 

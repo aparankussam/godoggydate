@@ -76,9 +76,9 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   if (isPro && (isFounding || source === 'founding')) {
     return (
       <View style={[styles.card, styles.foundingCard]}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Glyph name="star" size={20} /><Text style={[styles.foundingTitle, { flexShrink: 1 }]}>Founding Member — Pro for life</Text></View>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}><Glyph name="star" size={20} /><Text style={[styles.foundingTitle, { flexShrink: 1 }]}>Founding Member</Text></View>
         <Text style={styles.foundingBody}>
-          You were here first, so Pro is yours forever — everything we add to Pro, at no extra cost.
+          You were here first, and your Founding Member badge is yours for good.
           Thank you for backing this early.
         </Text>
       </View>
@@ -94,9 +94,12 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
           Thanks for going Pro. You get first access to everything we add to Pro, as it ships.
         </Text>
         {error && <Text style={styles.error}>{error}</Text>}
-        <Pressable style={[styles.manageButton, busy && { opacity: 0.6 }]} onPress={handleManage} disabled={busy}>
-          <Text style={styles.manageText}>{busy ? 'Opening…' : 'Manage plan'}</Text>
-        </Pressable>
+        {/* iOS: no link to the web billing page (Guideline 3.1.1). */}
+        {canOfferInAppPurchase() && (
+          <Pressable style={[styles.manageButton, busy && { opacity: 0.6 }]} onPress={handleManage} disabled={busy}>
+            <Text style={styles.manageText}>{busy ? 'Opening…' : 'Manage plan'}</Text>
+          </Pressable>
+        )}
       </View>
     );
   }
@@ -107,7 +110,7 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
   return (
     <View style={[styles.card, styles.upsellCard]}>
       <View style={styles.upsellHeader}>
-        <Text style={styles.upsellEyebrow}>goDoggyDate Pro</Text>
+        <Text style={styles.upsellEyebrow}>{canOfferInAppPurchase() ? 'goDoggyDate Pro' : 'Included free'}</Text>
         <Text style={styles.upsellTitle}>Your dog’s whole life, in one place</Text>
       </View>
 

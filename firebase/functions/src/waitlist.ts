@@ -24,6 +24,7 @@ const db = () => admin.firestore();
 const PUSH_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const MAX_NOTIFIED_PER_DOG = 500;
 const SEND_TIMEOUT_MS = 8000;
+const NOTIFY_BATCH = 25;
 
 function cleanText(value: unknown, max: number): string {
   if (typeof value !== 'string') return '';
@@ -237,17 +238,16 @@ async function notifyWaitlistForNewDog(dogUid: string, place: Place): Promise<nu
     .limit(MAX_NOTIFIED_PER_DOG)
     .get();
 
-  let notified = 0;
-  for (const entry of waiting.docs) {
+  const notifyOne = async (entry: FirebaseFirestore.QueryDocumentSnapshot): Promise<boolean> => {
     const waitingUid = entry.id;
-    if (waitingUid === dogUid) continue;
+    if (waitingUid === dogUid) return false;
     try {
-      if (await isBlockedEitherWay(waitingUid, dogUid)) continue;
+      if (await isBlockedEitherWay(waitingUid, dogUid)) return false;
 
       // No push token, nothing to send, nothing to use up: the cooldown is only
       // spent when there was somebody to tell.
       const tokens = await readTokens(waitingUid);
-      if (tokens.expo.length === 0 && tokens.web.length === 0) continue;
+      if (tokens.expo.length === 0 && tokens.web.length === 0) return false;
 
       // At most one push per person per day, however many dogs arrive.
       const shouldSend = await db().runTransaction(async (tx) => {
@@ -260,7 +260,7 @@ async function notifyWaitlistForNewDog(dogUid: string, place: Place): Promise<nu
         }, { merge: true });
         return true;
       });
-      if (!shouldSend) continue;
+      if (!shouldSend) return false;
 
       await sendPush(waitingUid, tokens, {
         title: 'GoDoggyDate',
@@ -268,15 +268,26 @@ async function notifyWaitlistForNewDog(dogUid: string, place: Place): Promise<nu
         body: `A neighbor just joined GoDoggyDate near ${cleanText(entry.data().city, 80) || place.city}`,
         data: { type: 'waitlist_neighbor', link: 'https://godoggydate.com/app' },
       });
-      notified += 1;
+      return true;
     } catch (error) {
       console.error('waitlist: could not notify', { waitingUid, error: String(error) });
+      return false;
     }
+  };
+
+  // In batches: one at a time, 500 owners with slow push services ran far past the time limit.
+  let notified = 0;
+  for (let i = 0; i < waiting.docs.length; i += NOTIFY_BATCH) {
+    const sent = await Promise.all(waiting.docs.slice(i, i + NOTIFY_BATCH).map(notifyOne));
+    notified += sent.filter(Boolean).length;
   }
   return notified;
 }
 
-export const onDogJoinedWaitlistedCity = functions.firestore
+export const onDogJoinedWaitlistedCity = functions
+  // 500 owners in batches of 25, each push capped at 2 x SEND_TIMEOUT_MS: 20 x 16 s worst case.
+  .runWith({ timeoutSeconds: 360 })
+  .firestore
   .document('dogs/{uid}')
   .onWrite(async (change, context) => {
     const after = change.after.exists ? change.after.data() : undefined;

@@ -97,6 +97,9 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
 
   const step = index === FINISH ? (ending === 'woof' ? WOOF : null) : stopAt(index);
   const isWelcome = index === 0;
+  // The first stop has nothing to go back to but the welcome, so it shows no Back.
+  const previous = stepPast(index, -1, (i) => missing.current.has(i));
+  const canGoBack = previous !== index && previous !== 0;
   const isCard = index === FINISH && ending === 'card';
   const isWoof = step?.target === 'drop-woof';
   const pending = index === FINISH && !ending; // waiting to see what's on top of the drop
@@ -281,6 +284,10 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
               style={[styles.scrim, pane]}
             />
           ))}
+          {/* The hole is square and the ring is round: dim the corners between them. */}
+          <Animated.View pointerEvents="none" style={[styles.corners, ringStyle]}>
+            <View style={styles.cornerFill} />
+          </Animated.View>
           <Animated.View pointerEvents="none" style={[styles.ring, ringStyle]} />
         </>
       ) : (
@@ -353,7 +360,7 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
                 </Pressable>
               )}
               <View style={styles.spacer} />
-              {step && (
+              {step && canGoBack && (
                 <Pressable onPress={() => move(-1)} accessibilityRole="button" style={({ pressed }) => [styles.back, pressed && styles.backPressed]} hitSlop={4}>
                   <Text style={styles.backText} maxFontSizeMultiplier={TEXT_SCALE} numberOfLines={1}>Back</Text>
                 </Pressable>
@@ -378,6 +385,9 @@ export default function AppTour({ uid, dogName, replay, onDone }: Props) {
 const styles = StyleSheet.create({
   scrim: { position: 'absolute', backgroundColor: SCRIM },
   ring: { position: 'absolute', borderRadius: 18, borderWidth: 3, borderColor: colors.primary },
+  corners: { position: 'absolute', overflow: 'hidden' },
+  // A thick border whose inner edge is the ring's curve (inner radius = 42 - 24 = 18).
+  cornerFill: { position: 'absolute', top: -24, left: -24, right: -24, bottom: -24, borderWidth: 24, borderRadius: 42, borderColor: SCRIM },
   paw: { position: 'absolute' },
   centre: { ...StyleSheet.absoluteFillObject, justifyContent: 'center' },
   bar: { position: 'absolute', left: 12, right: 12 },

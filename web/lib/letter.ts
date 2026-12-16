@@ -10,6 +10,7 @@
 import { getFirebase } from '../shared/utils/firebase';
 import { computeMilestones, type Milestone } from '../../shared/milestones';
 import type { SavedDogProfile } from './auth';
+import { requireAiConsent } from './aiConsent';
 
 // Kept in sync with LETTER_WINDOW_DAYS in web/app/api/ai/letter/route.ts — the
 // section only offers a letter when the server will actually honour it.
@@ -83,6 +84,7 @@ async function currentIdToken(): Promise<string> {
 /** Ask the server for the dog's letter for the given occasion kind. The server
  *  validates the kind against the real, near milestones and caches the result. */
 export async function requestLetter(kind?: LetterKind): Promise<Letter> {
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch('/api/ai/letter', {
     method: 'POST',

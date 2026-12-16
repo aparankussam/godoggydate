@@ -76,7 +76,11 @@ export default function LostNowScreen() {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) { Alert.alert('Location is off', 'Type where you last saw them instead.'); return; }
-      const pos = await Location.getCurrentPositionAsync({});
+      // Bounded: indoors a precise fix can take minutes. Street-level is plenty here.
+      const pos = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('location timeout')), 15_000)),
+      ]);
       setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
       const [place] = await Location.reverseGeocodeAsync({ latitude: pos.coords.latitude, longitude: pos.coords.longitude });
       const street = place?.street || place?.name;
@@ -89,9 +93,26 @@ export default function LostNowScreen() {
     }
   }
 
-  async function send() {
+  // The alert pushes to members nearby and puts up a public poster, so one
+  // stray tap mustn't send it.
+  function confirmSend() {
     if (!uid || sending) return;
     if (lastSeen.trim() && !checkContent(lastSeen).ok) { Alert.alert('Please check the text', CONTENT_FILTER_MESSAGE); return; }
+    const where = lastSeen.trim()
+      ? ''
+      : '\n\nYou haven’t said where you last saw them. Neighbors look harder with a place to start.';
+    Alert.alert(
+      `Send the alert for ${target?.name?.trim() || 'your dog'}?`,
+      `Members nearby get a notification, and a public poster goes up that anyone with the link can see.${where}`,
+      [
+        { text: 'Go back', style: 'cancel' },
+        { text: 'Send alert', style: 'destructive', onPress: () => void send() },
+      ],
+    );
+  }
+
+  async function send() {
+    if (!uid || sending) return;
     setSending(true);
     try {
       const id = await createLostAlert(uid, {
@@ -179,7 +200,7 @@ export default function LostNowScreen() {
           />
           <PaperButton small icon="map-marker" label={locating ? 'Finding you…' : pin ? '✓ Neighbors around here are told first' : 'Use where I am now'} busy={locating} onPress={useMyLocation} />
 
-          <Pressable onPress={send} disabled={sending} style={[styles.redBtn, sending && { opacity: 0.6 }]} accessibilityRole="button">
+          <Pressable onPress={confirmSend} disabled={sending} style={[styles.redBtn, sending && { opacity: 0.6 }]} accessibilityRole="button">
             <Text style={styles.redBtnText}>{sending ? 'Sending…' : 'Alert my neighbors'}</Text>
           </Pressable>
           <Text style={styles.fine}>

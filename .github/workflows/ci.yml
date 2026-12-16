@@ -114,6 +114,10 @@ jobs:
         run: npm run build
         working-directory: firebase/functions
 
+      - name: Lint functions
+        run: npm run lint
+        working-directory: firebase/functions
+
       # Security-rules tests (firebase/tests): Firestore and Storage rules run
       # against throwaway emulators under their own project id. About 25 seconds
       # once the emulator jars are cached. Needs Java, which ubuntu-latest has.

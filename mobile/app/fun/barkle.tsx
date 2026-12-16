@@ -12,6 +12,7 @@
 // the canonical buildShareText block for pasting into chats.
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useReducedMotion } from 'react-native-reanimated';
 import {
   Alert,
   Animated,
@@ -81,6 +82,7 @@ export default function BarkleScreen() {
   const [sharing, setSharing] = useState(false);
   const cardRef = useRef<View>(null);
   const clueAnim = useRef(new Animated.Value(1)).current;
+  const reduce = useReducedMotion();
 
   // Resolve today's puzzle and rehydrate any saved progress for the same day,
   // and again when a game synced from the website lands.
@@ -175,8 +177,8 @@ export default function BarkleScreen() {
       );
 
       // A fresh clue slides in after a miss; a solid thunk on the result.
-      clueAnim.setValue(0);
-      Animated.spring(clueAnim, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }).start();
+      clueAnim.setValue(reduce ? 1 : 0);
+      if (!reduce) Animated.spring(clueAnim, { toValue: 1, friction: 6, tension: 90, useNativeDriver: true }).start();
 
       const outcome = statusFrom(next);
       if (outcome === 'playing') {
@@ -194,7 +196,7 @@ export default function BarkleScreen() {
         });
       }
     },
-    [puzzle, finished, results, clueAnim],
+    [puzzle, finished, results, clueAnim, reduce],
   );
 
   const shareText = useMemo(() => {

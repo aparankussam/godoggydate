@@ -8,6 +8,7 @@
 
 import { useEffect, useRef, useState, type ComponentType, type ComponentProps } from 'react';
 import { Alert, Animated, AppState, Easing, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View, Image } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -229,6 +230,7 @@ export default function SnootScreen() {
   const squish = useRef(new Animated.Value(1)).current;
   const celebrate = useRef(new Animated.Value(0)).current;
   const confettiAnims = useRef(CONFETTI.map(() => new Animated.Value(0))).current;
+  const reduce = useReducedMotion();
 
   // Debounced persistence — never write on every tap.
   const pending = useRef<BoopState | null>(null);
@@ -280,6 +282,14 @@ export default function SnootScreen() {
   };
 
   function runConfetti() {
+    if (reduce) {
+      // Reduce Motion: no falling confetti or pop; the banner just shows, then goes.
+      Animated.sequence([
+        Animated.timing(celebrate, { toValue: 1, duration: 0, useNativeDriver: true }),
+        Animated.timing(celebrate, { toValue: 0, duration: 0, delay: 1400, useNativeDriver: true }),
+      ]).start();
+      return;
+    }
     confettiAnims.forEach((v) => v.setValue(0));
     Animated.stagger(
       40,

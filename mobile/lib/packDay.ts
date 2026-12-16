@@ -13,6 +13,7 @@ import { getFirebase } from './firebase';
 import { getHeroPhoto } from './photos';
 import { resolveHeroIndex } from './coverPhoto';
 import { isPast } from '../../shared/packDay';
+import { sameReviewWorld } from '../../shared/appReview';
 import type { CheckinMethod, PackDay, PackDayFormat } from '../../shared/packDay';
 import type { SavedDogProfile } from './profile';
 
@@ -117,9 +118,11 @@ export async function listUpcomingPackDays(nowMs: number = Date.now()): Promise<
   const snap = await getDocs(
     query(collection(db, 'packDays'), where('startsAtMs', '>', nowMs - 3 * 60 * 60 * 1000), orderBy('startsAtMs'), limit(60)),
   );
+  // The App Review demo world and real members never see each other's events.
+  const viewer = getFirebase().auth.currentUser?.uid ?? '';
   return snap.docs
     .map((d) => toPackDay(d.id, d.data()))
-    .filter((event) => event.status === 'open' && !isPast(event, nowMs));
+    .filter((event) => event.status === 'open' && !isPast(event, nowMs) && sameReviewWorld(viewer, event.hostUid));
 }
 
 export interface PackDayAttendee {

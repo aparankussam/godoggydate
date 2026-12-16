@@ -84,7 +84,7 @@ export async function POST(request: Request) {
     email = decoded.email_verified === true ? decoded.email : undefined;
   } catch (error) {
     console.error('pro-checkout auth verification failed', error);
-    return NextResponse.json({ error: 'Invalid Firebase ID token' }, { status: 401 });
+    return NextResponse.json({ error: 'Your sign-in has expired. Please sign out and back in, then try again.' }, { status: 401 });
   }
 
   const body = await request.json().catch(() => ({}));

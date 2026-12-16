@@ -91,8 +91,11 @@ export default function LostDogScreen() {
   async function pickPhoto(source: 'camera' | 'library') {
     if (!uid) return;
     try {
-      const perm = source === 'camera' ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) { Alert.alert('Permission needed', 'Allow access to add a recent photo.'); return; }
+      // Only the camera needs permission; the system photo picker needs none.
+      if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        Alert.alert('Permission needed', 'Allow camera access to add a recent photo.');
+        return;
+      }
       const result = source === 'camera'
         ? await ImagePicker.launchCameraAsync({ quality: 0.85 })
         : await ImagePicker.launchImageLibraryAsync({ quality: 0.85, mediaTypes: ImagePicker.MediaTypeOptions.Images });

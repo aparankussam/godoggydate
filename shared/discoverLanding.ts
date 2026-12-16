@@ -51,9 +51,11 @@ export function barklePlayed(history: Record<string, { solved: boolean; guesses:
 
 const ASKS: readonly PostTemplate[] = ['ask', 'walk_buddy', 'sitter_swap'];
 
-/** The one bark the landing shows: the newest that asks for an answer, else the newest. */
-export function pickBark<T extends { template: PostTemplate }>(open: readonly T[]): T | null {
-  return open.find((p) => ASKS.includes(p.template)) ?? open[0] ?? null;
+/** The one bark the landing shows: the newest that asks for an answer, else the newest.
+ *  Never the member's own: it was sold to them as news from neighbors. */
+export function pickBark<T extends { template: PostTemplate; authorUid: string }>(open: readonly T[], uid: string): T | null {
+  const others = open.filter((p) => p.authorUid !== uid);
+  return others.find((p) => ASKS.includes(p.template)) ?? others[0] ?? null;
 }
 
 /** "See all · 4", or "See all · 12+" when the read stopped before the end. */

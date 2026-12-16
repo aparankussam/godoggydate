@@ -9,6 +9,7 @@ import { colors, fonts, radius } from '../constants/theme';
 import BrandLogo from '../components/BrandLogo';
 import { useSession } from '../lib/session';
 import { clearPendingHouseholdInvite, peekPendingHouseholdInvite } from '../lib/household';
+import { deleteAccount } from '../lib/account';
 
 export default function OnboardingScreen() {
   const {
@@ -22,6 +23,7 @@ export default function OnboardingScreen() {
     refreshSession,
   } = useSession();
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   // An invite link opened before sign-in leaves its code here; open the join
   // form with it filled in so they don't have to find it again.
   const [pendingCode] = useState(() => peekPendingHouseholdInvite());
@@ -59,14 +61,54 @@ export default function OnboardingScreen() {
             style={styles.switchButton}
             accessibilityRole="button"
             accessibilityHint="Signs out and returns to the welcome screen"
-            onPress={async () => {
-              await signOutUser();
-              router.replace('/welcome');
+            onPress={() => {
+              Alert.alert('Switch account?', 'Anything you’ve filled in here won’t be saved.', [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Switch account',
+                  onPress: async () => {
+                    await signOutUser();
+                    router.replace('/welcome');
+                  },
+                },
+              ]);
             }}
           >
             <Text style={styles.switchText}>Switch account</Text>
           </Pressable>
         </View>
+        {/* Guideline 5.1.1(v): the account exists from sign-in, so it can be deleted before setup is done. */}
+        <Pressable
+          style={styles.deleteRow}
+          accessibilityRole="button"
+          disabled={deleting}
+          onPress={() => {
+            Alert.alert(
+              'Delete your account permanently?',
+              'This removes your sign-in and anything you’ve saved so far. This cannot be undone.',
+              [
+                { text: 'Cancel', style: 'cancel' },
+                {
+                  text: 'Delete account',
+                  style: 'destructive',
+                  onPress: async () => {
+                    setDeleting(true);
+                    try {
+                      await deleteAccount();
+                      router.replace('/welcome');
+                    } catch (error) {
+                      console.error('Account deletion failed:', error);
+                      Alert.alert('Could not delete account', 'Please try again or email godoggydate@gobotsai.com.');
+                      setDeleting(false);
+                    }
+                  },
+                },
+              ],
+            );
+          }}
+        >
+          <Text style={styles.deleteText}>{deleting ? 'Deleting…' : 'Delete account'}</Text>
+        </Pressable>
 
         {householdOnly ? (
           <Pressable style={styles.householdLinkRow} onPress={() => router.replace('/household')}>
@@ -145,6 +187,18 @@ const styles = StyleSheet.create({
     fontFamily: fonts.black,
     fontSize: 13,
     color: colors.ink,
+  },
+  deleteRow: {
+    alignSelf: 'flex-end',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+  },
+  deleteText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: colors.ink,
+    textDecorationLine: 'underline',
   },
   householdLinkRow: {
     alignSelf: 'flex-start',

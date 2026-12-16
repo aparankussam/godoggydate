@@ -4,6 +4,7 @@
 // size-capped body reader. All in-memory and per serverless instance, which is
 // enough to blunt floods without a datastore.
 
+import { isAppReviewId } from '../../shared/appReview';
 import { siteUrl } from './site';
 
 /** True for our own site (with or without a leading "www.") or a localhost dev origin. */
@@ -28,9 +29,13 @@ export function requestOriginAllowed(request: Request): boolean {
   return isOwnOrigin(referer);
 }
 
-/** A Google or Apple account, as firestore.rules' isRealAccount(). Anything else is cheap to mint. */
-export function isRealSignInProvider(provider: string | undefined): boolean {
-  return provider === 'google.com' || provider === 'apple.com';
+/**
+ * A Google or Apple account, or the App Review demo account (a custom token only
+ * the server mints, shared/appReview.ts), as firestore.rules' isRealAccount().
+ * Anything else is cheap to mint.
+ */
+export function isRealSignInProvider(provider: string | undefined, uid: string | undefined): boolean {
+  return provider === 'google.com' || provider === 'apple.com' || (provider === 'custom' && isAppReviewId(uid));
 }
 
 export function clientIp(request: Request): string {

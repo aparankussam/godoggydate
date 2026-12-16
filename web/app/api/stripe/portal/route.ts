@@ -54,7 +54,7 @@ export async function POST(request: Request) {
     uid = (await getAdminAuth().verifyIdToken(bearerToken)).uid;
   } catch (error) {
     console.error('pro-portal auth verification failed', error);
-    return NextResponse.json({ error: 'Invalid Firebase ID token' }, { status: 401 });
+    return NextResponse.json({ error: 'Your sign-in has expired. Please sign out and back in, then try again.' }, { status: 401 });
   }
 
   let customerId: string | undefined;

@@ -16,6 +16,7 @@ import * as functions from 'firebase-functions';
 import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
+import { isAppReviewId } from './appReview';
 import { storagePhotoObjectPath, type PhotoUrlPolicy } from './photoUrl';
 import {
   applyResponse,
@@ -41,7 +42,6 @@ import {
   responseLine,
   shorten,
   toCityChat,
-  toCityReply,
   validateChatMessage,
   validatePostFields,
   validateReply,
@@ -160,7 +160,8 @@ export async function checkPostingGate(
   const needsCheckin = complete && accountAgeMs < CITY_FEED_LIMITS.minAccountAgeDays * DAY_MS;
   const gate = postEligibility({
     profileComplete: complete,
-    accountAgeMs,
+    // The App Review account is new on every review but can only post in its own demo town (./appReview.ts).
+    accountAgeMs: isAppReviewId(uid) ? Number.MAX_SAFE_INTEGER : accountAgeMs,
     attendedPackDay: needsCheckin ? await attendedPackDay(db, uid) : false,
   });
   if (!gate.ok) throw new HttpsError('failed-precondition', gate.message);

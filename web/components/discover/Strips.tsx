@@ -25,8 +25,8 @@ function Heading({ id, title, href, link }: { id: string; title: string; href: s
   );
 }
 
-export function FreshBarks({ barks, capped }: { barks: CityPost[]; capped: boolean }) {
-  const post = pickBark(barks);
+export function FreshBarks({ barks, capped, uid }: { barks: CityPost[]; capped: boolean; uid: string }) {
+  const post = pickBark(barks, uid);
   if (!post) return null;
   const tone = TAG_COLORS[TYPE_TONE[post.template]];
   const left = tagTime(post.expiresAtMs, Date.now());

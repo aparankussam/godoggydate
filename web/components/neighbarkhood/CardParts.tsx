@@ -13,7 +13,8 @@ export const MESSAGE = 'break-words text-[15px] font-normal leading-[1.45] text-
 const ACTION = 'inline-flex min-h-[44px] min-w-[44px] items-center justify-center gap-1.5 rounded-full px-2 text-[14px] font-black disabled:opacity-60';
 
 export function ago(ms: number): string {
-  const mins = Math.max(1, Math.round((Date.now() - ms) / 60000));
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return 'just now'; // a new post said "1m ago" the moment it went up
   if (mins < 60) return `${mins}m ago`;
   return mins < 1440 ? `${Math.round(mins / 60)}h ago` : `${Math.round(mins / 1440)}d ago`;
 }
@@ -40,12 +41,17 @@ export function Tag({ tone, label, icon }: { tone: TagTone | 'green'; label: str
   );
 }
 
-export function IconAction({ icon, label, count, pressed, expanded, disabled, href, onClick }: {
+export function IconAction({ icon, label, count, pressed, expanded, disabled, href, onClick, duplicate }: {
   icon: IconName; label: string; count?: number | null; pressed?: boolean; expanded?: boolean; disabled?: boolean;
   /** Makes it a link instead of a button. */
   href?: string; onClick?: () => void;
+  /** A labeled button on the card does the same thing: keep this one to pointer users so screen readers hear it once. */
+  duplicate?: boolean;
 }) {
-  const shared = { 'aria-label': count ? `${label}, ${count}` : label, title: label, className: `${ACTION} ${pressed ? 'text-rose' : 'text-brown'}` };
+  const shared = {
+    'aria-label': count ? `${label}, ${count}` : label, title: label, className: `${ACTION} ${pressed ? 'text-rose' : 'text-brown'}`,
+    ...(duplicate ? { 'aria-hidden': true, tabIndex: -1 } : {}),
+  };
   const body = (
     <>
       <Icon name={icon} size={22} />

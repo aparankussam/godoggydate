@@ -10,6 +10,7 @@
 // Firebase ID token) and renders what comes back.
 
 import { getFirebase } from './firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface Roast {
   /** Exactly 3 short, affectionate roast lines about the dog. */
@@ -44,6 +45,7 @@ async function currentIdToken(): Promise<string> {
 export async function requestRoast(): Promise<Roast> {
   const base = webBase();
   if (!base) throw new Error('The roast writer is not configured for this build.');
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch(`${base}/api/ai/roast`, {
     method: 'POST',

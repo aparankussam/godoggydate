@@ -8,6 +8,7 @@
 // persisted — each call returns a fresh roast the client renders and shares.
 
 import { getFirebase } from '../shared/utils/firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface Roast {
   /** Exactly 3 short, affectionate roast lines about the dog. */
@@ -29,6 +30,7 @@ async function currentIdToken(): Promise<string> {
 
 /** Ask the server for a fresh certified-affectionate roast of the owner's dog. */
 export async function requestRoast(): Promise<Roast> {
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch('/api/ai/roast', {
     method: 'POST',

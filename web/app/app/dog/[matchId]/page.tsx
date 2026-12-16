@@ -80,11 +80,12 @@ export default function MatchedDogProfilePage() {
   const entry = otherType ? ledger[otherType.code] : undefined;
   const entryUnseen = !!entry && entry.dogId !== null && entry.dogId === otherUid && !entry.seen;
   // Latch: marking it seen must not flip this card back to "met" while it is on screen.
+  const otherTypeCode = otherType?.code;
   useEffect(() => {
     if (!entryUnseen) return;
     setUnseen(true);
-    if (authUser?.uid && otherType) markDiscoverySeen(authUser.uid, otherType.code);
-  }, [entryUnseen, authUser?.uid, otherType?.code]);
+    if (authUser?.uid && otherTypeCode) markDiscoverySeen(authUser.uid, otherTypeCode);
+  }, [entryUnseen, authUser?.uid, otherTypeCode]);
 
   useEffect(() => {
     const { auth } = getFirebase();
