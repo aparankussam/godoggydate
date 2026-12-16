@@ -198,6 +198,9 @@ export default function ChatScreen() {
   const [loading, setLoading] = useState(true);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // State updates after the render, so two taps in one frame both saw `sending`
+  // false and sent twice. The ref flips at once.
+  const sendingRef = useRef(false);
   const [match, setMatch] = useState<MatchItem | null>(null);
   const [otherUserId, setOtherUserId] = useState<string | null>(null);
   // The other owner's first name, from the match document only (they can hide it).
@@ -561,7 +564,7 @@ export default function ChatScreen() {
     extra?: { type: ChatMessage['type']; playdate: PlaydateDetails },
   ): Promise<boolean> {
     const trimmed = (overrideText ?? text).trim();
-    if (!trimmed || sending || !user || !canChat || !resolvedMatchId) return false;
+    if (!trimmed || sendingRef.current || !user || !canChat || !resolvedMatchId) return false;
 
     // Apple 1.2: filter objectionable text before it's posted. The draft
     // stays in the input so it can be reworded. The server checks again,
@@ -574,6 +577,7 @@ export default function ChatScreen() {
     }
 
     if (!overrideText) setText('');
+    sendingRef.current = true;
     setSending(true);
     let delivered = false;
     try {
@@ -590,6 +594,7 @@ export default function ChatScreen() {
       if (!overrideText) setText(trimmed); // restore the draft — silent loss is worse
       Alert.alert('Message didn’t send', 'Please check your connection and try again.');
     } finally {
+      sendingRef.current = false;
       setSending(false);
     }
     return delivered;
@@ -836,6 +841,8 @@ export default function ChatScreen() {
       if (initResult.error) throw new Error(initResult.error.message);
 
       const presentResult = await presentPaymentSheet();
+      // Closing the sheet is a choice, not an error: no red message for it.
+      if (presentResult.error?.code === 'Canceled') return;
       if (presentResult.error) throw new Error(presentResult.error.message);
 
       paymentSubmitted = true;

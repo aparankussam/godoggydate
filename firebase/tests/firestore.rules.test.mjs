@@ -277,8 +277,8 @@ describe('dogs/{uid} update, read, delete', () => {
     await assertFails(getDoc(doc(signedOut(), 'dogs/u1')));
   });
 
-  it('the owner can delete their own dog', async () => {
-    await assertSucceeds(deleteDoc(doc(google('u1'), 'dogs/u1')));
+  it('nobody deletes a dog from an app, the owner included (it would reset the trust score)', async () => {
+    await assertFails(deleteDoc(doc(google('u1'), 'dogs/u1')));
   });
 });
 
@@ -307,6 +307,17 @@ describe('users/{uid} and private docs', () => {
     await assertFails(setDoc(doc(mine, 'users/u1/private/dogProfile'), { lat: 'x' }, { merge: true }));
     await assertFails(getDoc(doc(google('u2'), 'users/u1/private/dogProfile')));
     await assertFails(setDoc(doc(google('u2'), 'users/u1/private/dogProfile'), { zip: '00000' }));
+  });
+
+  it('AI consent: only the owner, only a yes stamped with the server time', async () => {
+    const mine = google('u1');
+    const ref = (db) => doc(db, 'users/u1/private/aiConsent');
+    await assertSucceeds(setDoc(ref(mine), { allowed: true, provider: 'Google Gemini', at: serverTimestamp() }));
+    await assertFails(setDoc(ref(mine), { allowed: false, provider: 'Google Gemini', at: serverTimestamp() }));
+    await assertFails(setDoc(ref(mine), { allowed: true, provider: 'Google Gemini', at: new Date(0) }));
+    await assertFails(setDoc(ref(mine), { allowed: true, provider: 'Google Gemini', at: serverTimestamp(), extra: 1 }));
+    await assertFails(setDoc(ref(google('u2')), { allowed: true, provider: 'Google Gemini', at: serverTimestamp() }));
+    await assertSucceeds(deleteDoc(ref(mine)));
   });
 
   it('push tokens: up to 50 per kind', async () => {
@@ -370,7 +381,18 @@ describe('matches and messages', () => {
     });
   });
 
-  const message = (overrides = {}) => ({ text: 'hello', fromUserId: 'a', senderId: 'a', isSystem: false, read: false, createdAt: new Date(), ...overrides });
+  const message = (overrides = {}) => ({ text: 'hello', fromUserId: 'a', senderId: 'a', isSystem: false, read: false, createdAt: serverTimestamp(), ...overrides });
+
+  it('a message carries the server time, and the match preview is a fixed label from its sender', async () => {
+    await assertFails(send(google('a'), message({ createdAt: new Date(Date.now() + 86400000) })));
+    await assertSucceeds(updateDoc(doc(google('a'), 'matches/a_b'), { lastMessage: 'New message', lastMessageFromUid: 'a', lastMessageTime: serverTimestamp() }));
+    await assertFails(updateDoc(doc(google('a'), 'matches/a_b'), { lastMessage: 'you are an idiot' }));
+    await assertFails(updateDoc(doc(google('a'), 'matches/a_b'), { lastMessage: 'New message', lastMessageFromUid: 'b' }));
+    const nextYear = new Date(Date.now() + 365 * 86400000);
+    await assertFails(updateDoc(doc(google('a'), 'matches/a_b'), { lastMessageTime: nextYear }));
+    await assertFails(updateDoc(doc(google('a'), 'matches/a_b'), { dog2LastReadAt: nextYear }));
+    await assertSucceeds(updateDoc(doc(google('a'), 'matches/a_b'), { dog1LastReadAt: serverTimestamp() }));
+  });
   const send = (db, data) => setDoc(doc(db, 'matches/a_b/messages/m1'), data);
 
   it('a party sends a normal message and a valid playdate card', async () => {
@@ -426,6 +448,30 @@ describe('matches and messages', () => {
     await seed((db) => setDoc(doc(db, 'blocks/b/blocked/a'), { targetUserId: 'a' }));
     await assertFails(send(google('a'), message()));
     await assertFails(setDoc(doc(google('b'), 'matches/a_b/messages/m9'), message({ fromUserId: 'b', senderId: 'b' })));
+  });
+});
+
+describe('match creation', () => {
+  // What both apps write after a mutual WOOF (mobile/lib/matching.ts, web/lib/matching.ts).
+  const match = (over = {}) => ({
+    dog1Id: 'a', dog2Id: 'b', dog1UserId: 'a', dog2UserId: 'b',
+    chatUnlocked: false, dog1ChatUnlocked: false, dog2ChatUnlocked: false,
+    createdAt: serverTimestamp(), lastMessage: null, lastMessageTime: null, lastMessageFromUid: null,
+    dog1LastReadAt: null, dog2LastReadAt: null, ...over,
+  });
+  beforeEach(() => seed(async (db) => {
+    await setDoc(doc(db, 'swipes/a/decisions/b'), { action: 'like', targetUserId: 'b' });
+    await setDoc(doc(db, 'swipes/b/decisions/a'), { action: 'like', targetUserId: 'a' });
+  }));
+
+  it('starts with an empty preview, empty read markers and the server time', async () => {
+    const nextYear = new Date(Date.now() + 365 * 86400000);
+    await assertFails(setDoc(doc(google('a'), 'matches/a_b'), match({ lastMessage: 'New message' })));
+    await assertFails(setDoc(doc(google('a'), 'matches/a_b'), match({ lastMessageTime: nextYear })));
+    await assertFails(setDoc(doc(google('a'), 'matches/a_b'), match({ lastMessageFromUid: 'a' })));
+    await assertFails(setDoc(doc(google('a'), 'matches/a_b'), match({ dog2LastReadAt: nextYear })));
+    await assertFails(setDoc(doc(google('a'), 'matches/a_b'), match({ createdAt: nextYear })));
+    await assertSucceeds(setDoc(doc(google('a'), 'matches/a_b'), match()));
   });
 });
 
@@ -496,7 +542,23 @@ describe('ratings', () => {
   beforeEach(async () => {
     await seed((db) => setDoc(doc(db, 'matches/a_b'), { dog1UserId: 'a', dog2UserId: 'b', dog1Id: 'a', dog2Id: 'b' }));
   });
-  const rating = (overrides = {}) => ({ raterId: 'a', matchId: 'a_b', dogId: 'b', stars: 5, wouldMeetAgain: true, createdAt: new Date(), ...overrides });
+  const rating = (overrides = {}) => ({ raterId: 'a', matchId: 'a_b', dogId: 'b', stars: 5, wouldMeetAgain: true, createdAt: serverTimestamp(), ...overrides });
+
+  it('the date is the server time, so a future date cannot outweigh real ratings', async () => {
+    await assertFails(setDoc(doc(google('a'), 'ratings/a_a_b'), rating({ createdAt: new Date(Date.now() + 365 * 86400000) })));
+    await assertFails(setDoc(doc(google('a'), 'ratings/a_a_b'), rating({ createdAt: new Date() })));
+    await assertSucceeds(setDoc(doc(google('a'), 'ratings/a_a_b'), rating()));
+  });
+
+  it('a blocked member cannot rate the blocker\'s dog, either way round', async () => {
+    await seed((db) => setDoc(doc(db, 'blocks/b/blocked/a'), { targetUserId: 'a', createdAt: new Date() }));
+    await assertFails(setDoc(doc(google('a'), 'ratings/a_a_b'), rating()));
+  });
+
+  it('a member who blocked someone cannot rate that person\'s dog either', async () => {
+    await seed((db) => setDoc(doc(db, 'blocks/a/blocked/b'), { targetUserId: 'b', createdAt: new Date() }));
+    await assertFails(setDoc(doc(google('a'), 'ratings/a_a_b'), rating()));
+  });
 
   it('a party rates the other dog once, with 1 to 5 stars', async () => {
     await assertSucceeds(setDoc(doc(google('a'), 'ratings/a_a_b'), rating()));
@@ -515,7 +577,7 @@ describe('ratings', () => {
 
   it('someone outside the match cannot rate it, and ratings are private to the rater', async () => {
     await assertFails(setDoc(doc(google('mallory'), 'ratings/mallory_a_b'), rating({ raterId: 'mallory' })));
-    await seed((db) => setDoc(doc(db, 'ratings/a_a_b'), rating()));
+    await seed((db) => setDoc(doc(db, 'ratings/a_a_b'), rating({ createdAt: new Date() })));
     await assertSucceeds(getDoc(doc(google('a'), 'ratings/a_a_b')));
     await assertFails(getDoc(doc(google('b'), 'ratings/a_a_b')));
     await assertFails(updateDoc(doc(google('a'), 'ratings/a_a_b'), { stars: 1 }));

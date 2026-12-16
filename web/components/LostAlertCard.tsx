@@ -63,7 +63,8 @@ export default function LostAlertCard({ id, data, uid, compact }: { id: string; 
 
   if (found) {
     return (
-      <div className="relative rounded-[1.1rem] border-[3px] border-emerald-700 bg-emerald-50 p-4">
+      // overflow-hidden: the paws fly past the card's edge, which scrolled the page sideways on phones.
+      <div className="relative overflow-hidden rounded-[1.1rem] border-[3px] border-emerald-700 bg-emerald-50 p-4">
         {/* One burst of paws; none with reduce motion. */}
         <span aria-hidden="true" className="pointer-events-none absolute right-8 top-6 text-emerald-700 motion-reduce:hidden">
           {PAWS.map(([tx, ty, rot]) => (

@@ -15,7 +15,9 @@ import { blockUser } from './blocks';
 import { trackEvent } from './analytics';
 import { humanName } from '../../shared/safetyWording';
 
-export type ReportReason = 'block' | 'spam' | 'inappropriate';
+export type ReportReason = 'block' | 'spam' | 'inappropriate' | 'other';
+/** Same cap as the website's report note. */
+export const MAX_REPORT_NOTE_LENGTH = 500;
 export type ReportSource = 'profile' | 'chat' | 'packday' | 'cityfeed' | 'place' | 'lost' | 'howl' | 'howlReply';
 
 export interface ReportTarget {
@@ -42,7 +44,7 @@ export interface ReportTarget {
 
 export type ReportOutcome = 'reported' | 'blocked' | 'blocked_report_failed' | 'failed';
 
-export async function submitReport(target: ReportTarget, reason: ReportReason): Promise<ReportOutcome> {
+export async function submitReport(target: ReportTarget, reason: ReportReason, note?: string): Promise<ReportOutcome> {
   if (!target.reporterId || !target.targetUserId || target.reporterId === target.targetUserId) {
     return 'failed';
   }
@@ -71,6 +73,7 @@ export async function submitReport(target: ReportTarget, reason: ReportReason): 
       ...(target.voteId ? { voteId: target.voteId } : {}),
       ...(target.lostAlertId ? { lostAlertId: target.lostAlertId } : {}),
       reason,
+      ...(note?.trim() ? { note: note.trim().slice(0, MAX_REPORT_NOTE_LENGTH) } : {}),
       source: target.source,
       createdAt: serverTimestamp(),
     });
@@ -109,8 +112,8 @@ export function openReportSheet(target: ReportTarget, options: ReportSheetOption
     }
     blocked();
   };
-  const run = async (reason: ReportReason) => {
-    const outcome = await submitReport(target, reason);
+  const run = async (reason: ReportReason, note?: string) => {
+    const outcome = await submitReport(target, reason, note);
     if (outcome === 'blocked' || outcome === 'blocked_report_failed') {
       blocked();
     } else if (outcome === 'reported') {
@@ -134,6 +137,19 @@ export function openReportSheet(target: ReportTarget, options: ReportSheetOption
       { text: 'Report spam or fake profile', onPress: () => void run('spam') },
       { text: 'Report inappropriate behaviour', onPress: () => void run('inappropriate') },
       { text: 'Block', style: 'destructive', onPress: () => void run('block') },
+      // Fourth on purpose: Android keeps the first three buttons, and Alert.prompt is iOS-only.
+      {
+        text: 'Report something else',
+        onPress: () => Alert.prompt(
+          'What happened?',
+          'Optional. A person reads every report.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Send report', onPress: (text?: string) => void run('other', text) },
+          ],
+          'plain-text',
+        ),
+      },
       { text: 'Cancel', style: 'cancel' },
     ],
     // Android shows at most three buttons, so Cancel can be the one dropped;

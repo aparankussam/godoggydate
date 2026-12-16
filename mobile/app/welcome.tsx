@@ -9,7 +9,6 @@ import { SecondaryButton, SkyBackground, StickerDog, Tag, Tape } from '../compon
 import AnimatedLogo from '../components/AnimatedLogo';
 import FoundingCard from '../components/FoundingCard';
 import { homeRouteFor, routeAfterSignIn, useSession } from '../lib/session';
-import { wasTermsAcceptedOnDevice } from '../lib/account';
 import { webUrl } from '../lib/webLinks';
 import { signInWithGoogleNative } from '../lib/googleAuth';
 import { isAppleSignInAvailable, signInWithAppleNative } from '../lib/appleAuth';
@@ -53,21 +52,13 @@ export default function WelcomeScreen() {
   const signInTop = useRef(0);
 
   // Someone who already accepted isn't asked again: a restored session whose
-  // account records the current Terms, or a device that accepted them before
-  // a sign-out, starts with the box ticked.
+  // account records the current Terms starts with the box ticked. After a
+  // sign-out it clears: the 18+ answer belongs to a person, and the next one
+  // on this phone answers for themselves.
   useEffect(() => {
     if (user && termsAccepted) setAgreed(true);
+    else if (!user) setAgreed(false);
   }, [termsAccepted, user]);
-
-  useEffect(() => {
-    let active = true;
-    wasTermsAcceptedOnDevice().then((accepted) => {
-      if (active && accepted) setAgreed(true);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
 
   // A restored session that belongs somewhere else. Skipped while a sign-in
   // started here is in flight: that handler routes when it's done.

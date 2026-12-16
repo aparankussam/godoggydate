@@ -40,7 +40,8 @@ function field(form: FormData, name: string): string {
 }
 
 /** Counts this report against the IP (or Google/Apple user), the alert's hour and the alert's total, all or nothing. */
-async function claimQuota(alertId: string, actor: string): Promise<'ok' | 'actor' | 'hour' | 'total'> {
+type QuotaRef = ReturnType<ReturnType<typeof getAdminDb>['doc']>;
+async function claimQuota(alertId: string, actor: string): Promise<{ status: 'ok' | 'actor' | 'hour' | 'total'; refs: QuotaRef[] }> {
   const db = getAdminDb();
   const hour = Math.floor(Date.now() / HOUR_MS);
   const expireAt = Timestamp.fromMillis((hour + 2) * HOUR_MS);
@@ -50,16 +51,17 @@ async function claimQuota(alertId: string, actor: string): Promise<'ok' | 'actor
     hour: db.doc(`lostRate/h_${alertId}_${hour}`),
     total: db.doc(`lostRate/t_${alertId}`),
   };
-  return db.runTransaction(async (tx) => {
+  const status = await db.runTransaction(async (tx) => {
     const [a, h, t] = await Promise.all([tx.get(refs.actor), tx.get(refs.hour), tx.get(refs.total)]);
-    if ((a.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerIpPerHour) return 'actor';
-    if ((h.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerAlertPerHour) return 'hour';
-    if ((t.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerAlertTotal) return 'total';
+    if ((a.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerIpPerHour) return 'actor' as const;
+    if ((h.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerAlertPerHour) return 'hour' as const;
+    if ((t.data()?.n ?? 0) >= LOST_LIMITS.sightingsPerAlertTotal) return 'total' as const;
     tx.set(refs.actor, { n: FieldValue.increment(1), expireAt }, { merge: true });
     tx.set(refs.hour, { n: FieldValue.increment(1), expireAt }, { merge: true });
     tx.set(refs.total, { n: FieldValue.increment(1) }, { merge: true });
-    return 'ok';
+    return 'ok' as const;
   });
+  return { status, refs: [refs.actor, refs.hour, refs.total] };
 }
 
 export async function POST(request: Request) {
@@ -98,8 +100,10 @@ export async function POST(request: Request) {
   // Bots fill every field. Pretend it worked so they don't learn what tripped.
   if (field(form, 'website')) return NextResponse.json({ ok: true });
   if (!reporterUid) {
-    const startedAt = Number(field(form, 't'));
-    if (!Number.isFinite(startedAt) || Date.now() - startedAt < LOST_LIMITS.minFillMs) {
+    // `t` is how long the form was open, measured on the finder's own clock
+    // (comparing their clock to ours refused anyone whose phone ran fast).
+    const openMs = Number(field(form, 't'));
+    if (!Number.isFinite(openMs) || openMs < LOST_LIMITS.minFillMs) {
       return fail('Please take a moment to describe what you saw, then send it again.', 429);
     }
   }
@@ -128,7 +132,7 @@ export async function POST(request: Request) {
   if (alertSnap.data()?.status !== 'active') return fail('Good news: this dog has already been found.', 410);
   if (reporterUid && reporterUid === alertSnap.data()?.ownerId) return fail('This is your own alert.', 400);
 
-  const quota = await claimQuota(alertId, actor);
+  const { status: quota, refs: quotaRefs } = await claimQuota(alertId, actor);
   if (quota !== 'ok') {
     return fail(
       quota === 'actor' ? 'You have sent several reports already. Please try again in an hour.' : 'This alert is getting a lot of reports. Please try again later.',
@@ -137,6 +141,7 @@ export async function POST(request: Request) {
   }
 
   let photoUrl: string | null = null;
+  let photoPath: string | null = null;
   if (photoBytes && photoType) {
     try {
       const token = randomUUID();
@@ -147,6 +152,7 @@ export async function POST(request: Request) {
         metadata: { contentType: photoType, cacheControl: 'private, max-age=3600', metadata: { firebaseStorageDownloadTokens: token } },
       });
       photoUrl = `https://firebasestorage.googleapis.com/v0/b/${bucket.name}/o/${encodeURIComponent(path)}?alt=media&token=${token}`;
+      photoPath = path;
     } catch (error) {
       // The report matters more than the picture.
       console.error('lost sighting: photo upload failed', error);
@@ -154,19 +160,28 @@ export async function POST(request: Request) {
   }
 
   const { value } = checked;
-  await db.collection(`lostAlerts/${alertId}/sightings`).add({
-    message: value.message,
-    contact: value.contact || null,
-    finderName: value.finderName || null,
-    // Exact pin: the owner only (firestore.rules). The public page reads `area`.
-    lat: value.lat,
-    lng: value.lng,
-    area: coarsenPin(value.lat, value.lng),
-    photoUrl,
-    reporterUid,
-    source: field(form, 't') ? 'web' : 'app', // only the web form sends a fill time
-    createdAt: FieldValue.serverTimestamp(),
-  });
+  try {
+    await db.collection(`lostAlerts/${alertId}/sightings`).add({
+      message: value.message,
+      contact: value.contact || null,
+      finderName: value.finderName || null,
+      // Exact pin: the owner only (firestore.rules). The public page reads `area`.
+      lat: value.lat,
+      lng: value.lng,
+      area: coarsenPin(value.lat, value.lng),
+      photoUrl,
+      reporterUid,
+      source: field(form, 't') ? 'web' : 'app', // only the web form sends a fill time
+      createdAt: FieldValue.serverTimestamp(),
+    });
+  } catch (error) {
+    console.error('lost sighting: save failed', error);
+    // Not counted against the finder or the alert: they should be able to try again.
+    await Promise.all(quotaRefs.map((ref) => ref.update({ n: FieldValue.increment(-1) }))).catch(() => undefined);
+    // Nothing points at the photo now, and a retry uploads it again.
+    if (photoPath) await getAdminBucket().file(photoPath).delete().catch(() => undefined);
+    return fail('Could not send that. Please try again.', 500);
+  }
 
   return NextResponse.json({ ok: true });
 }

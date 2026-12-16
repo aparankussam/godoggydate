@@ -105,7 +105,7 @@ export default function MatchesTab() {
         <SkyBackground />
         <StickerHeader title="Matches" large style={styles.header} />
         <View style={styles.emptyWrap}>
-          <Text style={styles.emptyTitle}>Sign in to view matches</Text>
+          <Text style={styles.emptyTitle} maxFontSizeMultiplier={1.6}>Sign in to view matches</Text>
           <Text style={styles.emptyBody}>
             Your conversations and matches appear here once you have an active session.
           </Text>
@@ -139,7 +139,7 @@ export default function MatchesTab() {
       {error ? (
         <View style={styles.emptyWrap}>
           <PaperCard style={styles.emptyCard}>
-            <Text style={styles.emptyTitle}>Couldn&apos;t load matches</Text>
+            <Text style={styles.emptyTitle} maxFontSizeMultiplier={1.6}>Couldn&apos;t load matches</Text>
             <Text style={styles.emptyBody}>{error}</Text>
             <PrimaryButton
               label="Retry"
@@ -155,7 +155,7 @@ export default function MatchesTab() {
         <ScrollView contentContainerStyle={styles.emptyWrap}>
           <PaperCard style={styles.emptyCard}>
             <StickerDog size={84} />
-            <Text style={styles.emptyTitle}>No matches yet</Text>
+            <Text style={styles.emptyTitle} maxFontSizeMultiplier={1.6}>No matches yet</Text>
             <Text style={styles.emptyBody}>
               A match happens when you and another dog parent both say WOOF to each other&apos;s dogs.
             </Text>

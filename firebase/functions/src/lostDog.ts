@@ -198,6 +198,13 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
       const { alertId } = context.params as { alertId: string };
       const before = change.before.data();
       const after = change.after.data();
+      // The owner can edit "last seen" after the alert goes out, and it shows on
+      // the public poster: filter it like the original. Cleaning twice gives the
+      // same text, so this update doesn't trigger another.
+      if (after.lastSeen !== before.lastSeen && typeof after.lastSeen === 'string') {
+        const clean = cleanOwnerText(after.lastSeen, 80);
+        if (clean !== after.lastSeen) await change.after.ref.update({ lastSeen: clean });
+      }
       if (before.status !== 'active' || after.status !== 'found' || after.thanksSentAt) return;
       await change.after.ref.update({ thanksSentAt: FieldValue.serverTimestamp() });
 

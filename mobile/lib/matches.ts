@@ -394,6 +394,9 @@ export function subscribeMatches(
     if (!cached) {
       cached = fetchDogSummary(dogId);
       dogCache.set(dogId, cached);
+      // A failed or empty load isn't kept, so the next update tries again
+      // instead of leaving the row blank for good.
+      cached.then((dog) => { if (!dog) dogCache.delete(dogId); }, () => dogCache.delete(dogId));
     }
     return cached;
   };

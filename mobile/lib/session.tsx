@@ -26,7 +26,6 @@ import { getHouseholdDogsForUser, peekPendingHouseholdInvite, type HouseholdDog 
 import {
   hasAcceptedCurrentTerms,
   recordTermsAcceptance as writeTermsAcceptance,
-  rememberTermsAcceptedOnDevice,
 } from './account';
 import { startProgressSync, stopProgressSync } from './progressSync';
 import { removePushToken } from './push';
@@ -251,7 +250,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     acceptedUid.current = current.uid;
     setTermsAccepted(true);
-    void rememberTermsAcceptedOnDevice();
     // Best effort, like web: a failed write must not strand someone who just
     // signed in. The box was ticked before any sign-in button would work.
     await writeTermsAcceptance(current.uid).catch((error) => {

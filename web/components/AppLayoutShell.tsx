@@ -182,8 +182,10 @@ export default function AppLayoutShell({ children }: Props) {
       recompute();
     };
 
-    const unsubA = onSnapshot(query(col, where('dog1UserId', '==', uid)), applyChanges);
-    const unsubB = onSnapshot(query(col, where('dog2UserId', '==', uid)), applyChanges);
+    // A failed listener leaves its half of the badge empty; say so instead of an uncaught error.
+    const matchListenerFailed = (error: unknown) => console.warn('[nav] match listener failed', error);
+    const unsubA = onSnapshot(query(col, where('dog1UserId', '==', uid)), applyChanges, matchListenerFailed);
+    const unsubB = onSnapshot(query(col, where('dog2UserId', '==', uid)), applyChanges, matchListenerFailed);
 
     // blocks/{uid}/blocked and blocks/{uid}/blockedBy are owner-readable. A
     // failed listener just leaves that half empty (the badge then over-counts).
@@ -236,9 +238,11 @@ export default function AppLayoutShell({ children }: Props) {
     <>
       {/* Offsets for whichever nav form is showing: bottom padding for the
           mobile tab bar, left padding for the desktop sidebar rail. */}
-      <div className={showNav ? (inChatThread ? 'lg:pl-64' : 'pb-24 lg:pb-0 lg:pl-64') : undefined}>
+      {/* The page's one main landmark. It comes before the nav in the DOM, so
+          keyboard users reach the content first without a skip link. */}
+      <main id="main" className={showNav ? (inChatThread ? 'lg:pl-64' : 'pb-24 lg:pb-0 lg:pl-64') : undefined}>
         {children}
-      </div>
+      </main>
       {showNav && (
         <AppNav
           unreadMatches={unreadMatches}

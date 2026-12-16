@@ -42,7 +42,7 @@ export default function TermsPage() {
             <li>Profiles are written by their owners. We don&apos;t verify anyone&apos;s identity, or a dog&apos;s vaccines, temperament, breed or health.</li>
             <li>Meeting another dog in person carries real risk. You decide whether a meetup is safe for you and your dog, and you take that risk on yourself. We don&apos;t organize, supervise or guarantee any meetup.</li>
             <li>Keep your dog under control, and we suggest a public, populated place for a first meeting.</li>
-            <li>Be respectful. Harassment, spam, unsafe behavior or misrepresenting your dog can get you removed.</li>
+            <li>Be respectful. We have zero tolerance for objectionable content or abusive users: harassment, threats, hate speech, sexual content, spam, unsafe behavior or misrepresenting your dog can get you removed.</li>
             <li>GoDoggyDate is free during early access. Founding Member is a limited, numbered status, and a paid one is fully refundable within 30 days, or if GoDoggyDate shuts down in its first year.</li>
             <li>Our liability is limited, and Michigan law applies. The details are below.</li>
           </ul>
@@ -68,7 +68,7 @@ export default function TermsPage() {
 
           <p><strong className="text-brown">Indemnification:</strong> you agree to indemnify and hold harmless GoDoggyDate and GoBots from any claim or demand, including reasonable attorneys&apos; fees, arising from your conduct, your dog&apos;s conduct, or your violation of these terms.</p>
 
-          <p>Use the service respectfully. Harassment, spam, unsafe conduct, or misrepresenting your dog&apos;s vaccination status or temperament may lead to suspension or removal from the platform, at GoDoggyDate&apos;s discretion and without notice.</p>
+          <p>Use the service respectfully. GoDoggyDate has zero tolerance for objectionable content and abusive users. We filter posts and messages, review every report within 24 hours, remove content that breaks these rules and remove the accounts that post it. Harassment, threats, hate speech, sexual content, spam, unsafe conduct, or misrepresenting your dog&apos;s vaccination status or temperament may lead to suspension or removal from the platform, at GoDoggyDate&apos;s discretion and without notice.</p>
 
           <p><strong className="text-brown">Reporting safety concerns:</strong> if a meetup goes wrong or you have safety concerns about another user, use the in-app Report/Block feature and, for any injury or emergency, contact local emergency services and animal control directly — GoDoggyDate is not a substitute for either.</p>
 

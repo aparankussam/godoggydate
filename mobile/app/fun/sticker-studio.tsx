@@ -135,8 +135,6 @@ export default function StickerStudioScreen() {
 
   async function pickPhoto() {
     try {
-      const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) { Alert.alert('Permission needed', 'Allow photo access to choose a picture.'); return; }
       const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.9, allowsEditing: true, aspect: [1, 1], mediaTypes: ImagePicker.MediaTypeOptions.Images });
       if (!result.canceled && result.assets?.[0]?.uri) setPhotoUri(result.assets[0].uri);
     } catch { Alert.alert('Could not open', 'Please try again.'); }

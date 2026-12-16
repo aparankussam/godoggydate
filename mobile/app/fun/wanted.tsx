@@ -5,6 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { router } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
 import * as Haptics from 'expo-haptics';
@@ -44,6 +45,8 @@ export default function WantedScreen() {
   const [sharing, setSharing] = useState(false);
   const cardRef = useRef<View>(null);
   const stamp = useRef(new Animated.Value(0.9)).current;
+  // Reduce Motion: no bounce. Reanimated reads the setting once, so it is stable.
+  const reduce = useReducedMotion();
   const pickedManually = useRef(false);
 
   // On a cold deep-link the profile (and hero photo) resolve AFTER first render,
@@ -57,16 +60,15 @@ export default function WantedScreen() {
     trackEvent('wanted_open', { alias: poster.alias });
     // A little "stamped onto the wall" entrance + a heavy thunk.
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Heavy).catch(() => {});
-    Animated.spring(stamp, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }).start();
-  }, [poster?.alias]);
+    if (reduce) stamp.setValue(1);
+    else Animated.spring(stamp, { toValue: 1, friction: 5, tension: 80, useNativeDriver: true }).start();
+  }, [poster?.alias, reduce, stamp]);
 
   async function pickFrom(source: 'camera' | 'library') {
     try {
-      const perm = source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission needed', `Allow ${source === 'camera' ? 'camera' : 'photo'} access to set a new mugshot.`);
+      // Only the camera needs permission; the system photo picker needs none.
+      if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        Alert.alert('Permission needed', 'Allow camera access to set a new mugshot.');
         return;
       }
       const result = source === 'camera'

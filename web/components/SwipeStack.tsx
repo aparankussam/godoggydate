@@ -279,7 +279,7 @@ export default function SwipeStack({
               )}
             </header>
 
-            <main className="min-h-0 flex-1 px-4 pb-1 pt-1">
+            <section aria-label="Discover" className="min-h-0 flex-1 px-4 pb-1 pt-1">
               <article className="flex h-full flex-col overflow-hidden rounded-3xl border-2 border-brown bg-cream shadow-[0_10px_0_rgba(42,31,74,0.12)]">
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
                   {/* Hero photo + the next photo as a mini polaroid */}
@@ -460,7 +460,7 @@ export default function SwipeStack({
                   </div>
                 </div>
               </article>
-            </main>
+            </section>
 
             <div className="shrink-0 px-3.5 pb-[calc(env(safe-area-inset-bottom)+0.75rem)] pt-2">
               <p className="mb-1.5 text-center text-[12px] font-extrabold leading-snug">

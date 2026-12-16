@@ -284,10 +284,10 @@ function PackTab() {
               <div className="card p-6 text-center">
                 <span className="inline-flex text-brown" aria-hidden="true"><TreeIcon size={40} /></span>
                 <p className="mt-2 font-display text-2xl text-brown">
-                  {profile?.city ? `Host ${profile.city}’s first Pack Day` : 'Nothing on the calendar yet'}
+                  {profile?.city ? `Nothing coming up in ${profile.city} yet` : 'Nothing on the calendar yet'}
                 </p>
                 <p className="mt-1 text-[15px] font-extrabold text-brown-mid leading-snug">
-                  Pick your usual park and a Saturday morning, and host the first one. Six dogs is plenty.
+                  Pick your usual park and a Saturday morning, and host the next one. Six dogs is plenty.
                 </p>
                 <ul className="mt-3 space-y-1.5 text-left">
                   {HOST_BENEFITS.map((b) => (

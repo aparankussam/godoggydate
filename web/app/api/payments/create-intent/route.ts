@@ -74,7 +74,7 @@ export async function POST(request: Request) {
   } catch (error) {
     console.error('create-intent auth verification failed', error);
     return NextResponse.json(
-      { error: 'Invalid Firebase ID token' },
+      { error: 'Your sign-in has expired. Please sign out and back in, then try again.' },
       { status: 401 },
     );
   }

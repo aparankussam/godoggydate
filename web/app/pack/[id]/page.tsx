@@ -22,7 +22,7 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const result = await loadPublicPackDay(params.id);
-  if (!result) return { title: 'Pack Day not found — GoDoggyDate' };
+  if (!result) return { title: 'Pack Day not found — GoDoggyDate', robots: { index: false, follow: true }, alternates: { canonical: null } };
   const { event } = result;
   const title = `${event.title} — Pack Day`;
   const description = `${formatPackDayWhen(event)} · ${event.placeName}, ${event.city}`;

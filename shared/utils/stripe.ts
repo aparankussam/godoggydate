@@ -31,7 +31,7 @@ export const FOUNDING_PACK_SIZE = FOUNDING_TOTAL;
 /** Standalone paywall pitch line, reused across every unlock surface. */
 export function getChatUnlockPitch(): string {
   if (CHAT_FREE_LAUNCH_MODE) {
-    return 'Chat is free right now — say hi. No unlock, no card, nothing.';
+    return 'Chat is free — say hi.';
   }
   const price = formatPrice(CHAT_UNLOCK_PRICE_CENTS);
   return CHAT_UNLOCK_PRICE_CENTS <= 100

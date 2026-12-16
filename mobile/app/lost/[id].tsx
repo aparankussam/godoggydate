@@ -20,7 +20,9 @@ import { humanName } from '../../../shared/safetyWording';
 export default function LostAlertScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { user } = useSession();
-  const [alert, setAlert] = useState<LostAlert | null | undefined>(undefined);
+  // 'failed': couldn't reach the server, which is not the same as the alert being gone.
+  const [alert, setAlert] = useState<LostAlert | null | undefined | 'failed'>(undefined);
+  const [attempt, setAttempt] = useState(0);
   const [message, setMessage] = useState('');
   const [finderName, setFinderName] = useState('');
   const [contact, setContact] = useState('');
@@ -32,16 +34,14 @@ export default function LostAlertScreen() {
 
   useEffect(() => {
     if (!id) return;
-    getLostAlert(String(id)).then(setAlert).catch(() => setAlert(null));
-  }, [id]);
+    getLostAlert(String(id)).then(setAlert).catch(() => setAlert('failed'));
+  }, [id, attempt]);
 
   useEffect(() => {
-    if (alert && user && alert.ownerId === user.uid) router.replace('/lost');
+    if (alert && alert !== 'failed' && user && alert.ownerId === user.uid) router.replace('/lost');
   }, [alert, user]);
 
   async function addPhoto() {
-    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!perm.granted) { Alert.alert('Permission needed', 'Allow photo access to attach a picture.'); return; }
     const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, mediaTypes: ImagePicker.MediaTypeOptions.Images });
     if (!result.canceled && result.assets?.[0]?.uri) setPhotoUri(result.assets[0].uri);
   }
@@ -50,7 +50,11 @@ export default function LostAlertScreen() {
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
       if (!perm.granted) { Alert.alert('Location off', 'You can describe the place in your message instead.'); return; }
-      const pos = await Location.getCurrentPositionAsync({});
+      // Bounded: indoors a precise fix can take minutes. Neighbourhood-level is plenty here.
+      const pos = await Promise.race([
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('location timeout')), 15_000)),
+      ]);
       setPin({ lat: pos.coords.latitude, lng: pos.coords.longitude });
     } catch {
       Alert.alert('Could not get your location', 'You can describe the place in your message instead.');
@@ -58,7 +62,7 @@ export default function LostAlertScreen() {
   }
 
   async function send() {
-    if (!alert || sending) return;
+    if (!alert || alert === 'failed' || sending) return;
     setSending(true);
     setError('');
     const problem = await reportSighting(alert.id, { message, finderName, contact, photoUri, lat: pin?.lat, lng: pin?.lng });
@@ -71,6 +75,18 @@ export default function LostAlertScreen() {
 
   if (alert === undefined) {
     return <SafeAreaView style={styles.container}><Gingham /><BackHeader title="Lost dog" onBack={back} /></SafeAreaView>;
+  }
+  if (alert === 'failed') {
+    return (
+      <SafeAreaView style={styles.container}>
+        <Gingham />
+        <BackHeader title="Lost dog" onBack={back} />
+        <View style={styles.content}>
+          <Slip>Couldn’t load this alert. Check your connection and try again.</Slip>
+          <PaperButton icon="refresh" label="Try again" onPress={() => { setAlert(undefined); setAttempt((n) => n + 1); }} />
+        </View>
+      </SafeAreaView>
+    );
   }
   if (alert === null) {
     return (

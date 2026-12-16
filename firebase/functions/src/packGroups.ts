@@ -357,7 +357,8 @@ export function makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay 
       const startsAtMs = wallClockToUtcMs(localDate, event.localTime as string, timeZone);
       if (startsAtMs < now + MIN_LEAD_MS) throw new HttpsError('invalid-argument', 'Pick a date at least an hour from now.');
       if (startsAtMs > now + MAX_LEAD_MS) throw new HttpsError('invalid-argument', 'You can move it up to 30 days ahead.');
-      tx.update(ref, { localDate, startsAtMs, reminderSent: false, movedAtMs: now });
+      // A new day gets its own reminder and its own 7 AM heads-up in the chat.
+      tx.update(ref, { localDate, startsAtMs, reminderSent: false, headsUpPosted: false, movedAtMs: now });
       return { event, localDate, localTime: event.localTime as string };
     });
     const when = whenLabel(result.localDate, result.localTime);

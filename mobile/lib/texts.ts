@@ -8,6 +8,7 @@
 // each call returns a fresh thread the client renders and shares.
 
 import { getFirebase } from './firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface DogTexts {
   /** The thread of short messages, in order, in the dog's first-person voice. */
@@ -45,6 +46,7 @@ async function currentIdToken(): Promise<string> {
 export async function requestDogTexts(context?: string): Promise<DogTexts> {
   const base = webBase();
   if (!base) throw new Error('The text writer is not configured for this build.');
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch(`${base}/api/ai/texts`, {
     method: 'POST',

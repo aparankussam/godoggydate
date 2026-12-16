@@ -9,6 +9,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Animated, Easing, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
@@ -41,6 +42,7 @@ export default function DogtypeRevealScreen() {
   const pulse = useRef(new Animated.Value(0)).current;
   const revealScale = useRef(new Animated.Value(0.82)).current;
   const revealOpacity = useRef(new Animated.Value(0)).current;
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     if (!dogtype) return;
@@ -53,7 +55,8 @@ export default function DogtypeRevealScreen() {
         Animated.timing(pulse, { toValue: 0, duration: 700, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       ]),
     );
-    loop.start();
+    // Reduce Motion: no pulsing while it reads.
+    if (!reduce) loop.start();
 
     // Phase 2: reveal — stop the pulse, fire a success haptic, spring the card in.
     const timer = setTimeout(() => {
@@ -61,10 +64,16 @@ export default function DogtypeRevealScreen() {
       setPhase('revealed');
       if (user?.uid) void markRevealed(user.uid);
       Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
-      Animated.parallel([
-        Animated.spring(revealScale, { toValue: 1, friction: 6, tension: 60, useNativeDriver: true }),
-        Animated.timing(revealOpacity, { toValue: 1, duration: 400, useNativeDriver: true }),
-      ]).start();
+      if (reduce) {
+        // A fade only: no growing card.
+        revealScale.setValue(1);
+        Animated.timing(revealOpacity, { toValue: 1, duration: 400, useNativeDriver: true }).start();
+      } else {
+        Animated.parallel([
+          Animated.spring(revealScale, { toValue: 1, friction: 6, tension: 60, useNativeDriver: true }),
+          Animated.timing(revealOpacity, { toValue: 1, duration: 400, useNativeDriver: true }),
+        ]).start();
+      }
     }, READING_MS);
 
     return () => {

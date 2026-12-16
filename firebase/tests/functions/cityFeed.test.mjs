@@ -420,6 +420,31 @@ describe('city feed endings and cleanup', () => {
     assert.deepEqual([post.replyCount, post.giftedTo], [0, undefined]);
   });
 
+  test('account deletion clears check-ins, helping marks, chat lists and other people’s blocks', async () => {
+    const [leaver, other] = [randomUUID(), randomUUID()];
+    const [eventId, alertId] = [randomUUID(), randomUUID()];
+    await seed(`packDays/${eventId}`, { hostUid: other, attendeeUids: [other], status: 'open' });
+    await seed(`packDays/${eventId}/checkins/${leaver}`, { uid: leaver, dogId: leaver, method: 'qr', at: new Date() });
+    await seed(`packDays/${eventId}/checkins/${other}`, { uid: other, dogId: other, method: 'qr', at: new Date() });
+    await seed(`packDays/${eventId}/chatControl/state`, { mutedUids: [leaver, other], removedUids: [leaver] });
+    await seed(`lostAlerts/${alertId}`, { ownerId: other, status: 'active' });
+    await seed(`lostAlerts/${alertId}/helpers/${leaver}`, { createdAt: new Date() });
+    await seed(`lostAlerts/${alertId}/helpers/${other}`, { createdAt: new Date() });
+    await seed(`blocks/${other}/blocked/${leaver}`, { targetUserId: leaver });
+    await seed(`blocks/${leaver}/blockedBy/${other}`, { createdAt: new Date() });
+    const deps = { db: serverDb, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
+    await deleteUserData(deps, leaver, { dryRun: true });
+    assert.ok(await read(`packDays/${eventId}/checkins/${leaver}`));
+    await deleteUserData(deps, leaver);
+    assert.deepEqual((await list(`packDays/${eventId}/checkins`)).map((c) => c.id), [other]);
+    const control = await read(`packDays/${eventId}/chatControl/state`);
+    assert.deepEqual([control.mutedUids, control.removedUids], [[other], []]);
+    assert.deepEqual((await list(`lostAlerts/${alertId}/helpers`)).map((h) => h.id), [other]);
+    // Blocks against the leaver stay, in case the same uid signs back in.
+    assert.ok(await read(`blocks/${other}/blocked/${leaver}`));
+    assert.ok(await read(`blocks/${leaver}/blockedBy/${other}`));
+  });
+
   test('account deletion takes the member’s replies off other posts', async () => {
     const [author, leaver] = [await member(), await member()];
     const postId = await livePost(author.uid);

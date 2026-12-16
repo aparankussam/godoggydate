@@ -5,6 +5,7 @@
 
 import { getFirebase } from './firebase';
 import { webBaseUrl } from './webLinks';
+import { AI_CONSENT_DECLINED_MESSAGE, ensureAiConsent } from './aiConsent';
 import type { DogAIProfile } from '../../shared/types';
 
 /** archetype.code has no fixed per-letter meaning — the model "chooses" a
@@ -67,6 +68,9 @@ export async function requestVibeCheck(request: VibeCheckRequest): Promise<DogAI
   // say so up front instead of spending a request to hear it.
   if (!user || user.isAnonymous) {
     throw new VibeCheckError(VIBE_CHECK_SIGN_IN_MESSAGE, 'signin');
+  }
+  if (!(await ensureAiConsent())) {
+    throw new VibeCheckError(AI_CONSENT_DECLINED_MESSAGE, 'failed');
   }
 
   let idToken: string;

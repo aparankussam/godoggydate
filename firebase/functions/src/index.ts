@@ -18,7 +18,6 @@ import {
 } from './moderation';
 import {
   FOUNDING_FREE_SPOTS,
-  FOUNDING_PRICE_CENTS,
   FOUNDING_TOTAL,
   classifyFoundingCheckout,
   foundingProfileGaps,
@@ -37,10 +36,6 @@ const stripeWebhookSecret = defineSecret('STRIPE_WEBHOOK_SECRET');
 // Slack- or Discord-compatible incoming webhook URL for anything a human must
 // act on: user reports and payments that couldn't be attributed.
 const opsAlertWebhookUrl = defineSecret('OPS_ALERT_WEBHOOK_URL');
-
-// Founding Member lifetime tier — checkout sessions below this amount never
-// grant the entitlement ($39.00). Mirrored from shared/founding.ts (./founding).
-const FOUNDING_MEMBER_MIN_CENTS = FOUNDING_PRICE_CENTS;
 
 // The founding ladder (./founding is a copy of shared/founding.ts): #1–50 are
 // free and handed out by onDogProfileFounding to the first finished profiles,
@@ -62,6 +57,8 @@ type MatchData = FirebaseFirestore.DocumentData & {
   dog1ChatUnlocked?: boolean | null;
   dog2ChatUnlocked?: boolean | null;
   chatUnlocked?: boolean | null;
+  // The payment that unlocked each side. Older docs only have paymentId.
+  unlockPaymentIds?: Partial<Record<'dog1ChatUnlocked' | 'dog2ChatUnlocked', string>>;
 };
 
 type MatchUnlockStatus =
@@ -323,8 +320,34 @@ async function upsertMatchUnlockState(
     if (!matchSnap.exists) {
       throw new Error(`Match ${matchId} not found while updating unlock state`);
     }
+    const paymentStatus = (await transaction.get(paymentRef)).get('status');
 
     const matchData = matchSnap.data() as MatchData;
+    const paymentRecord = {
+      matchId,
+      userId,
+      unlockId: `${matchId}_${userId}`,
+      unlockField: field,
+      paymentIntentId,
+      status,
+      updatedAt: FieldValue.serverTimestamp(),
+      ...extra,
+    };
+    // Stripe doesn't promise event order, and one member can pay twice. A late
+    // "succeeded" must not unlock a payment already refunded or disputed.
+    if (nextFieldValue && (paymentStatus === 'refunded' || paymentStatus === 'disputed')) return;
+    if (!nextFieldValue && matchData[field] === true) {
+      const unlockedWith = matchData.unlockPaymentIds?.[field] ?? matchData.paymentId ?? null;
+      // Only the payment that unlocked this side relocks it, and only by a
+      // refund or dispute: a late failure of that same payment is an earlier try.
+      if (unlockedWith === paymentIntentId && (status === 'payment_failed' || status === 'canceled')) return;
+      // Another payment's failure, refund or dispute (a duplicate charge, say)
+      // is recorded on that payment only.
+      if (unlockedWith !== paymentIntentId) {
+        transaction.set(paymentRef, paymentRecord, { merge: true });
+        return;
+      }
+    }
     const otherField = getOtherUnlockField(field);
     const otherUnlocked = Boolean(matchData[otherField]);
     const anyUnlocked = nextFieldValue || otherUnlocked;
@@ -333,6 +356,7 @@ async function upsertMatchUnlockState(
       [field]: nextFieldValue,
       chatUnlocked: anyUnlocked,
       paymentId: nextFieldValue ? paymentIntentId : matchData.paymentId ?? null,
+      ...(nextFieldValue ? { unlockPaymentIds: { [field]: paymentIntentId } } : {}),
       unlockedByUserId: nextFieldValue ? userId : matchData.unlockedByUserId ?? null,
       unlockedAt: nextFieldValue ? FieldValue.serverTimestamp() : matchData.unlockedAt ?? null,
       updatedAt: FieldValue.serverTimestamp(),
@@ -348,16 +372,7 @@ async function upsertMatchUnlockState(
       ...extra,
     }, { merge: true });
 
-    transaction.set(paymentRef, {
-      matchId,
-      userId,
-      unlockId: `${matchId}_${userId}`,
-      unlockField: field,
-      paymentIntentId,
-      status,
-      updatedAt: FieldValue.serverTimestamp(),
-      ...extra,
-    }, { merge: true });
+    transaction.set(paymentRef, paymentRecord, { merge: true });
   });
 }
 
@@ -645,9 +660,10 @@ export const stripeWebhook = functions
     let event: Stripe.Event;
     try {
       event = stripe.webhooks.constructEvent(req.rawBody, sig, webhookSecret);
-    } catch (err: any) {
-      console.error('Webhook signature failed:', err.message);
-      res.status(400).send(`Webhook Error: ${err.message}`);
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.error('Webhook signature failed:', message);
+      res.status(400).send(`Webhook Error: ${message}`);
       return;
     }
 
@@ -1073,7 +1089,9 @@ export const onRatingCreated = functions.firestore
         ? Math.min(5, Math.max(1, r.stars))
         : null;
       if (stars === null) continue;
-      const ageMs = now - (r.createdAt?.toMillis?.() ?? now);
+      // Never below 0: a future date would weigh more than 1 (the rules pin
+      // createdAt to the server time; this guards older documents).
+      const ageMs = Math.max(0, now - (r.createdAt?.toMillis?.() ?? now));
       const weight = Math.pow(0.5, ageMs / HALF_LIFE_MS);
       weightedSum += stars * weight;
       weightTotal += weight;
@@ -1338,6 +1356,9 @@ function normalizeZip(zip: string | undefined | null): string | null {
   return match ? match[1] : null;
 }
 
+// shortcut: a +1/-1 tally drifts when Firestore delivers a trigger twice; it only
+// feeds the per-match paywall, which is off (CHAT_FREE_LAUNCH_MODE). Before turning
+// that on, rebuild the counts from users/*/private/dogProfile and keep a per-member record.
 async function adjustZipDensity(zip: string, delta: 1 | -1): Promise<void> {
   const zipRef = db.doc(`zipDensity/${zip}`);
   await db.runTransaction(async (transaction) => {
@@ -1665,6 +1686,7 @@ export const onReportCreated = functions
       voteId?: string;
       reason?: string;
       source?: string;
+      note?: string;
     };
     // These ids are client-written and go into document paths.
     const matchId = isSafeDocId(report.matchId) ? report.matchId : null;
@@ -1713,6 +1735,8 @@ export const onReportCreated = functions
         voteId,
         reason: shorten(report.reason),
         source: shorten(report.source),
+        // The reporter's own words ("Other"). Rules cap it at 1,000 characters.
+        note: typeof report.note === 'string' ? report.note.slice(0, 1000) : null,
         alert: alertDecision,
         createdAt: FieldValue.serverTimestamp(),
       });
@@ -1835,14 +1859,18 @@ export const onReportCreated = functions
       }
     }
 
+    // Everything a client wrote goes into the ops channel as plain words: no @,
+    // <, >, | or links that could ping the whole channel or disguise a link.
+    // Firebase ids and Google place ids are already only these characters.
+    const plain = (value: unknown) => String(value ?? '').replace(/[^\w -]/g, '').slice(0, 128) || 'not given';
     const where = eventId
-      ? `Pack Day ${eventId}${eventFound ? (eventCancelled ? ' (already cancelled)' : '') : ' (event not found)'}`
-      : postId ? `city post ${postId}`
-        : chatId ? `private chat ${chatId}`
-        : placeId ? `place ${placeId}`
-        : lostAlertId ? `lost alert ${lostAlertId}`
-        : voteId ? `howl ${voteId}`
-          : `match ${matchId ?? 'none'}`;
+      ? `Pack Day ${plain(eventId)}${eventFound ? (eventCancelled ? ' (already cancelled)' : '') : ' (event not found)'}`
+      : postId ? `city post ${plain(postId)}`
+        : chatId ? `private chat ${plain(chatId)}`
+        : placeId ? `place ${plain(placeId)}`
+        : lostAlertId ? `lost alert ${plain(lostAlertId)}`
+        : voteId ? `howl ${plain(voteId)}`
+          : `match ${matchId ? plain(matchId) : 'none'}`;
     // Only for an event that exists, so the id is a server-made packDays id
     // and safe to paste into a shell. The script does a dry run unless
     // --confirm is added. See PRODUCTION-LAUNCH-CHECKS.md.
@@ -1852,17 +1880,19 @@ export const onReportCreated = functions
       : '';
     if (alertDecision === 'alert') {
       await sendOpsAlert(
-        `GoDoggyDate report (${report.reason ?? 'no reason'}, source ${report.source ?? 'not given'}): ` +
-        `reporter ${report.reporterId}, target ${report.targetUserId}, ` +
+        `GoDoggyDate report (${plain(report.reason)}, source ${plain(report.source)}): ` +
+        `reporter ${plain(report.reporterId)}, target ${plain(report.targetUserId)}, ` +
         `${where}, report ${reportId}, ` +
-        `evidence ${evidenceSaved ? 'saved' : 'NOT saved'}. Please review.${takeDown}`,
+        `evidence ${evidenceSaved ? 'saved' : 'NOT saved'}` +
+        // Their words stay in moderationLog: free text in the ops channel could ping or format it.
+        `${typeof report.note === 'string' && report.note.trim() ? ', with a note from the reporter' : ''}. Please review.${takeDown}`,
       );
     } else if (alertDecision === 'summary') {
       // The one summary per reporter per hour. The reports themselves are all
       // saved, so nothing is lost, but a human should look at who is filing them.
       await sendOpsAlert(
         `GoDoggyDate report burst: reporter ${report.reporterId} has filed more than ` +
-        `${REPORT_ALERTS_PER_REPORTER_PER_HOUR} reports this hour (latest report ${reportId}, target ${report.targetUserId}). ` +
+        `${REPORT_ALERTS_PER_REPORTER_PER_HOUR} reports this hour (latest report ${reportId}, target ${plain(report.targetUserId)}). ` +
         'Further report alerts from this reporter are held back until the next hour. Every report is saved in ' +
         'reports/ and in moderationLog/ (kind "report", look for reporterId). Check whether they are spamming or in real trouble.',
       );
@@ -1940,6 +1970,8 @@ export const sendReminderNotifications = functions.pubsub
     const now = Date.now();
     const windowEnd = Timestamp.fromMillis(now + 24 * 60 * 60 * 1000);
 
+    // shortcut: also reads every past one-off reminder, every day; once that passes
+    // ~50k docs, add a lower bound or a `done` flag so finished ones drop out of the query.
     const snap = await db.collectionGroup('reminders')
       .where('dueDate', '<=', windowEnd)
       .get();
@@ -2179,6 +2211,8 @@ export const sendCelebrationNotifications = functions
   .timeZone('America/Los_Angeles')
   .onRun(async () => {
     const now = new Date();
+    // shortcut: reads every dog daily (300 s, 512 MB); past ~50k dogs, store each dog's
+    // next celebration date and query on it instead.
     const snap = await db.collection('dogs').get();
 
     let sent = 0;

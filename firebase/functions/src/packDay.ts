@@ -10,7 +10,6 @@
 // them in, rather than this file importing index.ts and creating a cycle.
 
 import * as functions from 'firebase-functions';
-import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isStartTimeAllowed, START_WINDOW_MESSAGE } from './packDayWindow';
@@ -303,6 +302,15 @@ export function makePackDayFunctions({ db, sendPushToUser, isBlockedEitherWay }:
       const control = await tx.get(ref.collection('chatControl').doc('state'));
       if (((control.data()?.removedUids as string[] | undefined) ?? []).includes(uid)) {
         throw new HttpsError('permission-denied', "You can't join this Pack Day.");
+      }
+      // Nor can someone the host removed from the standing group (./packGroups.ts)
+      // come back through one of its meetups.
+      const groupId = snap.data()!.groupId;
+      if (typeof groupId === 'string' && groupId) {
+        const group = await tx.get(db.doc(`packGroups/${groupId}`));
+        if (((group.data()?.removedUids as string[] | undefined) ?? []).includes(uid)) {
+          throw new HttpsError('permission-denied', "You can't join this Pack Day.");
+        }
       }
       const event = snap.data()!;
       const attendees = (event.attendeeUids as string[] | undefined) ?? [];

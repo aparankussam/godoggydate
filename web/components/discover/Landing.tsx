@@ -325,7 +325,7 @@ export default function Landing({
       <JoinSheet event={joining} onClose={() => setJoining(null)} onJoined={joined} />
 
       {notice}
-      <FreshBarks barks={barks.open} capped={barks.capped} />
+      <FreshBarks barks={barks.open} capped={barks.capped} uid={uid} />
       <NewToys uid={uid} dogName={dogName} />
       {footer}
     </div>

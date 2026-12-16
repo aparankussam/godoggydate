@@ -434,6 +434,7 @@ export default function PostCard({ post, uid, dog, blocked, onChanged, showWho, 
               icon={REACTION_ICONS[reaction]} label={responseLabel(post, reaction) || 'Remove my answer'} count={countOf(reaction)}
               pressed={reaction === primary ? mine === reaction : undefined}
               disabled={reaction !== primary || !answers || saving} onClick={() => void answer(reaction)}
+              duplicate={!!pink && reaction === primary}
             />
           )}
           {!showWho && ((!closed && !past) || post.replyCount > 0) && (

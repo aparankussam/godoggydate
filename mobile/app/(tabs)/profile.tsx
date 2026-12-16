@@ -20,6 +20,7 @@ import TradingCardShare from '../../components/TradingCardShare';
 import VibeTypeCard from '../../components/VibeTypeCard';
 import { colors, fonts } from '../../constants/theme';
 import { Gingham, Glyph, Heading, InkLink, PaperButton, PinkButton, card as paperCard, stripEmoji } from '../../components/pack/kit';
+import BlockedList from '../../components/BlockedList';
 import { useSession } from '../../lib/session';
 import { deleteAccount } from '../../lib/account';
 import { trackEvent } from '../../lib/analytics';
@@ -819,6 +820,7 @@ export default function ProfileTab() {
             <Text style={styles.accountEmail} numberOfLines={1} ellipsizeMode="middle">{user.email}</Text>
           </View>
         ) : null}
+        <BlockedList userId={user.uid} />
         <PaperButton
           label="Take the tour again"
           icon="map-marker-path"
@@ -1213,13 +1215,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     minHeight: 48,
-    marginTop: 10,
+    marginTop: 14,
+    borderWidth: 2,
+    borderColor: colors.danger,
+    borderRadius: 999,
   },
   deleteText: {
     fontFamily: fonts.black,
-    fontSize: 14,
+    fontSize: 15,
     color: ink,
-    textDecorationLine: 'underline',
   },
   legalRow: {
     flexDirection: 'row',

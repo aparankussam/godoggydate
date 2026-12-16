@@ -566,7 +566,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
         )}
 
         <ul className="w-full space-y-1.5 text-xs leading-relaxed text-brown-light">
-          <li><Icon name="lock" /> We use your Google or Apple account only to sign you in. We never post to your accounts.</li>
+          <li><Icon name="lock" /> We use your {APPLE_SIGN_IN_ENABLED ? 'Google or Apple' : 'Google'} account only to sign you in. We never post to your accounts.</li>
           <li><Icon name="map-marker" /> Your dog&apos;s location is never exact — other owners only see your general area.</li>
         </ul>
 

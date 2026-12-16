@@ -32,3 +32,8 @@ export function absoluteUrl(path = '/'): string {
 export const defaultSocialImages = [
   { url: '/opengraph-image', width: 1200, height: 630, alt: "GoDoggyDate — Your dog's whole life, in one place" },
 ];
+
+// Query values that are secrets (a household invite code, an email-link token)
+// and never go to analytics. Here, not in lib/analytics.ts, so the server-side
+// root layout can read it too.
+export const PRIVATE_QUERY_PARAMS = ['code', 'token', 'oobCode', 'apiKey', 'continueUrl', 'email'];

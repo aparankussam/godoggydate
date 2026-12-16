@@ -22,7 +22,7 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const result = await loadPublicLostAlert(params.id);
-  if (!result) return { title: 'Lost dog alert — GoDoggyDate' };
+  if (!result) return { title: 'Lost dog alert not found — GoDoggyDate', robots: { index: false, follow: true }, alternates: { canonical: null } };
   const { alert } = result;
   const place = [alert.city, alert.state].filter(Boolean).join(', ');
   const title = alert.status === 'found' ? `${alert.dogName} is home!` : `LOST DOG: ${alert.dogName}${place ? ` near ${place}` : ''}`;
@@ -105,9 +105,12 @@ export default async function PublicLostDogPage({ params }: PageProps) {
           </div>
         )}
 
-        <p className="mt-5 text-center text-[14px] font-extrabold text-brown-mid">
-          Approach calmly, and don&apos;t chase: a frightened dog can bolt. If the dog needs urgent care, call a local vet or animal control.
-        </p>
+        {/* Only while the dog is still out there. */}
+        {!found && (
+          <p className="mt-5 text-center text-[14px] font-extrabold text-brown-mid">
+            Approach calmly, and don&apos;t chase: a frightened dog can bolt. If the dog needs urgent care, call a local vet or animal control.
+          </p>
+        )}
       </FlyerSheet>
 
       <LostReportButton alertId={alert.id} dogName={alert.dogName} />

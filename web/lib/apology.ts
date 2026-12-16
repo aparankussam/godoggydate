@@ -7,6 +7,7 @@
 // persisted — each call returns a fresh statement the client renders and shares.
 
 import { getFirebase } from '../shared/utils/firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface Apology {
   /** The body of the non-apology, in the dog's first-person voice. */
@@ -30,6 +31,8 @@ async function currentIdToken(): Promise<string> {
 export async function requestApology(crime: string): Promise<Apology> {
   const trimmed = crime.trim();
   if (!trimmed) throw new Error('Tell us what they did first.');
+
+  await requireAiConsent();
 
   const idToken = await currentIdToken();
   const res = await fetch('/api/ai/apology', {

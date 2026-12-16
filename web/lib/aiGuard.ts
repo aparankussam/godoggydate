@@ -5,8 +5,9 @@
 // the counter can't be read, no paid model call is made.
 //
 // Two steps, in this order inside a route:
-//   1. guardAiRequest(provider): cheap, no database. Turns away other sign-ins.
-//      Call it right after the ID token is verified.
+//   1. guardAiRequest(provider, uid): one document read. Turns away other
+//      sign-ins and owners who haven't allowed AI. Call it right after the ID
+//      token is verified.
 //   2. claimAiBudget(): bumps the project-wide daily counter. Call it LAST, after
 //      the API-key check, body validation, dog lookup and the per-user lock/cap,
 //      immediately before the first paid model call. Only calls that really reach
@@ -27,9 +28,19 @@ import { isRealSignInProvider } from './requestGuards';
 
 const DEFAULT_GLOBAL_DAILY_LIMIT = 2000;
 
-export async function guardAiRequest(signInProvider: string | undefined): Promise<NextResponse | null> {
+export async function guardAiRequest(signInProvider: string | undefined, uid: string): Promise<NextResponse | null> {
   if (!isRealSignInProvider(signInProvider)) {
     return NextResponse.json({ error: 'Sign in to use this feature.' }, { status: 403 });
+  }
+  // App Store guideline 5.1.2(i): nothing goes to Gemini until the owner has
+  // allowed it in the app (web/lib/aiConsent.ts, mobile/lib/aiConsent.ts).
+  // Fails closed: an unreadable answer counts as no.
+  const consent = await getAdminDb().doc(`users/${uid}/private/aiConsent`).get().catch(() => null);
+  if (consent?.get('allowed') !== true) {
+    return NextResponse.json(
+      { error: 'Allow AI with Google Gemini in the app first.', code: 'ai-consent-required' },
+      { status: 403 },
+    );
   }
   return null;
 }

@@ -158,7 +158,8 @@ export function InkLink({ label, onPress, accessibilityLabel, style, center }: {
 /** A Chewy heading (never under 18px). */
 export function Heading({ children, size = 24, style, numberOfLines }: { children: ReactNode; size?: number; style?: StyleProp<TextStyle>; numberOfLines?: number }) {
   return (
-    <Text accessibilityRole="header" numberOfLines={numberOfLines} style={[styles.heading, { fontSize: Math.max(18, size), lineHeight: Math.round(Math.max(18, size) * 1.1) }, style]}>
+    // Display headings are already big: capped so one heading can't fill the screen at the largest text sizes.
+    <Text accessibilityRole="header" numberOfLines={numberOfLines} maxFontSizeMultiplier={1.6} style={[styles.heading, { fontSize: Math.max(18, size), lineHeight: Math.round(Math.max(18, size) * 1.1) }, style]}>
       {children}
     </Text>
   );
