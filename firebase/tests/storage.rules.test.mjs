@@ -41,6 +41,13 @@ describe('dog photos: dogs/{uid}/{dogId}/photos/{file}', () => {
     await assertSucceeds(uploadBytes(ref(google('u1'), 'dogs/u1/u1/photos/2_b.webp'), BYTES, { contentType: 'image/webp' }));
   });
 
+  it('the App Review demo account (custom token, appreview_ uid) uploads; other custom tokens do not', async () => {
+    const custom = (uid) => as(uid, 'custom');
+    await assertSucceeds(uploadBytes(ref(custom('appreview_reviewer'), 'dogs/appreview_reviewer/appreview_reviewer/photos/1_a.jpg'), BYTES, jpeg));
+    await assertFails(uploadBytes(ref(custom('u9'), 'dogs/u9/u9/photos/1_a.jpg'), BYTES, jpeg));
+    await assertFails(uploadBytes(ref(as('appreview_x', 'password'), 'dogs/appreview_x/appreview_x/photos/1_a.jpg'), BYTES, jpeg));
+  });
+
   it('an anonymous guest cannot upload', async () => {
     await assertFails(uploadBytes(ref(guest('g1'), 'dogs/g1/g1/photos/1_a.jpg'), BYTES, jpeg));
     await assertFails(uploadBytes(ref(signedOut(), 'dogs/g1/g1/photos/1_a.jpg'), BYTES, jpeg));

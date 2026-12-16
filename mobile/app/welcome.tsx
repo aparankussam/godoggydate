@@ -13,6 +13,7 @@ import { webUrl } from '../lib/webLinks';
 import { signInWithGoogleNative } from '../lib/googleAuth';
 import { isAppleSignInAvailable, signInWithAppleNative } from '../lib/appleAuth';
 import { signInWithTestAccount, USE_EMULATORS } from '../lib/firebase';
+import { signInWithReviewCode } from '../lib/appReview';
 
 // 18+ isn't listed: the checkbox above already says it.
 const TRUST_LINE = 'Approximate location · Owner limits shown · Meet in public';
@@ -160,6 +161,33 @@ export default function WelcomeScreen() {
     }
   }
 
+  // App Review's demo account: the code is in the App Review notes (shared/appReview.ts).
+  function handleReviewSignIn() {
+    if (!requireAgreement()) return;
+    if (authBusy) return;
+    Alert.prompt(
+      'App Review sign-in',
+      'Enter the code from the App Review notes.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Sign in', onPress: (code?: string) => { void signInForReview(code ?? ''); } },
+      ],
+      'plain-text',
+    );
+  }
+
+  async function signInForReview(code: string) {
+    if (!code.trim()) return;
+    setAuthBusy(true);
+    try {
+      await signInWithReviewCode(code);
+      await finishSignIn();
+    } catch (error) {
+      Alert.alert('App Review sign-in failed', error instanceof Error ? error.message : 'Please try again.');
+      setAuthBusy(false);
+    }
+  }
+
   // Emulator mode only (TESTING-LOCAL.md); USE_EMULATORS is a build-time constant.
   async function handleTestSignIn() {
     if (!requireAgreement()) return;
@@ -298,6 +326,18 @@ export default function WelcomeScreen() {
         )}
 
         <Text style={styles.helperText}>Sign in with Apple or Google to keep your matches across devices.</Text>
+
+        <Pressable
+          onPress={handleReviewSignIn}
+          disabled={authBusy}
+          accessibilityRole="button"
+          accessibilityLabel="App Review sign-in"
+          accessibilityHint="For Apple's app reviewers. Asks for the code from the review notes."
+          hitSlop={8}
+          style={styles.reviewLink}
+        >
+          <Text style={styles.reviewLinkText}>App Review sign-in</Text>
+        </Pressable>
 
         <FoundingCard onClaim={handleClaim} />
 
@@ -529,6 +569,20 @@ const styles = StyleSheet.create({
     fontFamily: fonts.bold,
     fontSize: 15,
     color: colors.ink,
+  },
+  reviewLink: {
+    alignSelf: 'center',
+    minHeight: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    marginTop: -10,
+    marginBottom: 12,
+  },
+  reviewLinkText: {
+    fontFamily: fonts.bold,
+    fontSize: 13,
+    color: colors.brownMid,
+    textDecorationLine: 'underline',
   },
   helperText: {
     marginHorizontal: 18,

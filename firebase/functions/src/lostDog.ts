@@ -17,6 +17,7 @@
 import * as functions from 'firebase-functions';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { checkContent } from './contentFilter';
+import { sameReviewWorld } from './appReview';
 import { isOwnStoragePhotoUrl } from './photoUrl';
 import type { PhotoUrlPolicy } from './photoUrl';
 import { NEARBY_LAT_WINDOW, cleanLine, helpersToThank, nearbyMembers, planAudience } from './lostDogLogic';
@@ -51,6 +52,8 @@ export function makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, p
     for (let i = 0; i < uids.length; i += CHUNK) {
       await Promise.all(uids.slice(i, i + CHUNK).map(async (uid) => {
         try {
+          // A pin is by distance, not town: the App Review demo world never reaches real members (./appReview.ts).
+          if (!sameReviewWorld(uid, ownerId)) return;
           if (await isBlockedEitherWay(uid, ownerId)) return;
           await sendPushToUser(uid, payload);
           sent += 1;

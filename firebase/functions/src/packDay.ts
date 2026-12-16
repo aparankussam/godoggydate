@@ -13,6 +13,7 @@ import * as functions from 'firebase-functions';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isStartTimeAllowed, START_WINDOW_MESSAGE } from './packDayWindow';
+import { sameReviewWorld } from './appReview';
 
 const MIN_CAPACITY = 4;
 const MAX_CAPACITY = 12;
@@ -277,8 +278,11 @@ export function makePackDayFunctions({ db, sendPushToUser, isBlockedEitherWay }:
     }
 
     const preview = await ref.get();
-    if (!preview.exists) throw new HttpsError('not-found', 'That Pack Day no longer exists.');
-    const hostUid = preview.data()!.hostUid as string;
+    const hostUid = preview.data()?.hostUid as string | undefined;
+    // The App Review demo world and real members never meet (./appReview.ts).
+    if (!preview.exists || !hostUid || !sameReviewWorld(uid, hostUid)) {
+      throw new HttpsError('not-found', 'That Pack Day no longer exists.');
+    }
     // Small-dog meetups (standing groups can set this) only take small dogs.
     if (preview.data()!.smallDogsOnly === true && dogSnap.data()?.size !== 'S') {
       throw new HttpsError('failed-precondition', 'This Pack Day is for small dogs only.');

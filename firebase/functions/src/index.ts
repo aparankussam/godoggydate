@@ -25,6 +25,7 @@ import {
   nextMemberNumber,
 } from './founding';
 import { isOwnStoragePhotoUrl } from './photoUrl';
+import { isAppReviewId } from './appReview';
 import type { PhotoUrlPolicy } from './photoUrl';
 import { deleteUserData } from './accountCleanup';
 import { makeReminderFunctions, nextDueTimestamp } from './reminders';
@@ -2312,6 +2313,9 @@ async function awardFoundingNumber(
     );
     return;
   }
+
+  // The App Review demo world never takes a Founding spot, whatever its photos.
+  if (isAppReviewId(uid)) return;
 
   const policy = photoUrlPolicy();
   const isRealPhoto = (photo: unknown) => isOwnStoragePhotoUrl(photo, uid, policy);

@@ -73,7 +73,7 @@ export async function POST(request: Request) {
     try {
       const decoded = await getAdminAuth().verifyIdToken(bearer);
       reporterUid = decoded.uid;
-      hasAccount = isRealSignInProvider(decoded.firebase?.sign_in_provider);
+      hasAccount = isRealSignInProvider(decoded.firebase?.sign_in_provider, decoded.uid);
     } catch {
       return fail('Please sign in again.', 401);
     }

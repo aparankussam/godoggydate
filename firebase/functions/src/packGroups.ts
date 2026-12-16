@@ -29,6 +29,7 @@ import {
   type PackGroupFrequency,
 } from './packGroupSchedule';
 import { isStartTimeAllowed, START_WINDOW_MESSAGE } from './packDayWindow';
+import { sameReviewWorld } from './appReview';
 
 const MAX_TAGS = 3;
 const MAX_TAG = 24;
@@ -228,7 +229,10 @@ export function makePackGroupFunctions({ db, sendPushToUser, isBlockedEitherWay 
     }
     const ref = db.doc(`packGroups/${groupId}`);
     const preview = await ref.get();
-    if (!preview.exists) throw new HttpsError('not-found', 'That group no longer exists.');
+    // The App Review demo world and real members never meet (./appReview.ts).
+    if (!preview.exists || !sameReviewWorld(uid, String(preview.data()?.hostUid ?? ''))) {
+      throw new HttpsError('not-found', 'That group no longer exists.');
+    }
     if (await isBlockedEitherWay(uid, preview.data()!.hostUid as string)) {
       throw new HttpsError('permission-denied', "You can't join this group.");
     }

@@ -427,7 +427,8 @@ describe('city feed endings and cleanup', () => {
     await seed(`packDays/${eventId}/checkins/${leaver}`, { uid: leaver, dogId: leaver, method: 'qr', at: new Date() });
     await seed(`packDays/${eventId}/checkins/${other}`, { uid: other, dogId: other, method: 'qr', at: new Date() });
     await seed(`packDays/${eventId}/chatControl/state`, { mutedUids: [leaver, other], removedUids: [leaver] });
-    await seed(`lostAlerts/${alertId}`, { ownerId: other, status: 'active' });
+    // Already notified, so onLostAlertCreated leaves it be (with no dog for `other` it deletes the alert, which raced this test).
+    await seed(`lostAlerts/${alertId}`, { ownerId: other, status: 'active', notifiedAt: new Date() });
     await seed(`lostAlerts/${alertId}/helpers/${leaver}`, { createdAt: new Date() });
     await seed(`lostAlerts/${alertId}/helpers/${other}`, { createdAt: new Date() });
     await seed(`blocks/${other}/blocked/${leaver}`, { targetUserId: leaver });
@@ -841,6 +842,17 @@ const localParts = (ms) => {
 
 describe('stage 5 posting', () => {
   const create = (uid, data) => server.createCityPost.run(data, as(uid));
+
+  test('the App Review account may post on its first day; a new real account still waits', async () => {
+    const demo = `appreview_${randomUUID().slice(0, 8)}`;
+    await serverApp.auth().createUser({ uid: demo });
+    await seed(`dogs/${demo}`, { ...completeDog('Barkhaven'), state: 'NV' });
+    const { postId } = await create(demo, { template: 'ask', text: 'Any dog-friendly cafés here?', place: '' });
+    assert.equal((await read(`cityPosts/${postId}`)).city, 'Barkhaven');
+    const young = await member();
+    await refuses(create(young.uid, { template: 'ask', text: 'Any dog-friendly cafés here?', place: '' }), 'failed-precondition',
+      'You can post after a few days here, or right after your first Pack Day.');
+  });
 
   test('walk with a start time expires two hours after it starts', async () => {
     const { uid } = await poster();

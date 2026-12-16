@@ -41,6 +41,7 @@ const google = (uid) => as(uid, 'google.com');
 const apple = (uid) => as(uid, 'apple.com');
 const guest = (uid) => as(uid, 'anonymous');
 const password = (uid) => as(uid, 'password');
+const custom = (uid) => as(uid, 'custom'); // a server-minted custom token (App Review demo)
 const signedOut = () => testEnv.unauthenticatedContext().firestore();
 
 /** Seed documents with the rules switched off. */
@@ -136,6 +137,41 @@ describe('dogs/{uid} create', () => {
 });
 
 // ── dogs: size and shape caps ─────────────────────────────────────────────────
+describe('App Review demo accounts', () => {
+  const R = 'appreview_reviewer';
+
+  it('only a custom-token account with the appreview_ prefix counts as a real account', async () => {
+    await assertSucceeds(setDoc(doc(custom(R), `dogs/${R}`), dogDoc(R)));
+    await assertFails(setDoc(doc(custom('u9'), 'dogs/u9'), dogDoc('u9')));
+    await assertFails(setDoc(doc(password('appreview_y'), 'dogs/appreview_y'), dogDoc('appreview_y')));
+  });
+
+  it('demo and real accounts never swipe on each other', async () => {
+    const decision = (target) => ({ action: 'like', targetUserId: target, timestamp: new Date() });
+    await assertSucceeds(setDoc(doc(custom(R), `swipes/${R}/decisions/appreview_dog1`), decision('appreview_dog1')));
+    await assertFails(setDoc(doc(custom(R), `swipes/${R}/decisions/u2`), decision('u2')));
+    await assertFails(setDoc(doc(google('u1'), 'swipes/u1/decisions/appreview_dog1'), decision('appreview_dog1')));
+    await assertSucceeds(setDoc(doc(google('u1'), 'swipes/u1/decisions/u2'), decision('u2')));
+  });
+
+  it("a demo dog can't leave the demo town, but the rest of the profile can change", async () => {
+    const town = { city: 'Barkhaven', state: 'NV', location: 'Barkhaven, NV', lat: 39.55, lng: -116.75 };
+    await seed(async (db) => {
+      await setDoc(doc(db, `dogs/${R}`), dogDoc(R, town));
+      await setDoc(doc(db, 'dogs/u1'), dogDoc('u1', town));
+    });
+    await assertSucceeds(updateDoc(doc(custom(R), `dogs/${R}`), { bio: 'Loves the park.' }));
+    await assertFails(updateDoc(doc(custom(R), `dogs/${R}`), { city: 'Austin' }));
+    await assertFails(updateDoc(doc(custom(R), `dogs/${R}`), { lat: 30.27 }));
+    await assertFails(updateDoc(doc(custom(R), `dogs/${R}`), { location: 'Austin, TX' }));
+    await assertSucceeds(updateDoc(doc(google('u1'), 'dogs/u1'), { city: 'Austin', state: 'TX', lat: 30.27 }));
+    // The demo town's name is reserved for demo accounts, in any case or spacing.
+    await assertFails(updateDoc(doc(google('u1'), 'dogs/u1'), { city: ' BARKHAVEN ' }));
+    await assertFails(setDoc(doc(google('u2'), 'dogs/u2'), dogDoc('u2', { city: 'Barkhaven', state: 'NV' })));
+    await assertSucceeds(setDoc(doc(google('u2'), 'dogs/u2'), dogDoc('u2', { city: 'Barkhavenville', state: 'NV' })));
+  });
+});
+
 describe('dogs/{uid} size and shape', () => {
   const create = (overrides) => setDoc(doc(google('u1'), 'dogs/u1'), dogDoc('u1', overrides));
 

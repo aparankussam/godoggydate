@@ -29,7 +29,7 @@ import { isRealSignInProvider } from './requestGuards';
 const DEFAULT_GLOBAL_DAILY_LIMIT = 2000;
 
 export async function guardAiRequest(signInProvider: string | undefined, uid: string): Promise<NextResponse | null> {
-  if (!isRealSignInProvider(signInProvider)) {
+  if (!isRealSignInProvider(signInProvider, uid)) {
     return NextResponse.json({ error: 'Sign in to use this feature.' }, { status: 403 });
   }
   // App Store guideline 5.1.2(i): nothing goes to Gemini until the owner has
