@@ -51,6 +51,7 @@ Each line is pinned to a test in the task named.
 | `firebase/functions/src/businessStore.ts` | Database-only steps shared with account deletion (no `firebase-admin`, no `firebase-functions`) |
 | `firebase/functions/src/spots.ts` | Gains `verifyPlace` and `linkBusinessSpot` |
 | `scripts/admin-grant.cjs` | Marks an account as a founder |
+| `web/public/firebase-messaging-sw.js`, `shared/webPushWorker.test.ts` | Shows a business or founder notification while GoDoggyDate is open in front, and every notification on Apple browsers |
 | `web/lib/business.ts`, `web/components/business/*`, `web/components/admin/*` | Website callers and screens |
 | `web/app/business/**`, `web/app/admin/page.tsx`, `web/app/b/[id]/page.tsx`, `web/app/app/business/[id]/page.tsx` | Website routes |
 | `mobile/lib/business.ts`, `mobile/app/business/[id].tsx`, `mobile/components/business/*`, `mobile/lib/pushRoutes.ts` | iPhone callers, screen and notification routes |
@@ -576,11 +577,146 @@ git commit -m "feat(booking): business corner with sign-up, set-up and notificat
 
 ---
 
+### Task 4b: Notifications show while the site is open
+
+Two facts, both checked, make this task necessary:
+
+- Firebase's web messaging service worker shows nothing while any GoDoggyDate window is visible. It hands the message to the page instead (`@firebase/messaging` 0.12.12, `onPush`: `if (hasVisibleClients(clientList)) return sendMessagePayloadInternalToWindows(...)`), and no page of ours listens for it.
+- Apple's documentation: "Safari doesn't support invisible push notifications. Present push notifications to the user immediately after your service worker receives them. If you don't, Safari revokes the push notification permission for your site."
+
+So a business with its bookings page open would hear nothing about a new request, the "Send a test notification" button would show nothing, and on an iPhone each such push counts toward losing the permission.
+
+**Files:**
+- Modify: `web/public/firebase-messaging-sw.js`
+- Create: `shared/webPushWorker.test.ts`
+
+**Interfaces:**
+- Consumes: the push JSON the worker receives, built by `sendPushToUser` in `firebase/functions/src/index.ts`: `{ notification: { title, body }, data: { type, link, ... }, fcmOptions: { link } }`.
+- Produces: nothing another task imports. Behaviour later tasks rely on: a push whose `data.type` is `businessBooking` or `admin` shows in every browser even with the site in front; on Apple browsers every push shows.
+
+- [ ] **Step 1: Write the failing test** `shared/webPushWorker.test.ts`
+
+```ts
+// shared/webPushWorker.test.ts
+// The web push service worker is a plain file in web/public, so nothing imports
+// it. This runs it in a sandbox with a fake browser around it.
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
+
+const source = readFileSync(new URL('../web/public/firebase-messaging-sw.js', import.meta.url), 'utf8');
+const CHROME = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
+const ANDROID = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
+const FIREFOX = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:133.0) Gecko/20100101 Firefox/133.0';
+const SAFARI = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Safari/605.1.15';
+const IPHONE_HOME_SCREEN = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148';
+const visible = { visibilityState: 'visible', url: 'https://godoggydate.com/business/manage' };
+const hidden = { visibilityState: 'hidden', url: 'https://godoggydate.com/app' };
+const extension = { visibilityState: 'visible', url: 'chrome-extension://abc/background.html' };
+const push = (type: string) => ({
+  notification: { title: 'New booking request', body: 'Bella · Full groom' },
+  data: { type, link: 'https://godoggydate.com/business/manage' },
+  fcmOptions: { link: 'https://godoggydate.com/business/manage' },
+});
+const json = (payload: unknown) => ({ json: () => payload });
+
+/** Loads the worker in a fresh sandbox and returns what it shows for one push. */
+async function shownFor(userAgent: string, windows: object[], data: { json(): unknown } | null) {
+  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const shown: { title: string; options: any }[] = [];
+  const self = {
+    addEventListener: (type: string, fn: (event: unknown) => void) => { (listeners[type] ??= []).push(fn); },
+    clients: { matchAll: async () => windows },
+    registration: { showNotification: async (title: string, options: unknown) => { shown.push({ title, options }); } },
+    navigator: { userAgent },
+  };
+  vm.runInNewContext(source, { self, navigator: self.navigator, importScripts: () => {}, firebase: { initializeApp: () => {}, messaging: () => ({}) } });
+  const waits: Promise<unknown>[] = [];
+  for (const fn of listeners.push ?? []) fn({ data, waitUntil: (p: Promise<unknown>) => { waits.push(p); } });
+  await Promise.all(waits);
+  return shown;
+}
+
+test('a business or founder notification shows even with GoDoggyDate open in front', async () => {
+  for (const ua of [CHROME, ANDROID, FIREFOX, SAFARI, IPHONE_HOME_SCREEN]) for (const type of ['businessBooking', 'admin']) {
+    const payload = push(type);
+    const shown = await shownFor(ua, [hidden, visible], json(payload));
+    assert.equal(shown.length, 1, `${type} on ${ua}`);
+    assert.equal(shown[0].title, 'New booking request');
+    assert.equal(shown[0].options.body, 'Bella · Full groom');
+    assert.equal(shown[0].options.data.FCM_MSG, payload);      // Firebase's own tap handler opens the link from this
+  }
+});
+
+test('with no window in front the worker stays out of it, so nothing shows twice', async () => {
+  for (const ua of [CHROME, IPHONE_HOME_SCREEN]) for (const windows of [[], [hidden], [extension]]) {
+    assert.equal((await shownFor(ua, windows, json(push('businessBooking')))).length, 0, `${ua} ${JSON.stringify(windows)}`);
+  }
+});
+
+test('other notifications stay quiet in front, except on Apple browsers', async () => {
+  for (const ua of [CHROME, ANDROID, FIREFOX]) assert.equal((await shownFor(ua, [visible], json(push('packday')))).length, 0, ua);
+  for (const ua of [SAFARI, IPHONE_HOME_SCREEN]) assert.equal((await shownFor(ua, [visible], json(push('packday')))).length, 1, ua);
+});
+
+test('a push the worker cannot read, or with nothing to show, is left alone', async () => {
+  assert.equal((await shownFor(CHROME, [visible], null)).length, 0);
+  assert.equal((await shownFor(CHROME, [visible], { json: () => { throw new Error('not json'); } })).length, 0);
+  assert.equal((await shownFor(CHROME, [visible], json({ data: { type: 'businessBooking' } }))).length, 0);
+  assert.equal((await shownFor(IPHONE_HOME_SCREEN, [visible], json({ data: {} }))).length, 0);
+});
+```
+
+- [ ] **Step 2: Run it and see it fail**
+
+Run: `node --experimental-strip-types --no-warnings --test shared/webPushWorker.test.ts`
+Expected: the first and third tests fail (`0 !== 1`: nothing is shown yet). The second and fourth pass already.
+
+- [ ] **Step 3: Add one `push` listener to `web/public/firebase-messaging-sw.js`**
+
+Exact rules:
+
+- Read `event.data.json()` inside a `try`. If that throws for any reason (no data, not JSON), or the payload has no `notification`, do nothing.
+- `APPLE` is `/AppleWebKit/.test(ua) && !/Chrome|Chromium|CriOS|Edg|Android/.test(ua)` where `ua` is `navigator.userAgent`. (A home-screen web app on an iPhone has no `Safari` in its user agent, so test for WebKit that is not Chromium.)
+- `IN_FRONT_TYPES` is `['businessBooking', 'admin']`.
+- Carry on only when `APPLE || IN_FRONT_TYPES.includes(payload.data?.type)`.
+- Then, inside `event.waitUntil(...)`: ask `self.clients.matchAll({ type: 'window', includeUncontrolled: true })`. A window is in front when some client has `visibilityState === 'visible'` and a `url` that does not start with `chrome-extension://`. This is the same test Firebase uses, and it must stay the same, or a notification shows twice or not at all.
+- No window in front: do nothing. Firebase shows that one.
+- A window in front: `self.registration.showNotification(payload.notification.title ?? '', { ...payload.notification, data: { FCM_MSG: payload } })`.
+- Do not add a `notificationclick` listener. Firebase's own handler looks for `data.FCM_MSG` and opens `fcmOptions.link`; giving the notification that key is what makes a tap open the right page.
+- The listener is added at the top level of the file, like the rest of it. Keep `importScripts`, `firebase.initializeApp(...)` and `firebase.messaging()` exactly as they are.
+- Comments: update the file's header comment, which today says Firebase displays everything with no custom code here. Say in two or three lines why this listener exists (the two facts at the top of this task). Add this line above `IN_FRONT_TYPES`: `// shortcut: other types stay quiet in front on Chrome and Firefox, as before; add a type here when its page needs the notification shown while open`.
+
+- [ ] **Step 4: Run the tests**
+
+Run: `node --experimental-strip-types --no-warnings --test shared/webPushWorker.test.ts`
+Expected: 4 pass.
+
+Run: `node --experimental-strip-types --no-warnings --test shared/*.test.ts 2>&1 | grep -E "(tests|pass|fail) [0-9]+"`
+Expected: every test passes (496 before this task, 500 after).
+
+- [ ] **Step 5: Lint**
+
+Run: `cd web && npm run lint --silent`
+Expected: no errors.
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add web/public/firebase-messaging-sw.js shared/webPushWorker.test.ts
+git commit -m "feat(booking): notifications show while GoDoggyDate is open in front"
+```
+
+What this cannot check: no emulator or test sends a real web push, so the worker is only proven against the fake browser in the test. The real proof is the pilot's phone (Task 5).
+
+---
+
 ### Task 5: Gate: the pilot's own phone
 
 The spec says to prove a notification reaches the pilot business's phone before building the rest. This needs Tasks 1 to 4 live on `godoggydate.com`, because sign-in and notifications are tied to that address.
 
-- [ ] **Step 1: Independent review (Opus)** of the diff so far, aimed at `firestore.rules`, `business.ts` and `admin-grant.cjs`: who can read or write what, and whether any path lets a non-manager change a listing. Fix what it finds.
+- [ ] **Step 1: Independent review (Opus)** of the diff so far, aimed at `firestore.rules`, `business.ts` and `admin-grant.cjs`: who can read or write what, and whether any path lets a non-manager change a listing. It also reads `web/public/firebase-messaging-sw.js` (Task 4b): no notification shown twice, none dropped, a tap opens the right page. Fix what it finds.
 - [ ] **Step 2: Run every check**: shared tests, rules tests, callable tests, `npm run lint`, `npx tsc --noEmit` and `npm run build` in `web/`, `npm run build` in `firebase/functions/`.
 - [ ] **Step 3: Ask the founder for the go-ahead** to release this slice: push and merge it, deploy in the order in `PRODUCTION-LAUNCH-CHECKS.md` (indexes, then the four new functions, then rules), and run `admin-grant.cjs --email=<the founder's sign-in> --confirm`. Nothing owners can see changes: the corner is unlinked and a pending business is invisible.
 - [ ] **Step 4: The pilot business** opens `godoggydate.com/business` on its own phone, signs up, follows the notifications card and taps "Send a test notification". The founder gets "New business to review" at the same moment, which proves the founder's notifications too; its link has no page until Task 7, and the listing waits as pending until then.
@@ -1064,7 +1200,7 @@ git commit -m "feat(booking): owners request, track and cancel a booking on the 
 - Produces: `BusinessBookings({ business, onCount }: { business: Business; onCount: (newRequests: number) => void })`.
 
 Screen:
-- Re-reads on open, on focus, after each action, and every 60 seconds while the page is visible. A browser shows no notification while the page is in front, so the list has to catch new requests itself.
+- Re-reads on open, on focus, after each action, and every 60 seconds while the page is visible. Since Task 4b a booking notification shows even with the page in front; the list still re-reads so it is never stale.
 - "New requests ({n})" first, the count also on the tab. Each card: the dog's first photo and temperament tags read live from `dogs/{dogId}`, the snapshot (name, breed, size, age), the owner's first name, phone as a `tel:` link, note, service, `formatBookingWhen`, and the team member or "Anyone". Care notes are not shown: they stay private to the household.
 - Confirm (with "Who will take it?" when the business has a team and the request says Anyone), Suggest another time (date, time, the same "Who will take it?" when needed, optional message), Decline (optional message).
 - "Waiting for the owner": `proposed` bookings, each with Cancel.
