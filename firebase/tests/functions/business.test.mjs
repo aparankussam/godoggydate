@@ -51,7 +51,20 @@ const failNextPush = { on: false };
 const { HttpsError } = fromFunctions('firebase-functions').https;
 const { pushDayKey } = fromFunctions('./lib/notifyLimit.js');
 /** Stands in for Apple: any id but 'nowhere' is a business with two ids. */
+const gate = { waiting: 0, held: [], timer: null, releasedTogether: 0 };
+const arm = (n) => { gate.waiting = n; gate.held = []; gate.releasedTogether = 0; };
+/** Holds each call until the armed number have arrived, then releases them together. A 15 s safety release can't hang the suite; the test asserts how many were released together, so that release fails it. */
+const holdForOthers = () => new Promise((resolve) => {
+  if (!gate.waiting) return resolve();
+  gate.held.push(resolve);
+  const release = () => {
+    clearTimeout(gate.timer); gate.timer = null;
+    const all = gate.held; gate.waiting = 0; gate.held = []; gate.releasedTogether = all.length; all.forEach((r) => r());
+  };
+  if (gate.held.length >= gate.waiting) release(); else gate.timer ??= setTimeout(release, 15000);
+});
 const verifyPlace = async (d) => {
+  await holdForOthers();
   if (typeof d?.placeId !== 'string' || d.placeId === 'nowhere') throw new HttpsError('failed-precondition', 'Pick a business from the list.');
   return { ids: [d.placeId, `${d.placeId}-alt`], name: 'Apple Name Grooming', address: '1 Apple St' };
 };
@@ -69,6 +82,7 @@ const refuses = (promise, code, message) => assert.rejects(promise, (e) => {    
   if (message instanceof RegExp) assert.match(e.message, message); else if (message) assert.equal(e.message, message);
   return true;
 });
+const fresh = (tag) => `${tag}_${randomUUID()}`;
 const as = (uid, provider = 'google.com') => ({ auth: { uid, token: { firebase: { sign_in_provider: provider } } } });
 const run = (uid, name, data, provider) => server[name].run(data, as(uid, provider));
 const signup = (over = {}) => ({ category: 'groomer', placeId: `P${randomUUID()}`, name: 'Paws Test Grooming', city: 'Testville', state: 'TX', phone: '555-0100', yourName: 'Dana', role: 'Owner', timeZone: 'America/Chicago', agree: true, ...over });
@@ -88,30 +102,43 @@ describe('business sign-up and set-up', () => {
     assert.equal(pushes.filter((p) => p.uid === f && p.data.link === 'https://godoggydate.com/admin').length, 1); assert.equal(alerts.length, 1);
   });
   test('the state is a two-letter code, stored in capitals', async () => {
-    await refuses(run('s1', 'createBusiness', signup({ state: 'Texas' })), 'invalid-argument', 'Pick your state from the list.');
+    await refuses(run(fresh('s1'), 'createBusiness', signup({ state: 'Texas' })), 'invalid-argument', 'Pick your state from the list.');
     const { id } = await newBusiness({ state: 'tx' }); assert.equal((await read(`businesses/${id}`)).state, 'TX');
   });
   test('one business per account, real accounts only, no parks, a known place, the agreement tick', async () => {
     const { m } = await newBusiness(); await refuses(run(m, 'createBusiness', signup()), 'already-exists');
-    await refuses(run('anon1', 'createBusiness', signup(), 'anonymous'), 'failed-precondition');
-    await refuses(run('p1', 'createBusiness', signup({ category: 'park' })), 'invalid-argument');
-    await refuses(run('p2', 'createBusiness', signup({ placeId: 'nowhere' })), 'failed-precondition');
-    await refuses(run('p3', 'createBusiness', signup({ agree: false })), 'failed-precondition');
+    await refuses(run(fresh('anon1'), 'createBusiness', signup(), 'anonymous'), 'failed-precondition');
+    await refuses(run(fresh('p1'), 'createBusiness', signup({ category: 'park' })), 'invalid-argument');
+    await refuses(run(fresh('p2'), 'createBusiness', signup({ placeId: 'nowhere' })), 'failed-precondition');
+    await refuses(run(fresh('p3'), 'createBusiness', signup({ agree: false })), 'failed-precondition');
   });
   test('odd input is refused, never a crash', async () => {
     await refuses(server.createBusiness.run(undefined, {}), 'unauthenticated');
-    await refuses(server.createBusiness.run('x', as('o1')), 'failed-precondition');
-    await refuses(run('o2', 'updateBusiness', null), 'invalid-argument');
-    await refuses(run('o3', 'resubmitBusiness', []), 'invalid-argument');
-    await refuses(run('o4', 'createBusiness', signup({ name: 5 })), 'invalid-argument');
+    await refuses(server.createBusiness.run('x', as(fresh('o1'))), 'failed-precondition');
+    await refuses(run(fresh('o2'), 'updateBusiness', null), 'invalid-argument');
+    await refuses(run(fresh('o3'), 'resubmitBusiness', []), 'invalid-argument');
+    await refuses(run(fresh('o4'), 'createBusiness', signup({ name: 5 })), 'invalid-argument');
   });
+  // Two overlapping sign-ups from one account make one business. This can't show the lock document is needed:
+  // with it taken out the emulator still refuses the second sign-up on the in-transaction query alone.
   test('a double tap on sign-up makes one business', async () => {
-    const m = `m_${randomUUID()}`; const got = await Promise.allSettled([run(m, 'createBusiness', signup()), run(m, 'createBusiness', signup())]);
+    const m = `m_${randomUUID()}`; arm(2);
+    const first = run(m, 'createBusiness', signup());
+    while (gate.held.length < 1) await new Promise((r) => setTimeout(r, 20));   // the first is held at Apple's door, no business exists yet
+    const second = run(m, 'createBusiness', signup());
+    const got = await Promise.allSettled([first, second]);
+    assert.equal(gate.releasedTogether, 2, 'both calls were released together, not by the safety timeout');
     assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1);
+    const lost = got.find((r) => r.status === 'rejected'); assert.equal(lost.reason.code, 'already-exists', lost.reason.message);
+    assert.equal((await list('businesses')).filter((b) => b.managerUids.includes(m)).length, 1);
   });
   test('three sign-ups a day', async () => {
-    await seed(`cityQuotas/q1_${pushDayKey(clock.now)}`, { uid: 'q1', day: pushDayKey(clock.now), businessSignups: 3 });
-    await refuses(run('q1', 'createBusiness', signup()), 'resource-exhausted');
+    const q = fresh('q'); await seed(`cityQuotas/${q}_${pushDayKey(clock.now)}`, { uid: q, day: pushDayKey(clock.now), businessSignups: 3 });
+    await refuses(run(q, 'createBusiness', signup()), 'resource-exhausted');
+  });
+  test('text over the limit is refused, and exactly the limit is kept whole', async () => {
+    await refuses(run(fresh('l'), 'createBusiness', signup({ name: 'x'.repeat(81) })), 'invalid-argument', 'Keep your business name to 80 characters.');
+    const { id } = await newBusiness({ name: 'x'.repeat(80) }); assert.equal((await read(`businesses/${id}`)).name, 'x'.repeat(80));
   });
   test('a failed notification does not fail sign-up', async () => {
     await founder(); failNextPush.on = true;
@@ -121,7 +148,7 @@ describe('business sign-up and set-up', () => {
   test('set-up gives new services and team members ids and keeps the limits', async () => {
     const { m, id, b } = await newBusiness();
     assert.equal(b.services.length, 2); assert.ok(b.services.every((s) => s.id) && b.team.every((t) => t.id));
-    await refuses(run('stranger', 'updateBusiness', { businessId: id, about: 'hi' }), 'not-found');
+    await refuses(run(fresh('stranger'), 'updateBusiness', { businessId: id, about: 'hi' }), 'not-found');
     await refuses(run(m, 'updateBusiness', { businessId: id, services: Array.from({ length: 51 }, () => SETUP.services[0]) }), 'invalid-argument');
     await run(m, 'updateBusiness', { businessId: id, services: [{ ...b.services[0] }, { ...b.services[1], id: 'chosen-by-me' }] });
     const after = await read(`businesses/${id}`);
@@ -143,11 +170,15 @@ describe('business sign-up and set-up', () => {
     const b = await read(`businesses/${id}`); assert.equal(b.status, 'pending'); assert.equal(b.rejectReason, null);
     assert.equal(pushes.filter((p) => p.uid === f && p.title === 'New business to review').length, 1); assert.equal(alerts.length, 1);
     await refuses(run(m, 'resubmitBusiness', { businessId: id }), 'failed-precondition');
-    await refuses(run('stranger', 'resubmitBusiness', { businessId: id }), 'not-found');
+    await refuses(run(fresh('stranger'), 'resubmitBusiness', { businessId: id }), 'not-found');
+  });
+  test('ten test notifications a day', async () => {
+    const { m } = await newBusiness(); await seed(`cityQuotas/${m}_${pushDayKey(clock.now)}`, { uid: m, day: pushDayKey(clock.now), testPushes: 10 });
+    pushes.length = 0; await refuses(run(m, 'sendBusinessTestPush', {}), 'resource-exhausted'); assert.equal(pushes.filter((p) => p.uid === m).length, 0);
   });
   test('the test notification goes to the caller, managers and founders only', async () => {
     const { m } = await newBusiness(); pushes.length = 0; await run(m, 'sendBusinessTestPush', {});
-    assert.deepEqual(pushes.map((p) => p.uid), [m]); await refuses(run('nobody', 'sendBusinessTestPush', {}), 'permission-denied');
+    assert.deepEqual(pushes.map((p) => p.uid), [m]); await refuses(run(fresh('nobody'), 'sendBusinessTestPush', {}), 'permission-denied');
     const f = await founder(); pushes.length = 0; await run(f, 'sendBusinessTestPush', {});
     assert.equal(pushes.length, 1); assert.equal(pushes[0].data.link, 'https://godoggydate.com/admin');
   });

@@ -169,6 +169,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const { ids } = await verifyPlace(d);
     const ref = db.collection('businesses').doc();
     await db.runTransaction(async (tx) => {
+      // The query before the quota document: the other way round, the Firestore emulator can leave the second of two overlapping sign-ups hanging, then fail it with an error the SDK doesn't retry.
       const [existing, quota] = await Promise.all([tx.get(managing), tx.get(quotaRef(db, uid, now()))]);
       if (!existing.empty) throw alreadyListed();
       // Writing the quota document makes two sign-ups from one account run one after the other.
