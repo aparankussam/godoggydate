@@ -77,8 +77,8 @@ New collections. No client ever writes them: every write is a callable, as in Sn
 - `name`, `category` (a `PlaceCategory`), `placeId` (Apple Place ID only), `spotId` once linked.
 - `about`, `phone` and `addressLine`, each as typed by the business.
 - `timeZone` (IANA), `managerUids` (one for now), `status`: `pending`, `live`, `rejected` or `suspended`.
-- `team`: id, name, active. At most 20.
-- `services`: id, name, minutes, optional from-price in cents, `bookable` (true or false), active. At most 30.
+- `team`: id, name, active. At most 50.
+- `services`: id, name, minutes, optional from-price in cents, `bookable` (true or false), active. At most 50.
 - `hours`: for each weekday, an open and close time ('HH:MM') or closed.
 
 `businesses/{businessId}/private/signup`: the name and role the manager typed at sign-up. Server-only.
@@ -103,7 +103,13 @@ Team and clashes:
 - A request holds no time. Only a confirmed booking does, so two owners can ask for the same time.
 - When the business has a team, every confirmed booking has a team member. If the owner chose "Anyone", the business picks who on Confirm.
 - Confirm is refused when that team member already has a confirmed booking that overlaps. The business is told to suggest another time.
-- An owner can have at most 3 open requests with one business, and make at most 10 requests a day.
+
+Limits:
+- A business has no limit on how many requests it receives or how many bookings it confirms. The only cap on a listing is 50 services and 50 team members.
+- An owner can have at most 5 open requests (`requested` or `proposed`) with one business, and make at most 20 requests a day across all businesses. Confirmed bookings do not count.
+- Why: a request holds no time and the business answers each one by hand, so without a cap one account could bury a business's real requests. Sniff Spots limits each member the same way (`SPOT_DAILY_LIMITS`).
+- An owner who reaches a limit is told why and shown the business's phone number.
+- These numbers, and how far ahead times are offered, are checked on the server and never hard-coded in the apps, so one can change without an App Store release.
 
 Who can read:
 - A signed-in user may read a business that is `live`, or one they manage.
@@ -151,7 +157,7 @@ Reached from a Book button on the linked Sniff Spot's page, and from the public 
 
 - "Booking for {dog}". No dog picker.
 - Pick a service (name, length, from-price), a team member or "Anyone", a day, then a time. A service marked "Call us" shows the phone number instead.
-- Times come from a callable: the business's hours for that day in 30-minute steps, from 2 hours ahead to 30 days ahead, minus times when the chosen team member already has a confirmed booking in the app. With "Anyone", a time is offered while at least one team member is free.
+- Times come from a callable: the business's hours for that day in 30-minute steps, from 2 hours ahead to 90 days ahead, minus times when the chosen team member already has a confirmed booking in the app. With "Anyone", a time is offered while at least one team member is free.
 - Your first name, an optional phone number ("so they can call when {dog} is ready") and an optional note.
 - A required tick box: "Share {dog}'s profile and these details with {business}".
 - "Request {day} {time}", then "Waiting for {business} to confirm".
@@ -226,7 +232,9 @@ All of them go through the existing `sendPushToUser`, which reaches every device
 - The business confirms each booking. Instant booking comes later, as a switch per business.
 - A request holds no time; only a confirmed booking does. If the owner chose "Anyone", the business picks the team member on Confirm.
 - The business can move a confirmed booking by suggesting a new time, which the owner must accept.
-- At most 3 open requests per owner with one business, and 10 requests a day.
+- A business can take any number of bookings. The only limits are on one owner: 5 open requests with one business and 20 requests a day, so one account cannot flood a business.
+- Times are offered up to 90 days ahead, so a client can book the next groom before leaving. The app's own grooming reminder repeats every 6 weeks.
+- A listing holds up to 50 services and 50 team members.
 - Businesses use the website, not the iPhone app. A business on an iPhone adds its corner to the home screen to get notifications, and the corner walks them through it.
 - The founder is told when a request has waited 24 hours, as the safety net for a missed notification.
 - If notifications prove unreliable for businesses, email or texts can be added later.
