@@ -18,6 +18,7 @@
 - An unapproved business is never bookable and never sees a request. Owner details reach only the manager of the business the owner chose.
 - A time shows as booked only when the booking is `confirmed`.
 - Booking caps and lead times (`BUSINESS_LIMITS`) are read on the server only. `web/` and `mobile/` never import `BUSINESS_LIMITS`; they show what the server returns.
+- The only new composite index is `bookings` (`businessId`, `startsAtMs`). A query filters on one field, or on `businessId` with a `startsAtMs` range; everything else (status, team member, dog) is filtered in code. The emulators do not enforce indexes, so a query that needs another one passes every test and then fails in production.
 - Every time shown is the business's local time. Say so when the device's zone differs.
 - `shared/business.ts` and `firebase/functions/src/businessRules.ts` are identical from the first `export` line down. Edit both.
 - Notes, messages and listing text go through `checkContent`. Phone numbers and addresses are allowed in them.
@@ -508,7 +509,7 @@ export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTes
 
 `createBusiness` and `resubmitBusiness` declare the Apple and ops secrets in `runWith`, as `suggestSpot` and `disputeHowl` do.
 
-- [ ] **Step 4: Run and pass** (Step 2's command), then `node --check scripts/admin-grant.cjs`. Do not run the script outside the emulators: without `GDD_PROJECT_ID` it targets the real project.
+- [ ] **Step 4: Run and pass** (Step 2's command). Then prove `admin-grant.cjs` on the emulators, because its first real run is against production at the Task 5 gate. With `GDD_PROJECT_ID=demo-godoggydate` and the Auth and Firestore emulators up (`emulators:exec` sets their hosts), seed the test accounts (`scripts/seed-emulator.cjs`), then run it for `maple@example.com` three ways: no flag (prints the project and what it would do, writes nothing), `--confirm` (`admins/{uid}` exists), `--revoke --confirm` (gone). Put the output in the report. Never run the script without `GDD_PROJECT_ID=demo-godoggydate`: on its own it targets the real project.
 
 - [ ] **Step 5: Commit**
 
@@ -730,7 +731,7 @@ git commit -m "feat(booking): founder page to review businesses"
 - Modify: `firebase/functions/src/index.ts`, `firebase/tests/functions/business.test.mjs`
 
 **Interfaces:**
-- Consumes: `requireUid`, `cleanLine`, `claimDaily`, `SITE` from `./business`; `slotTimes`, `bookingWindow`, `startMs`, `expiryMs`, `isOpenStatus`, `formatBookingWhen`, `BUSINESS_LIMITS`, `BUSINESS_TEXT` from `./businessRules`; `isCompleteDog` from where `spots.ts` imports it.
+- Consumes: `requireUid`, `cleanLine`, `claimDaily`, `spendDaily`, `quotaRef`, `SITE` from `./business`; `slotTimes`, `bookingWindow`, `startMs`, `expiryMs`, `isOpenStatus`, `formatBookingWhen`, `BUSINESS_LIMITS`, `BUSINESS_TEXT` from `./businessRules`; `isCompleteDog` from where `spots.ts` imports it.
 - Produces:
 
 ```ts
