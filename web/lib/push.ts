@@ -78,6 +78,8 @@ async function registerToken(userId: string): Promise<boolean> {
 
   try {
     const registration = await navigator.serviceWorker.register('/firebase-messaging-sw.js');
+    // getToken subscribes at once and a browser refuses while the worker is still installing, as it is the first time on a device.
+    await Promise.race([navigator.serviceWorker.ready, new Promise((resolve) => setTimeout(resolve, 10_000))]);
     const { app, db } = getFirebase();
     const token = await getToken(getMessaging(app), {
       vapidKey,
@@ -119,10 +121,10 @@ export async function enablePushNotifications(userId: string): Promise<boolean> 
  * A no-op the moment it succeeds once (checked by re-querying Firestore is
  * unnecessary: arrayUnion is idempotent, so a harmless repeat send is fine).
  */
-export async function ensurePushRegisteredIfGranted(userId: string): Promise<void> {
-  if (typeof window === 'undefined' || !isPushConfigured()) return;
-  if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  await registerToken(userId);
+export async function ensurePushRegisteredIfGranted(userId: string): Promise<boolean> {
+  if (typeof window === 'undefined' || !isPushConfigured()) return false;
+  if (!('Notification' in window) || Notification.permission !== 'granted') return false;
+  return registerToken(userId);
 }
 
 /** What this device can do about notifications, so the page shows the right prompt. */

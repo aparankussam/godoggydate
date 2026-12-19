@@ -16,8 +16,8 @@ const EMULATOR = process.env.NEXT_PUBLIC_USE_EMULATORS === '1';
 
 export default function PlaceSearch({ near, onPick, label = 'Business name', placeholder = 'Search for a business', byNameButton = 'Suggest' }: {
   near?: { lat: number; lng: number };
-  /** Runs while the box is busy; the caller shows its own errors. */
-  onPick: (pick: SpotPick, title: string) => void | Promise<void>;
+  /** Runs while the box is busy; the caller shows its own errors. Return false when the pick was not taken: the typed text stays. */
+  onPick: (pick: SpotPick, title: string) => void | boolean | Promise<void | boolean>;
   label?: string;
   placeholder?: string;
   /** The emulator-only by-name button. */
@@ -53,7 +53,7 @@ export default function PlaceSearch({ near, onPick, label = 'Business name', pla
     setError(null);
     try {
       const picked = await getPick();
-      if (picked) { await onPick(picked[0], picked[1]); setText(''); }
+      if (picked) { if ((await onPick(picked[0], picked[1])) !== false) setText(''); }
       else setError('Apple Maps couldn’t open that listing. Try again.');
     } catch {
       setError('Apple Maps couldn’t open that listing. Try again.');

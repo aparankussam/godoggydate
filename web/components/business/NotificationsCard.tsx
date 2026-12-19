@@ -12,38 +12,50 @@ import type { PushDeviceState } from '../../../shared/pushDevice';
 
 const NOT_ARRIVING = 'If nothing arrives in a minute, notifications aren’t reaching this device.';
 
-export default function NotificationsCard({ userId, onState }: { userId: string; onState?: (s: PushDeviceState) => void }) {
+/** `onReady` says whether this device is set up and will get notifications; the page places the card by it. */
+export default function NotificationsCard({ userId, onReady }: { userId: string; onReady?: (on: boolean) => void }) {
   const [state, setState] = useState<PushDeviceState | null>(null);
+  const [signedUp, setSignedUp] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState(false);
 
-  async function read() {
+  async function read(registered: boolean) {
     const s = await getPushDeviceState();
     setState(s);
-    onState?.(s);
+    setSignedUp(registered);
+    onReady?.(s === 'on' && registered);
     return s;
   }
 
+  // Register this device if permission is already granted, then read the state.
+  async function check() {
+    setBusy(true);
+    try { await read(await ensurePushRegisteredIfGranted(userId)); }
+    finally { setBusy(false); }
+  }
+
   useEffect(() => {
-    void ensurePushRegisteredIfGranted(userId).then(read);
+    void check();
     // Read once per mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userId]);
 
   async function turnOn() {
     setBusy(true); setError(null);
-    const ok = await enablePushNotifications(userId);
-    if (!ok && (await read()) === 'ask') setError('Couldn’t turn notifications on. Try again.');
-    else if (ok) await read();
-    setBusy(false);
+    try {
+      const ok = await enablePushNotifications(userId);
+      if (!ok && (await read(false)) === 'ask') setError('Couldn’t turn notifications on. Try again.');
+      else await read(ok);
+    } catch { setError('Couldn’t turn notifications on. Try again.'); }
+    finally { setBusy(false); }
   }
 
   async function test() {
     setBusy(true); setError(null); setSent(false);
     try { await sendBusinessTestPush(); setSent(true); }
     catch (failure) { setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.')); }
-    setBusy(false);
+    finally { setBusy(false); }
   }
 
   if (!state) return null;
@@ -67,12 +79,18 @@ export default function NotificationsCard({ userId, onState }: { userId: string;
             <li>Tap Share in Safari.</li>
             <li>Tap “Add to Home Screen”.</li>
             <li>Open GoDoggyDate from the new icon.</li>
-            <li>Sign in, then turn on notifications.</li>
+            <li>Sign in again, then turn on notifications.</li>
           </ol>
         </>
       )}
       {state === 'unsupported' && <p className={p}>This browser can’t show notifications. Use Chrome or Safari.</p>}
-      {state === 'on' && (
+      {state === 'on' && !signedUp && (
+        <>
+          <p className={p}>This device couldn’t finish setting up notifications. Check your connection and try again.</p>
+          <button type="button" disabled={busy} onClick={() => void check()} className="btn-secondary min-h-[48px] w-full disabled:opacity-50">Try again</button>
+        </>
+      )}
+      {state === 'on' && signedUp && (
         <>
           <button type="button" disabled={busy} onClick={() => void test()} className="btn-secondary min-h-[48px] w-full disabled:opacity-50">Send a test notification</button>
           {sent && <p role="status" className={p}>Sent. It should appear within a few seconds, even with this page open.</p>}

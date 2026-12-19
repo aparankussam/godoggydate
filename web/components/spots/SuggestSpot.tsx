@@ -19,13 +19,15 @@ export default function SuggestSpot({ uid, category, near }: { uid: string; cate
   const [error, setError] = useState<string | null>(null);
   const [vote, setVote] = useState<{ spotId: string; exists: boolean } | null>(null);
 
-  async function suggest(pick: SpotPick) {
+  async function suggest(pick: SpotPick): Promise<boolean> {
     setError(null);
     try {
       setVote(await suggestSpot(category, pick));
       setOpen(false);
+      return true;
     } catch (failure) {
       setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.'));
+      return false;
     }
   }
 

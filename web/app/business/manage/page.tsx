@@ -13,7 +13,6 @@ import { FormError } from '../../../components/neighbarkhood/formParts';
 import { resubmitBusiness, watchMyBusiness } from '../../../lib/business';
 import { placeErrorMessage } from '../../../lib/places';
 import type { Business } from '../../../../shared/business';
-import type { PushDeviceState } from '../../../../shared/pushDevice';
 
 function Status({ business }: { business: Business }) {
   const [busy, setBusy] = useState(false);
@@ -62,7 +61,8 @@ function Manage({ uid }: { uid: string }) {
   const router = useRouter();
   const tab = useSearchParams().get('tab') === 'bookings' ? 'bookings' : 'setup';
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
-  const [push, setPush] = useState<PushDeviceState | null>(null);
+  // True only when this device is set up and will get notifications.
+  const [pushOn, setPushOn] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => watchMyBusiness(uid, setBusiness, () => setFailed(true)), [uid]);
   useEffect(() => { if (business === null) router.replace('/business'); }, [business, router]);
@@ -73,7 +73,7 @@ function Manage({ uid }: { uid: string }) {
   return (
     <div className="space-y-5 pt-2">
       <Status business={business} />
-      {push !== 'on' && <NotificationsCard userId={uid} onState={setPush} />}
+      {!pushOn && <NotificationsCard userId={uid} onReady={setPushOn} />}
       <nav aria-label="Business sections" className="flex gap-2">
         {tabs.map(([key, label]) => (
           <Link
@@ -86,7 +86,7 @@ function Manage({ uid }: { uid: string }) {
       </nav>
       {tab === 'bookings'
         ? <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>
-        : <><BusinessSetup business={business} />{push === 'on' && <NotificationsCard userId={uid} onState={setPush} />}</>}
+        : <><BusinessSetup business={business} />{pushOn && <NotificationsCard userId={uid} onReady={setPushOn} />}</>}
     </div>
   );
 }

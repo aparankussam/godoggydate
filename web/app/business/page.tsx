@@ -7,14 +7,17 @@ import { useRouter } from 'next/navigation';
 import AuthModal from '../../components/AuthModal';
 import BusinessGate from '../../components/business/BusinessGate';
 import BusinessSignup from '../../components/business/BusinessSignup';
+import { FormError } from '../../components/neighbarkhood/formParts';
 import { watchMyBusiness } from '../../lib/business';
 import type { Business } from '../../../shared/business';
 
 function SignedIn({ uid }: { uid: string }) {
   const router = useRouter();
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
-  useEffect(() => watchMyBusiness(uid, setBusiness, () => setBusiness(null)), [uid]);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => watchMyBusiness(uid, setBusiness, () => setFailed(true)), [uid]);
   useEffect(() => { if (business) router.replace('/business/manage'); }, [business, router]);
+  if (failed) return <FormError>Couldn’t load your business. Check your connection and reload.</FormError>;
   if (business === undefined || business) return <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>;
   return <BusinessSignup />;
 }
