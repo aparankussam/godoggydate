@@ -188,7 +188,12 @@ const TRANSITIONS: Record<BookingActor, Partial<Record<BookingStatus, Partial<Re
 };
 
 export function nextBookingStatus(status: BookingStatus, action: BookingAction, actor: BookingActor): BookingStatus | null {
-  return TRANSITIONS[actor][status]?.[action] ?? null;
+  const own = (o: object | undefined, k: string) => o !== undefined && Object.prototype.hasOwnProperty.call(o, k);
+  if (!own(TRANSITIONS, actor)) return null;
+  const byStatus = TRANSITIONS[actor];
+  if (!own(byStatus, status)) return null;
+  const byAction = byStatus[status];
+  return own(byAction, action) ? byAction![action] ?? null : null;
 }
 
 export function isOpenStatus(status: BookingStatus): boolean {

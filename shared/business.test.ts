@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 const {
-  bookingWindow, BUSINESS_CATEGORIES, expiryMs, formatBookingWhen, formatFromPrice, isBusinessCategory, nextBookingStatus,
+  bookingWindow, BUSINESS_CATEGORIES, isLocalDate, expiryMs, formatBookingWhen, formatFromPrice, isBusinessCategory, nextBookingStatus,
   reminderTypeFor, slotTimes, startMs, sweepAction, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
@@ -93,3 +93,54 @@ test('small helpers', () => {
 // Added beyond the brief:
 test('the business categories are every place category except park', () =>
   assert.deepEqual([...BUSINESS_CATEGORIES], PLACE_CATEGORY_KEYS.filter((k) => k !== 'park')));
+
+test('a status change ignores inherited keys', () => {
+  const bad = ['constructor', '__proto__', 'toString', 'hasOwnProperty', 'valueOf'];
+  for (const a of bad) for (const who of ['owner', 'business', 'system'] as const) for (const s of ['requested', 'proposed', 'confirmed'] as const)
+    assert.equal(nextBookingStatus(s, a as never, who), null);
+  for (const x of bad) {
+    assert.equal(nextBookingStatus(x as never, 'cancel', 'owner'), null);
+    assert.equal(nextBookingStatus('requested', 'cancel', x as never), null);
+  }
+});
+test('a repeated autumn hour uses the earlier instant', () =>
+  assert.equal(startMs('2027-11-07', '01:30', 'America/New_York'), Date.parse('2027-11-07T05:30:00Z')));
+test('a local date must be a real calendar date', () => {
+  for (const ok of ['2027-03-02', '2028-02-29']) assert.equal(isLocalDate(ok), true);
+  for (const bad of ['2027-02-30', '2027-02-29', '2027-3-2', '2027-13-01', '', 20270302]) assert.equal(isLocalDate(bad), false);
+});
+test('midnight and noon read as 12', () => {
+  const when = (t: string) => formatBookingWhen({ localDate: '2027-03-02', localTime: t });
+  assert.ok(when('00:05').endsWith('12:05 am')); assert.ok(when('12:30').endsWith('12:30 pm')); assert.ok(when('09:30').endsWith('9:30 am'));
+  assert.equal(when('10:00'), 'Tue, Mar 2 · 10:00 am');
+});
+test('the two-hour and 90-day limits include their edge', () => {
+  const tue = { ...base, minutes: 30 };
+  const seven = at('07:00');
+  assert.equal(slotTimes({ ...tue, nowMs: seven })[0], '09:00');
+  assert.equal(slotTimes({ ...tue, nowMs: seven + 60_000 })[0], '09:30');
+  const now = Date.parse('2027-03-03T16:00:00Z');
+  const t = slotTimes({ ...tue, date: '2027-06-01', nowMs: now });
+  assert.ok(t.includes('11:00') && !t.includes('11:30') && t.at(-1) === '11:00');
+  assert.equal(bookingWindow(now, 'America/Chicago').lastDate, '2027-06-01');
+});
+test('services are cleaned and checked', () => {
+  const s = { id: 'a', name: 'Full groom', minutes: 120, priceFromCents: 7500, bookable: true, active: true };
+  const r = validateServices([{ ...s, name: '  Full groom  ', extra: 'x' }]);
+  assert.ok(r.ok); assert.deepEqual(r.value, [s]);
+  const bad = [[{ ...s, name: '  ' }], Array.from({ length: 51 }, (_, i) => ({ ...s, id: `s${i}` })), [{ ...s, minutes: 3 }], [{ ...s, minutes: 7 }], [{ ...s, minutes: 485 }],
+    [s, { ...s }], [{ ...s, id: 'x'.repeat(41) }]];
+  for (const v of bad) { const c = validateServices(v); assert.ok(!c.ok && c.message.length > 0); }
+});
+test('the team list is cleaned and checked', () => {
+  const m = { id: 'd', name: 'Dana', active: true };
+  const r = validateTeam([{ ...m, name: ' Dana ', extra: 1 }]);
+  assert.ok(r.ok); assert.deepEqual(r.value, [m]);
+  const bad = [Array.from({ length: 51 }, (_, i) => ({ ...m, id: `t${i}` })), [{ ...m, name: ' ' }], [m, { ...m }]];
+  for (const v of bad) { const c = validateTeam(v); assert.ok(!c.ok && c.message.length > 0); }
+});
+test('opening hours are checked', () => {
+  for (const v of [week.slice(1), [{ open: '09:00', close: '09:00' }, ...week.slice(1)], [{ open: '10:00', close: '09:00' }, ...week.slice(1)], [{ open: '9:00', close: '17:00' }, ...week.slice(1)]])
+    assert.equal(validateHours(v).ok, false);
+  assert.equal(validateHours([null, ...week.slice(1)]).ok, true);
+});
