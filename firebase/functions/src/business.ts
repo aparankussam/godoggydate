@@ -1,0 +1,265 @@
+// Businesses: a pet business signs itself up, sets up its listing and tests its
+// notifications. Every write is here; firestore.rules lets clients neither read
+// nor write businesses, bookings or admins. A founder reviews each sign-up (a
+// later task); nothing in this file makes a business live.
+//
+//   businesses/{id}                  the listing, `pending` until a founder approves it
+//   businesses/{id}/private/signup   who signed up: { uid, name, role, createdAtMs }
+//   admins/{uid}                     founders (scripts/admin-grant.cjs)
+//
+// Daily limits are counted in cityQuotas/{uid}_{day}, the document spots.ts
+// counts in. Apple Place IDs are the only thing kept from Apple; the name,
+// phone, city and state are what the business typed.
+
+import { randomUUID } from 'node:crypto';
+import * as functions from 'firebase-functions';
+import {
+  BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, validateHours, validateServices, validateTeam,
+} from './businessRules';
+import type { Business } from './businessRules';
+import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
+import { isSafeDocId } from './moderation';
+import { pushDayKey } from './notifyLimit';
+import type { PlaceCategory } from './placeKeys';
+import { isTimeZone } from './reminderSchedule';
+import type { SpotDeps } from './spots';
+
+const HttpsError = functions.https.HttpsError;
+
+export const SITE = 'https://godoggydate.com';
+export type BusinessQuota = 'businessSignups' | 'slotLookups' | 'testPushes' | 'bookingRequests';
+
+const LIMIT_MESSAGE = 'You’ve reached today’s limit for that. Try again tomorrow.';
+const NOT_FOUND = 'We couldn’t find that business.';
+const FIXED = 'Your business name, city and state can’t be changed here once you’re listed. Ask GoDoggyDate to change them.';
+
+export interface BusinessDeps {
+  db: FirebaseFirestore.Firestore;
+  verifyPlace: (data: unknown) => Promise<{ ids: string[] }>;
+  linkSpot: (category: PlaceCategory, cityKey: string, placeIds: string[]) => Promise<{ spotId: string } | { removed: true }>;
+  sendPushToUser: (uid: string, payload: { title: string; body: string; data: Record<string, string> }) => Promise<void>;
+  sendOpsAlert: (text: string) => Promise<void>;
+  managerEmail: (uid: string) => Promise<string | null>;
+  now?: () => number;                       // tests set the clock; defaults to Date.now
+  appleSecrets?: SpotDeps['appleSecrets']; opsSecrets?: SpotDeps['opsSecrets'];
+}
+
+export function requireUid(context: functions.https.CallableContext): string {
+  const uid = context.auth?.uid;
+  if (!uid) throw new HttpsError('unauthenticated', 'Sign in first.');
+  return uid;
+}
+
+/** Whatever the client sent, as something safe to read fields from. */
+const asRecord = (data: unknown): Record<string, unknown> =>
+  (typeof data === 'object' && data !== null && !Array.isArray(data) ? data as Record<string, unknown> : {});
+
+/** One line of listing text: control characters and line breaks become a space, runs of space collapse. Too long is refused, never cut. */
+export function cleanLine(value: unknown, label: string, max: number, required: boolean): string {
+  if (value !== undefined && value !== null && typeof value !== 'string') throw new HttpsError('invalid-argument', `Check ${label}.`);
+  const text = (value ?? '').toString().replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!text && required) throw new HttpsError('invalid-argument', `Add ${label}.`);
+  if (text.length > max) throw new HttpsError('invalid-argument', `Keep ${label} to ${max} characters.`);
+  if (!checkContent(text).ok) throw new HttpsError('invalid-argument', CONTENT_FILTER_MESSAGE);
+  return text;
+}
+
+export const quotaRef = (db: FirebaseFirestore.Firestore, uid: string, nowMs: number) => db.doc(`cityQuotas/${uid}_${pushDayKey(nowMs)}`);
+
+/** Counts one use against today's limit inside a transaction that read `quota`. */
+export function spendDaily(
+  tx: FirebaseFirestore.Transaction, quota: FirebaseFirestore.DocumentSnapshot, uid: string, field: BusinessQuota,
+  limit: number, nowMs: number, message = LIMIT_MESSAGE,
+): void {
+  const used = Number(quota.get(field) ?? 0);
+  if (used + 1 > limit) throw new HttpsError('resource-exhausted', message);
+  tx.set(quota.ref, { uid, day: pushDayKey(nowMs), [field]: used + 1 }, { merge: true });
+}
+
+export const claimDaily = (
+  db: FirebaseFirestore.Firestore, uid: string, field: BusinessQuota, limit: number, nowMs: number, message?: string,
+): Promise<void> => db.runTransaction(async (tx) => spendDaily(tx, await tx.get(quotaRef(db, uid, nowMs)), uid, field, limit, nowMs, message));
+
+export async function adminUids(db: FirebaseFirestore.Firestore): Promise<string[]> {
+  return (await db.collection('admins').get()).docs.map((d) => d.id);
+}
+
+/** A short id that is not in `taken`; adds it there. */
+function freshId(taken: Set<string>): string {
+  let id: string;
+  do id = randomUUID().replace(/-/g, '').slice(0, 12); while (taken.has(id));
+  taken.add(id);
+  return id;
+}
+
+/** Keeps the ids already stored, gives every other entry a new one. A manager never picks an id. */
+function withIds<T extends { id: string }>(sent: T[], stored: unknown): T[] {
+  const taken = new Set<string>((Array.isArray(stored) ? stored : []).map((e: { id?: unknown }) => e?.id).filter((id): id is string => typeof id === 'string'));
+  const kept = new Set(taken);
+  return sent.map((e) => (kept.has(e.id) ? e : { ...e, id: freshId(taken) }));
+}
+
+/** The state as a two-letter code, which is how member profiles store it, so the city key matches theirs. */
+function cleanState(value: unknown): string {
+  const state = cleanLine(value, 'your state', BUSINESS_TEXT.state, true);
+  // shortcut: any two letters pass because a founder reviews each sign-up; check against the US state list if sign-ups ever go live unreviewed
+  if (!/^[A-Za-z]{2}$/.test(state)) throw new HttpsError('invalid-argument', 'Pick your state from the list.');
+  return state.toUpperCase();
+}
+
+export function makeBusinessFunctions(deps: BusinessDeps) {
+  const { db, verifyPlace, sendPushToUser, sendOpsAlert } = deps;
+  const now = deps.now ?? Date.now;
+  const secrets = [...(deps.appleSecrets ?? []), ...(deps.opsSecrets ?? [])].map((s) => s.name);
+
+  /** The business must exist and be this caller's; a stranger can't tell the difference. */
+  function managed(snap: FirebaseFirestore.DocumentSnapshot, uid: string): Record<string, any> {
+    const b = snap.data();
+    if (!b || !(b.managerUids ?? []).includes(uid)) throw new HttpsError('not-found', NOT_FOUND);
+    return b;
+  }
+
+  const requireBusinessId = (value: unknown): string => {
+    if (!isSafeDocId(value)) throw new HttpsError('invalid-argument', 'Invalid request.');
+    return value;
+  };
+
+  /** A notification that may fail without failing the call it follows: the business is already saved. */
+  async function bestEffort(what: string, send: () => Promise<unknown>) {
+    try { await send(); } catch (error) { console.error(`${what} failed`, { error: (error as Error).message }); }
+  }
+
+  /** Tells every founder, and the ops channel, about a listing waiting for review. */
+  async function tellFounders(b: { name: string; category: string; city: string; state: string }) {
+    let founders: string[] = [];
+    await bestEffort('business review: reading founders', async () => { founders = await adminUids(db); });
+    await Promise.all([
+      ...founders.map((f) => bestEffort('business review push', () => sendPushToUser(f, {
+        title: 'New business to review', body: `${b.name} · ${b.city}, ${b.state}`, data: { type: 'admin', link: `${SITE}/admin` },
+      }))),
+      bestEffort('business review alert', () => sendOpsAlert(`New business to review: ${b.name} (${b.category}) in ${b.city}, ${b.state}. ${SITE}/admin`)),
+    ]);
+  }
+
+  const createBusiness = functions.runWith({ secrets }).https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const d = asRecord(data);
+    const provider = (context.auth?.token as { firebase?: { sign_in_provider?: string } } | undefined)?.firebase?.sign_in_provider;
+    if (provider !== 'google.com' && provider !== 'apple.com') {
+      throw new HttpsError('failed-precondition', 'Sign in with Google or Apple to list your business.');
+    }
+    if (d.agree !== true) throw new HttpsError('failed-precondition', 'Agree to the business terms to continue.');
+    if (!isBusinessCategory(d.category)) throw new HttpsError('invalid-argument', 'Pick a category.');
+    if (!isTimeZone(d.timeZone)) throw new HttpsError('invalid-argument', 'Pick your time zone.');
+    const category = d.category;
+    const timeZone = d.timeZone;
+    const fields = {
+      name: cleanLine(d.name, 'your business name', BUSINESS_TEXT.name, true),
+      city: cleanLine(d.city, 'your city', BUSINESS_TEXT.city, true),
+      state: cleanState(d.state),
+      phone: cleanLine(d.phone, 'a phone number', BUSINESS_TEXT.phone, true),
+    };
+    const yourName = cleanLine(d.yourName, 'your name', BUSINESS_TEXT.personName, true);
+    const role = cleanLine(d.role, 'your role at the business', BUSINESS_TEXT.role, true);
+    const managing = db.collection('businesses').where('managerUids', 'array-contains', uid).limit(1);
+    const alreadyListed = () => new HttpsError('already-exists', 'You already have a business on GoDoggyDate.');
+    if (!(await managing.get()).empty) throw alreadyListed();
+    // Before Apple is asked, so one account can't spend the team's Apple calls.
+    await claimDaily(db, uid, 'businessSignups', BUSINESS_LIMITS.signupsPerDay, now());
+    const { ids } = await verifyPlace(d);
+    const ref = db.collection('businesses').doc();
+    await db.runTransaction(async (tx) => {
+      const [existing, quota] = await Promise.all([tx.get(managing), tx.get(quotaRef(db, uid, now()))]);
+      if (!existing.empty) throw alreadyListed();
+      // Writing the quota document makes two sign-ups from one account run one after the other.
+      tx.set(quota.ref, { uid, day: pushDayKey(now()) }, { merge: true });
+      const at = now();
+      const business: Omit<Business, 'id'> = {
+        ...fields, category, timeZone, placeId: ids[0], placeIds: ids, spotId: null, about: '', addressLine: '',
+        managerUids: [uid], status: 'pending', rejectReason: null, team: [], services: [], hours: Array(7).fill(null),
+        createdAtMs: at, updatedAtMs: at,
+      };
+      tx.create(ref, business);
+      tx.create(ref.collection('private').doc('signup'), { uid, name: yourName, role, createdAtMs: at });
+    });
+    await tellFounders({ ...fields, category });
+    return { businessId: ref.id };
+  });
+
+  const updateBusiness = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const d = asRecord(data);
+    const businessId = requireBusinessId(d.businessId);
+    const patch: Record<string, unknown> = {};
+    const text: Array<[key: 'name' | 'about' | 'phone' | 'addressLine' | 'city', label: string, required: boolean]> = [
+      ['name', 'your business name', true], ['about', 'a description', false], ['phone', 'a phone number', true],
+      ['addressLine', 'an address', false], ['city', 'your city', true],
+    ];
+    for (const [key, label, required] of text) {
+      if (d[key] !== undefined) patch[key] = cleanLine(d[key], label, BUSINESS_TEXT[key], required);
+    }
+    if (d.state !== undefined) patch.state = cleanState(d.state);
+    if (d.timeZone !== undefined) {
+      if (!isTimeZone(d.timeZone)) throw new HttpsError('invalid-argument', 'Pick your time zone.');
+      patch.timeZone = d.timeZone;
+    }
+    const checked = <T>(sent: unknown, validate: (v: unknown) => { ok: true; value: T } | { ok: false; message: string }): T => {
+      const r = validate(sent);
+      if (!r.ok) throw new HttpsError('invalid-argument', r.message);
+      return r.value;
+    };
+    if (d.hours !== undefined) patch.hours = checked(d.hours, validateHours);
+    const services = d.services === undefined ? null : checked(d.services, validateServices).map((s) => (
+      { ...s, name: cleanLine(s.name, 'a service name', BUSINESS_TEXT.serviceName, true) }));
+    const team = d.team === undefined ? null : checked(d.team, validateTeam).map((m) => (
+      { ...m, name: cleanLine(m.name, 'a team member’s name', BUSINESS_TEXT.teamName, true) }));
+
+    await db.runTransaction(async (tx) => {
+      const ref = db.doc(`businesses/${businessId}`);
+      const stored = managed(await tx.get(ref), uid);
+      if (stored.status === 'live' || stored.status === 'suspended') {
+        if (['name', 'city', 'state'].some((k) => patch[k] !== undefined && patch[k] !== stored[k])) throw new HttpsError('failed-precondition', FIXED);
+      }
+      if (services) patch.services = withIds(services, stored.services);
+      if (team) patch.team = withIds(team, stored.team);
+      tx.update(ref, { ...patch, updatedAtMs: now() });
+    });
+    return { ok: true };
+  });
+
+  const resubmitBusiness = functions.runWith({ secrets }).https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const businessId = requireBusinessId(asRecord(data).businessId);
+    const b = await db.runTransaction(async (tx) => {
+      const ref = db.doc(`businesses/${businessId}`);
+      const [snap, quota] = await Promise.all([tx.get(ref), tx.get(quotaRef(db, uid, now()))]);
+      const stored = managed(snap, uid);
+      if (stored.status !== 'rejected') throw new HttpsError('failed-precondition', 'Only a listing that was sent back can be sent again.');
+      spendDaily(tx, quota, uid, 'businessSignups', BUSINESS_LIMITS.signupsPerDay, now());
+      tx.update(ref, { status: 'pending', rejectReason: null, updatedAtMs: now() });
+      return stored;
+    });
+    await tellFounders(b as { name: string; category: string; city: string; state: string });
+    return { ok: true };
+  });
+
+  const sendBusinessTestPush = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const [managing, founder] = await Promise.all([
+      db.collection('businesses').where('managerUids', 'array-contains', uid).limit(1).get(),
+      db.doc(`admins/${uid}`).get(),
+    ]);
+    if (managing.empty && !founder.exists) throw new HttpsError('permission-denied', 'Only a business or GoDoggyDate can send a test notification.');
+    await claimDaily(db, uid, 'testPushes', BUSINESS_LIMITS.testPushesPerDay, now());
+    const push = managing.empty ? { type: 'admin', link: `${SITE}/admin` } : { type: 'businessBooking', link: `${SITE}/business/manage` };
+    try {
+      await sendPushToUser(uid, { title: 'GoDoggyDate', body: 'Notifications work on this device.', data: push });
+    } catch (error) {
+      console.error('sendBusinessTestPush failed', { error: (error as Error).message });
+      throw new HttpsError('unavailable', 'Couldn’t send a test notification. Try again.');
+    }
+    return { ok: true };
+  });
+
+  return { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush };
+}

@@ -2607,11 +2607,19 @@ const appleMaps = (require('./emulatorApple') as typeof import('./emulatorApple'
   (require('./appleMaps') as typeof import('./appleMaps')).makeAppleMaps({ credentials: appleMapsCredentials }),
   appleMapsCredentials,
 );
+const appleSecrets = [appleMapsPrivateKey, appleMapsKeyId, appleMapsTeamId];
+const spotFns = (require('./spots') as typeof import('./spots')).makeSpotFunctions({
+  db, apple: appleMaps, isBlockedEitherWay, photoUrlPolicy, sendOpsAlert, appleSecrets, opsSecrets: [opsAlertWebhookUrl],
+});
 export const {
   suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl,
-} = (require('./spots') as typeof import('./spots')).makeSpotFunctions({
-  db, apple: appleMaps, isBlockedEitherWay, photoUrlPolicy, sendOpsAlert,
-  appleSecrets: [appleMapsPrivateKey, appleMapsKeyId, appleMapsTeamId], opsSecrets: [opsAlertWebhookUrl],
-});
+} = spotFns;
+// Businesses sign up and edit their own listing. See ./business.ts
+export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush } =
+  (require('./business') as typeof import('./business')).makeBusinessFunctions({
+    db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert,
+    managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, () => null),
+    appleSecrets, opsSecrets: [opsAlertWebhookUrl],
+  });
 
 export const { onLostAlertCreated, onLostAlertUpdated, onLostSightingCreated } = (require('./lostDog') as typeof import('./lostDog')).makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, photoUrlPolicy });
