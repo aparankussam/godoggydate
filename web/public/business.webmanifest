@@ -1,0 +1,51 @@
+{
+  "name": "GoDoggyDate for Business",
+  "short_name": "GDD Business",
+  "description": "Find safer, happier playdates for your dog",
+  "start_url": "/business/manage",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#8FC9F2",
+  "theme_color": "#8FC9F2",
+  "icons": [
+    {
+      "src": "/icons/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "categories": [
+    "social",
+    "lifestyle"
+  ],
+  "screenshots": [],
+  "shortcuts": [
+    {
+      "name": "My dog is lost",
+      "short_name": "Lost dog",
+      "description": "Alert your neighbors now",
+      "url": "/app/lost/now",
+      "icons": [
+        {
+          "src": "/icons/icon-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
+  ],
+  "scope": "/"
+}

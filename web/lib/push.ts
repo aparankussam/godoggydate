@@ -8,6 +8,7 @@
 import { arrayUnion, doc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { getMessaging, getToken, isSupported } from 'firebase/messaging';
 import { getFirebase } from '../shared/utils/firebase';
+import { pushDeviceState, type PushDeviceState } from '../../shared/pushDevice';
 
 const DISMISSED_KEY = 'godoggydate.push.bannerDismissed';
 const DISMISSED_BLOCKED_KEY = 'godoggydate.push.blockedBannerDismissed';
@@ -122,4 +123,16 @@ export async function ensurePushRegisteredIfGranted(userId: string): Promise<voi
   if (typeof window === 'undefined' || !isPushConfigured()) return;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
   await registerToken(userId);
+}
+
+/** What this device can do about notifications, so the page shows the right prompt. */
+export async function getPushDeviceState(): Promise<PushDeviceState> {
+  const nav = navigator as Navigator & { standalone?: boolean };
+  const ios = /iPhone|iPad|iPod/.test(nav.userAgent) || (/Macintosh/.test(nav.userAgent) && nav.maxTouchPoints > 1);
+  const standalone = window.matchMedia('(display-mode: standalone)').matches || nav.standalone === true;
+  return pushDeviceState({
+    configured: isPushConfigured(), ios, standalone,
+    supported: await isSupported().catch(() => false),
+    permission: 'Notification' in window ? Notification.permission : 'default',
+  });
 }

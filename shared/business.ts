@@ -101,7 +101,7 @@ export function validateServices(v: unknown): Checked<BusinessService[]> {
     if (price !== null && (typeof price !== 'number' || !Number.isInteger(price) || price < 0 || price > 1_000_000))
       return { ok: false, message: 'A price needs to be a whole number of cents, or left blank.' };
     if (typeof s.bookable !== 'boolean' || typeof s.active !== 'boolean') return { ok: false, message: 'Each service needs to be on or off.' };
-    value.push({ id, name, minutes, priceFromCents: price, bookable: s.bookable, active: s.active });
+    value.push({ id, name, minutes, priceFromCents: price as number | null, bookable: s.bookable, active: s.active });
   }
   return { ok: true, value };
 }
