@@ -46,3 +46,11 @@ test('firebase/functions/src/spotRules.ts matches shared/spots.ts', () => {
     'Copy shared/spots.ts (from its first export line down) into firebase/functions/src/spotRules.ts',
   );
 });
+
+test('firebase/functions/src/businessRules.ts matches shared/business.ts', () => {
+  assert.equal(
+    body('../firebase/functions/src/businessRules.ts'),
+    body('./business.ts'),
+    'Copy shared/business.ts (from its first export line down) into firebase/functions/src/businessRules.ts',
+  );
+});
