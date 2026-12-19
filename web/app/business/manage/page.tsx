@@ -61,8 +61,6 @@ function Manage({ uid }: { uid: string }) {
   const router = useRouter();
   const tab = useSearchParams().get('tab') === 'bookings' ? 'bookings' : 'setup';
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
-  // True only when this device is set up and will get notifications.
-  const [pushOn, setPushOn] = useState(false);
   const [failed, setFailed] = useState(false);
   useEffect(() => watchMyBusiness(uid, setBusiness, () => setFailed(true)), [uid]);
   useEffect(() => { if (business === null) router.replace('/business'); }, [business, router]);
@@ -73,7 +71,7 @@ function Manage({ uid }: { uid: string }) {
   return (
     <div className="space-y-5 pt-2">
       <Status business={business} />
-      {!pushOn && <NotificationsCard userId={uid} onReady={setPushOn} />}
+      <NotificationsCard userId={uid} />
       <nav aria-label="Business sections" className="flex gap-2">
         {tabs.map(([key, label]) => (
           <Link
@@ -86,7 +84,7 @@ function Manage({ uid }: { uid: string }) {
       </nav>
       {tab === 'bookings'
         ? <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>
-        : <><BusinessSetup business={business} />{pushOn && <NotificationsCard userId={uid} onReady={setPushOn} />}</>}
+        : <BusinessSetup business={business} />}
     </div>
   );
 }

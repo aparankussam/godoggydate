@@ -12,8 +12,7 @@ import type { PushDeviceState } from '../../../shared/pushDevice';
 
 const NOT_ARRIVING = 'If nothing arrives in a minute, notifications aren’t reaching this device.';
 
-/** `onReady` says whether this device is set up and will get notifications; the page places the card by it. */
-export default function NotificationsCard({ userId, onReady }: { userId: string; onReady?: (on: boolean) => void }) {
+export default function NotificationsCard({ userId }: { userId: string }) {
   const [state, setState] = useState<PushDeviceState | null>(null);
   const [signedUp, setSignedUp] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -24,7 +23,6 @@ export default function NotificationsCard({ userId, onReady }: { userId: string;
     const s = await getPushDeviceState();
     setState(s);
     setSignedUp(registered);
-    onReady?.(s === 'on' && registered);
     return s;
   }
 
@@ -32,6 +30,7 @@ export default function NotificationsCard({ userId, onReady }: { userId: string;
   async function check() {
     setBusy(true);
     try { await read(await ensurePushRegisteredIfGranted(userId)); }
+    catch { setError('Couldn’t check notifications. Reload this page.'); }
     finally { setBusy(false); }
   }
 
@@ -58,11 +57,11 @@ export default function NotificationsCard({ userId, onReady }: { userId: string;
     finally { setBusy(false); }
   }
 
-  if (!state) return null;
   const p = 'text-[15px] font-bold text-brown';
   return (
     <section className="card space-y-3 p-4" aria-labelledby="notif-title">
       <h2 id="notif-title" className="font-display text-[20px] leading-none text-brown">Notifications</h2>
+      {!state && !error && <p role="status" className={p}>Checking notifications…</p>}
       {state === 'ask' && (
         <>
           <p className={p}>Booking requests reach you as notifications.</p>
@@ -92,9 +91,14 @@ export default function NotificationsCard({ userId, onReady }: { userId: string;
       )}
       {state === 'on' && signedUp && (
         <>
+          <p className={p}>Notifications are on for this device.</p>
           <button type="button" disabled={busy} onClick={() => void test()} className="btn-secondary min-h-[48px] w-full disabled:opacity-50">Send a test notification</button>
-          {sent && <p role="status" className={p}>Sent. It should appear within a few seconds, even with this page open.</p>}
-          <p className="text-[14px] font-extrabold text-brown-mid">{NOT_ARRIVING}</p>
+          {sent && (
+            <>
+              <p role="status" className={p}>Sent. It should appear within a few seconds, even with this page open.</p>
+              <p className="text-[14px] font-extrabold text-brown-mid">{NOT_ARRIVING}</p>
+            </>
+          )}
         </>
       )}
       <FormError>{error}</FormError>
