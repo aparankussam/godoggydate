@@ -854,6 +854,22 @@ service cloud.firestore {
       }
     }
 
+    // ── Business booking (businesses, bookings, admins) ────────────────────────
+    // businesses/{id}: a pet business's public profile. A signed-in member reads a
+    // live one; a manager also reads theirs while it is pending, suspended or
+    // rejected (the app finds it with where('managerUids', 'array-contains', uid)).
+    // businesses/{id}/private (sign-up details), bookings and admins are not
+    // readable from a client at all. Every write to all of them goes through
+    // callables in functions/src/business.ts and, later, functions/src/bookings.ts.
+    match /businesses/{businessId} {
+      allow read: if isSignedIn()
+        && (resource.data.status == 'live' || request.auth.uid in resource.data.managerUids);
+      allow write: if false;
+      match /private/{docId} { allow read, write: if false; }
+    }
+    match /bookings/{bookingId} { allow read, write: if false; }
+    match /admins/{uid} { allow read, write: if false; }
+
     // ── packGroups (recurring Pack Day groups) ─────────────────────────────────
     // A standing group: name, host, schedule, rules, member list. Its meetups are
     // ordinary packDays/ docs with a groupId. Signed-in members read; every write
