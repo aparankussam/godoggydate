@@ -28,7 +28,7 @@ export default function NotificationsCard({ userId }: { userId: string }) {
 
   // Register this device if permission is already granted, then read the state.
   async function check() {
-    setBusy(true);
+    setError(null); setBusy(true);
     try { await read(await ensurePushRegisteredIfGranted(userId)); }
     catch { setError('Couldn’t check notifications. Reload this page.'); }
     finally { setBusy(false); }

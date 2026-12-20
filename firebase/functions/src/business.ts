@@ -252,6 +252,11 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       db.doc(`admins/${uid}`).get(),
     ]);
     if (managing.empty && !founder.exists) throw new HttpsError('permission-denied', 'Only a business or GoDoggyDate can send a test notification.');
+    // sendPushToUser returns quietly when there is no token document, which would answer "Sent." for nothing; checked before the limit is spent.
+    const tokens = (await db.doc(`users/${uid}/private/push`).get()).data();
+    if (![tokens?.expoPushTokens, tokens?.fcmWebTokens].some((t) => Array.isArray(t) && t.some(Boolean))) {
+      throw new HttpsError('failed-precondition', 'No device on this account has notifications turned on. Turn them on here first.');
+    }
     await claimDaily(db, uid, 'testPushes', BUSINESS_LIMITS.testPushesPerDay, now());
     const push = managing.empty ? { type: 'admin', link: `${SITE}/admin` } : { type: 'businessBooking', link: `${SITE}/business/manage` };
     try {

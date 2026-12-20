@@ -182,14 +182,29 @@ describe('business sign-up and set-up', () => {
     await refuses(run(m, 'resubmitBusiness', { businessId: id }), 'failed-precondition');
     await refuses(run(fresh('stranger'), 'resubmitBusiness', { businessId: id }), 'not-found');
   });
+  const withDevice = (uid) => seed(`users/${uid}/private/push`, { fcmWebTokens: ['web-token'] });
+  const testPushesSpent = async (uid) => (await read(`cityQuotas/${uid}_${pushDayKey(clock.now)}`))?.testPushes ?? 0;
   test('ten test notifications a day', async () => {
-    const { m } = await newBusiness(); await seed(`cityQuotas/${m}_${pushDayKey(clock.now)}`, { uid: m, day: pushDayKey(clock.now), testPushes: 10 });
+    const { m } = await newBusiness(); await withDevice(m); await seed(`cityQuotas/${m}_${pushDayKey(clock.now)}`, { uid: m, day: pushDayKey(clock.now), testPushes: 10 });
     pushes.length = 0; await refuses(run(m, 'sendBusinessTestPush', {}), 'resource-exhausted'); assert.equal(pushes.filter((p) => p.uid === m).length, 0);
   });
   test('the test notification goes to the caller, managers and founders only', async () => {
-    const { m } = await newBusiness(); pushes.length = 0; await run(m, 'sendBusinessTestPush', {});
+    const { m } = await newBusiness(); await withDevice(m); pushes.length = 0; await run(m, 'sendBusinessTestPush', {});
     assert.deepEqual(pushes.map((p) => p.uid), [m]); await refuses(run(fresh('nobody'), 'sendBusinessTestPush', {}), 'permission-denied');
-    const f = await founder(); pushes.length = 0; await run(f, 'sendBusinessTestPush', {});
+    const f = await founder(); await withDevice(f); pushes.length = 0; await run(f, 'sendBusinessTestPush', {});
     assert.equal(pushes.length, 1); assert.equal(pushes[0].data.link, 'https://godoggydate.com/admin');
+  });
+  test('a test notification needs a device: without one nothing is sent or counted, with one it goes once', async () => {
+    const { m } = await newBusiness(); const f = await founder();
+    for (const [uid, link] of [[m, 'https://godoggydate.com/business/manage'], [f, 'https://godoggydate.com/admin']]) {
+      pushes.length = 0;
+      await refuses(run(uid, 'sendBusinessTestPush', {}), 'failed-precondition', 'No device on this account has notifications turned on. Turn them on here first.');
+      await seed(`users/${uid}/private/push`, { expoPushTokens: [], fcmWebTokens: [] });      // empty lists are no device either
+      await refuses(run(uid, 'sendBusinessTestPush', {}), 'failed-precondition');
+      assert.equal(pushes.length, 0); assert.equal(await testPushesSpent(uid), 0);
+      await withDevice(uid);
+      assert.deepEqual(await run(uid, 'sendBusinessTestPush', {}), { ok: true });
+      assert.equal(pushes.length, 1); assert.equal(pushes[0].data.link, link); assert.equal(await testPushesSpent(uid), 1);
+    }
   });
 });
