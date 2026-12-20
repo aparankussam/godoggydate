@@ -158,10 +158,10 @@ export async function POST(request: Request) {
     signInProvider = decoded.firebase?.sign_in_provider;
   } catch (error) {
     console.error('human-review auth failed', error);
-    return NextResponse.json({ error: 'Invalid Firebase ID token' }, { status: 401 });
+    return NextResponse.json({ error: 'Your sign-in has expired. Please sign out and back in, then try again.' }, { status: 401 });
   }
 
-  const denied = await guardAiRequest(signInProvider);
+  const denied = await guardAiRequest(signInProvider, uid);
   if (denied) return denied;
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -243,8 +243,10 @@ export async function POST(request: Request) {
       return 'ok' as const;
     });
   } catch (error) {
+    // Fails closed, like roast and lib/aiGuard.ts: without the lock there is
+    // no per-member daily cap, so one account could loop the paid model.
     console.error('human-review: lock transaction failed', error);
-    gate = 'ok';
+    return NextResponse.json({ error: 'The reviewer is having a moment. Please try again.' }, { status: 503 });
   }
   if (gate === 'burst') {
     return NextResponse.json(

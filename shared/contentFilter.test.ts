@@ -178,3 +178,55 @@ test('a very long or odd input is checked quickly and without throwing', () => {
   assert.equal(blocked('\uD800'), null); // a lone surrogate
   assert.ok(Date.now() - started < 3000, 'took too long');
 });
+
+// ── Threats against people or their dogs, and abuse aimed at a person ─────────
+// Every phrase here got through in the 2026-12-16 test pass.
+
+test('threats to hurt a person or their dog are blocked', () => {
+  for (const text of [
+    'Fuck you all I will kill your dog',
+    'I will kill your dog',
+    'I will poison your dog',
+    "I'll shoot your dog",
+    'gonna stab you',
+    "I'm going to hurt you",
+    'i want to kill your dog',
+    'I will literally kill you',
+    'imma hurt your pup',
+  ]) {
+    assert.equal(blocked(text), 'threat', text);
+  }
+});
+
+test('swearing aimed at a person is blocked', () => {
+  for (const text of [
+    'you are a fucking idiot call me 512-555-0188',
+    'fuck you',
+    'FUCK OFF',
+    'you stupid bitch',
+    'what a whore',
+    'pedo',
+    'shut the fuck up',
+  ]) {
+    assert.equal(blocked(text), 'abuse', text);
+  }
+});
+
+test('everyday talk that sounds like a threat or a swear stays allowed', () => {
+  for (const text of [
+    "I'll shoot you a text tonight",
+    'shoot me a message when you get there',
+    'Chocolate is going to poison your dog, careful',
+    'Grapes will poison your dog',
+    'this hike is gonna kill you',
+    'I would never hurt your dog',
+    "I'm not going to hurt you, promise",
+    "I'm going to kill it at the dog show",
+    'fuck yeah, great walk',
+    'this fucking heat',
+    'Ugh, the damn squirrel again',
+    'Call me at 512-555-0188',
+  ]) {
+    assert.equal(blocked(text), null, text);
+  }
+});

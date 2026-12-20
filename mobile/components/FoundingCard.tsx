@@ -45,8 +45,8 @@ export default function FoundingCard({ onClaim }: { onClaim: () => void }) {
         <Text style={styles.title} accessibilityRole="header">
           Your dog could be{'\n'}Founding Member #{number}
         </Text>
-        <View style={styles.offerRow} accessible accessibilityLabel={`Pro for life, free for the first ${FOUNDING_FREE_SPOTS}`}>
-          <Text style={styles.offer}>Pro for life,</Text>
+        <View style={styles.offerRow} accessible accessibilityLabel={`A numbered badge, free for the first ${FOUNDING_FREE_SPOTS}`}>
+          <Text style={styles.offer}>A numbered badge,</Text>
           <View style={styles.free}>
             <Text style={styles.offer}>FREE</Text>
           </View>
@@ -81,8 +81,8 @@ export default function FoundingCard({ onClaim }: { onClaim: () => void }) {
           <View style={styles.ruleDash} />
         </View>
         <View style={styles.perks}>
-          <Text style={styles.perk}>✓ Pro for life</Text>
           <Text style={styles.perk}>✓ Numbered badge</Text>
+          <Text style={styles.perk}>✓ Yours for good</Text>
         </View>
       </View>
     </View>

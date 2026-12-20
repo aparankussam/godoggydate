@@ -146,7 +146,8 @@ export default function PackDayChatScreen() {
 
   // After the event, the class photo needs to know who checked in.
   useEffect(() => {
-    if (member && afterEvent) loadCheckinUids(eventId).then(setCheckinUids);
+    // Offline: no check-in marks, rather than an unhandled rejection.
+    if (member && afterEvent) loadCheckinUids(eventId).then(setCheckinUids).catch(() => undefined);
   }, [member, afterEvent, eventId]);
 
   // Who I already added: a "like" swipe on their dog (the existing Pack/match code).

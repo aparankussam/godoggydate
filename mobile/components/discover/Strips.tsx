@@ -19,7 +19,7 @@ function Section({ title, link, onLink, children }: { title: string; link: strin
   return (
     <View style={styles.section}>
       <View style={styles.headingRow}>
-        <Text style={styles.heading} accessibilityRole="header">{title}</Text>
+        <Text style={styles.heading} accessibilityRole="header" maxFontSizeMultiplier={1.6}>{title}</Text>
         <Pressable onPress={onLink} accessibilityRole="link" accessibilityLabel={`${link}, ${title}`} style={styles.linkBtn}><Text style={styles.link}>{link}</Text></Pressable>
       </View>
       {children}
@@ -27,8 +27,8 @@ function Section({ title, link, onLink, children }: { title: string; link: strin
   );
 }
 
-export function FreshBarks({ open, capped }: { open: CityPost[]; capped: boolean }) {
-  const post = pickBark(open);
+export function FreshBarks({ open, capped, uid }: { open: CityPost[]; capped: boolean; uid: string }) {
+  const post = pickBark(open, uid);
   if (!post) return null;
   const tone = TAG_COLORS[TYPE_TONE[post.template]];
   const left = tagTime(post.expiresAtMs, Date.now());
@@ -97,8 +97,9 @@ export function NewToys({ uid, dogName }: { uid: string; dogName: string }) {
 
 const styles = StyleSheet.create({
   section: { marginTop: 20 },
-  headingRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12, minHeight: 32 },
-  heading: { fontFamily: fonts.display, fontSize: 22, color: colors.ink },
+  // Wraps at large text sizes, so "See all" drops under the title instead of off the edge.
+  headingRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', columnGap: 12, minHeight: 32 },
+  heading: { flexShrink: 1, fontFamily: fonts.display, fontSize: 22, color: colors.ink },
   linkBtn: { minHeight: 44, justifyContent: 'center' },
   link: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, textDecorationLine: 'underline' },
   card: { marginTop: 4, backgroundColor: colors.paper, borderRadius: 16, borderWidth: 2, borderColor: colors.ink, overflow: 'hidden' },

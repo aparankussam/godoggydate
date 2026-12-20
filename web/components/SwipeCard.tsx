@@ -242,7 +242,9 @@ const SwipeCard = forwardRef<SwipeCardHandle, Props>(function SwipeCard({
   const distanceLabel = getLocationLabel(dog);
   const hasScore = dog.compat.score > 0;
   // One quiet line of what the owner listed: play styles first, then a temperament word.
-  const vibeLine = [...(dog.playStyles ?? []).slice(0, 2), ...(dog.temperament ?? []).slice(0, 1).map(temperamentLabel)].map(plain).join(' · ');
+  // Play styles are stored lower-case ("explorer"), the temperament word is not: capitalise each, as the iPhone app does.
+  const vibeLine = [...(dog.playStyles ?? []).slice(0, 2), ...(dog.temperament ?? []).slice(0, 1).map(temperamentLabel)]
+    .map(plain).filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1)).join(' · ');
   const factsLine = [dog.breed, [ageLabel(dog.age), sizeLabel(dog.size), sexLabel(dog.sex)].filter(Boolean).join(' · ')]
     .filter(Boolean)
     .join('  ·  ');

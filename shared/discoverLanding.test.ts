@@ -60,12 +60,17 @@ test('barkle is played when solved or out of tries', () => {
 });
 
 const { pickBark, seeAllBarks, oneToy } = await import('./discoverLanding.ts');
-const p = (id: string, template: 'free_lend' | 'sitter_swap' | 'ask' | 'heads_up') => ({ id, template });
+const p = (id: string, template: 'free_lend' | 'sitter_swap' | 'ask' | 'heads_up', authorUid = 'them') => ({ id, template, authorUid });
 
 test('the bark shown asks for an answer, else the newest', () => {
-  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'sitter_swap'), p('3', 'ask')])?.id, '2');
-  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'heads_up')])?.id, '1');
-  assert.equal(pickBark([]), null);
+  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'sitter_swap'), p('3', 'ask')], 'me')?.id, '2');
+  assert.equal(pickBark([p('1', 'free_lend'), p('2', 'heads_up')], 'me')?.id, '1');
+  assert.equal(pickBark([], 'me'), null);
+});
+
+test('the bark shown is never the member\'s own', () => {
+  assert.equal(pickBark([p('1', 'ask', 'me'), p('2', 'free_lend')], 'me')?.id, '2');
+  assert.equal(pickBark([p('1', 'ask', 'me')], 'me'), null);
 });
 
 test('see all barks', () => {

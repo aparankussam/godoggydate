@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Animated, Image, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useReducedMotion } from 'react-native-reanimated';
 import * as ImagePicker from 'expo-image-picker';
 import { router } from 'expo-router';
 import * as Haptics from 'expo-haptics';
@@ -37,6 +38,7 @@ export default function AdventuresScreen() {
   const [sharing, setSharing] = useState(false);
   const passportRef = useRef<View>(null);
   const toast = useRef(new Animated.Value(0)).current;
+  const reduce = useReducedMotion();
 
   useEffect(() => {
     if (!dogId) return;
@@ -55,7 +57,10 @@ export default function AdventuresScreen() {
   function popToast() {
     toast.setValue(0);
     Animated.sequence([
-      Animated.spring(toast, { toValue: 1, friction: 5, useNativeDriver: true }),
+      // Reduce Motion: the toast appears in place instead of springing in.
+      reduce
+        ? Animated.timing(toast, { toValue: 1, duration: 0, useNativeDriver: true })
+        : Animated.spring(toast, { toValue: 1, friction: 5, useNativeDriver: true }),
       Animated.timing(toast, { toValue: 0, duration: 450, delay: 700, useNativeDriver: true }),
     ]).start();
   }
@@ -86,11 +91,9 @@ export default function AdventuresScreen() {
 
   async function pickProof(id: string, source: 'camera' | 'library') {
     try {
-      const perm = source === 'camera'
-        ? await ImagePicker.requestCameraPermissionsAsync()
-        : await ImagePicker.requestMediaLibraryPermissionsAsync();
-      if (!perm.granted) {
-        Alert.alert('Permission needed', `Allow ${source === 'camera' ? 'camera' : 'photo'} access to add your proof photo.`);
+      // Only the camera needs permission; the system photo picker needs none.
+      if (source === 'camera' && !(await ImagePicker.requestCameraPermissionsAsync()).granted) {
+        Alert.alert('Permission needed', 'Allow camera access to add your proof photo.');
         return;
       }
       const result = source === 'camera'

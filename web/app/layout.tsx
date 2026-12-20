@@ -1,9 +1,10 @@
+import { Suspense } from 'react';
 import type { Metadata } from 'next';
 import { Caveat, Chewy, Nunito } from 'next/font/google';
 import Script from 'next/script';
 import AnalyticsTracker from '../components/AnalyticsTracker';
 import ErrorReporter from '../components/ErrorReporter';
-import { absoluteUrl, siteUrl } from '../lib/site';
+import { absoluteUrl, PRIVATE_QUERY_PARAMS, siteUrl } from '../lib/site';
 import './globals.css';
 
 const chewy = Chewy({
@@ -79,13 +80,19 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
                 function gtag(){dataLayer.push(arguments);}
                 window.gtag = gtag;
                 gtag('js', new Date());
-                gtag('config', '${gaMeasurementId}', { send_page_view: false });
+                // Events before the first page view use this address too: no invite codes.
+                var here = new URL(location.href);
+                ${JSON.stringify(PRIVATE_QUERY_PARAMS)}.forEach(function (k) { here.searchParams.delete(k); });
+                gtag('config', '${gaMeasurementId}', { send_page_view: false, page_location: here.href });
               `}
             </Script>
           </>
         )}
         <Script src="https://accounts.google.com/gsi/client" strategy="afterInteractive" />
-        <AnalyticsTracker />
+        {/* useSearchParams needs a Suspense boundary, or every page renders on the client. */}
+        <Suspense fallback={null}>
+          <AnalyticsTracker />
+        </Suspense>
         <ErrorReporter />
         {children}
       </body>

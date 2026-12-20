@@ -77,8 +77,8 @@ interface AnalyticsBody {
   events?: Array<{ name?: string; params?: Record<string, unknown> }>;
 }
 
-function sanitizeParams(params: Record<string, unknown> = {}): Record<string, string | number> {
-  const entries = Object.entries(params)
+function sanitizeParams(params: unknown): Record<string, string | number> {
+  const entries = Object.entries(params && typeof params === 'object' ? params : {})
     .filter(([key, value]) =>
       /^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(key) &&
       (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean'))
@@ -135,13 +135,14 @@ export async function POST(request: Request) {
   }
 
   const body = await request.json().catch(() => null) as AnalyticsBody | null;
-  const clientId = body?.clientId?.trim();
+  // Shapes are checked, not trusted: odd input is a 400, never a crash.
+  const clientId = typeof body?.clientId === 'string' ? body.clientId.trim() : '';
   if (!clientId || !/^[a-zA-Z0-9._-]{8,64}$/.test(clientId)) {
     return NextResponse.json({ error: 'clientId required' }, { status: 400 });
   }
 
-  const events = (body?.events ?? [])
-    .filter((e) => typeof e.name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(e.name) && e.name.length <= MAX_EVENT_NAME)
+  const events = (Array.isArray(body?.events) ? body.events : [])
+    .filter((e) => !!e && typeof e === 'object' && typeof e.name === 'string' && /^[a-zA-Z][a-zA-Z0-9_]*$/.test(e.name) && e.name.length <= MAX_EVENT_NAME)
     .slice(0, 5)
     .map((e) => {
       const params = sanitizeParams(e.params);
@@ -168,7 +169,7 @@ export async function POST(request: Request) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           client_id: clientId,
-          ...(body?.userId && /^[a-zA-Z0-9._-]{1,64}$/.test(body.userId) ? { user_id: body.userId } : {}),
+          ...(typeof body?.userId === 'string' && /^[a-zA-Z0-9._-]{1,64}$/.test(body.userId) ? { user_id: body.userId } : {}),
           events,
         }),
       },

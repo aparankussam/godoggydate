@@ -26,11 +26,11 @@ import { getHouseholdDogsForUser, peekPendingHouseholdInvite, type HouseholdDog 
 import {
   hasAcceptedCurrentTerms,
   recordTermsAcceptance as writeTermsAcceptance,
-  rememberTermsAcceptedOnDevice,
 } from './account';
 import { startProgressSync, stopProgressSync } from './progressSync';
 import { removePushToken } from './push';
 import { cancelAllMedAlarms } from './medAlarms';
+import { isAppReviewId } from '../../shared/appReview';
 
 /** What the router needs to know to decide where a signed-in person belongs. */
 export interface SessionSnapshot {
@@ -251,7 +251,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     if (!current) return;
     acceptedUid.current = current.uid;
     setTermsAccepted(true);
-    void rememberTermsAcceptedOnDevice();
     // Best effort, like web: a failed write must not strand someone who just
     // signed in. The box was ticked before any sign-in button would work.
     await writeTermsAcceptance(current.uid).catch((error) => {
@@ -319,14 +318,18 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     await signOut(auth);
   }, [auth]);
 
-  const saveProfile = useCallback(async (nextProfile: SavedDogProfile) => {
+  const saveProfile = useCallback(async (edited: SavedDogProfile) => {
     if (!auth.currentUser) throw new Error('Not signed in');
+    // The App Review demo dog stays in its demo town (firestore.rules refuses a move).
+    const nextProfile = isAppReviewId(auth.currentUser.uid) && profile
+      ? { ...edited, city: profile.city, state: profile.state, location: profile.location, zip: profile.zip, lat: profile.lat, lng: profile.lng }
+      : edited;
     await saveUserDogProfile(auth.currentUser.uid, nextProfile);
     setProfile(nextProfile);
     const completed = isProfileComplete(nextProfile);
     trackEvent('profile_saved', { context: 'mobile', completed });
     if (completed) trackEvent('profile_completed', { context: 'mobile' });
-  }, [auth]);
+  }, [auth, profile]);
 
   const value = useMemo<SessionContextValue>(() => {
     const profileComplete = isProfileComplete(profile);

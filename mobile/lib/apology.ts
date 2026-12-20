@@ -8,6 +8,7 @@
 // a JOKE, written by AI in the dog's voice, never a sincere apology.
 
 import { getFirebase } from './firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface Apology {
   /** The body of the non-apology, in the dog's first-person voice. */
@@ -48,6 +49,7 @@ export async function requestApology(crime: string): Promise<Apology> {
 
   const base = webBase();
   if (!base) throw new Error('The apology writer is not configured for this build.');
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const res = await fetch(`${base}/api/ai/apology`, {
     method: 'POST',

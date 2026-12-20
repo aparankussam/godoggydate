@@ -10,6 +10,9 @@ import { StickerDog } from '../components/StickerBits';
 export const metadata: Metadata = {
   title: 'Page not found | GoDoggyDate',
   description: 'That page has wandered off. Head back to GoDoggyDate.',
+  // Not indexed, and not a copy of the home page (the root layout's canonical is '/').
+  robots: { index: false, follow: true },
+  alternates: { canonical: null },
 };
 
 export default function NotFound() {

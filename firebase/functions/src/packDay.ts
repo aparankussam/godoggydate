@@ -10,10 +10,10 @@
 // them in, rather than this file importing index.ts and creating a cycle.
 
 import * as functions from 'firebase-functions';
-import * as admin from 'firebase-admin';
 import { FieldValue } from 'firebase-admin/firestore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isStartTimeAllowed, START_WINDOW_MESSAGE } from './packDayWindow';
+import { sameReviewWorld } from './appReview';
 
 const MIN_CAPACITY = 4;
 const MAX_CAPACITY = 12;
@@ -278,8 +278,11 @@ export function makePackDayFunctions({ db, sendPushToUser, isBlockedEitherWay }:
     }
 
     const preview = await ref.get();
-    if (!preview.exists) throw new HttpsError('not-found', 'That Pack Day no longer exists.');
-    const hostUid = preview.data()!.hostUid as string;
+    const hostUid = preview.data()?.hostUid as string | undefined;
+    // The App Review demo world and real members never meet (./appReview.ts).
+    if (!preview.exists || !hostUid || !sameReviewWorld(uid, hostUid)) {
+      throw new HttpsError('not-found', 'That Pack Day no longer exists.');
+    }
     // Small-dog meetups (standing groups can set this) only take small dogs.
     if (preview.data()!.smallDogsOnly === true && dogSnap.data()?.size !== 'S') {
       throw new HttpsError('failed-precondition', 'This Pack Day is for small dogs only.');
@@ -303,6 +306,15 @@ export function makePackDayFunctions({ db, sendPushToUser, isBlockedEitherWay }:
       const control = await tx.get(ref.collection('chatControl').doc('state'));
       if (((control.data()?.removedUids as string[] | undefined) ?? []).includes(uid)) {
         throw new HttpsError('permission-denied', "You can't join this Pack Day.");
+      }
+      // Nor can someone the host removed from the standing group (./packGroups.ts)
+      // come back through one of its meetups.
+      const groupId = snap.data()!.groupId;
+      if (typeof groupId === 'string' && groupId) {
+        const group = await tx.get(db.doc(`packGroups/${groupId}`));
+        if (((group.data()?.removedUids as string[] | undefined) ?? []).includes(uid)) {
+          throw new HttpsError('permission-denied', "You can't join this Pack Day.");
+        }
       }
       const event = snap.data()!;
       const attendees = (event.attendeeUids as string[] | undefined) ?? [];

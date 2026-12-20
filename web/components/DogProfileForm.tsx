@@ -35,6 +35,7 @@ import { PROFILE_TEXT_LIMITS } from '../../shared/profileInput';
 import CoverPhotoEditor from './CoverPhotoEditor';
 import { useFoundingState } from '../lib/founding';
 import { temperamentLabel, sentenceCase } from '../../shared/temperament';
+import { AI_CONSENT_DECLINED_MESSAGE, ensureAiConsent } from '../lib/aiConsent';
 
 const SIZES: { value: 'S' | 'M' | 'L' | 'XL'; label: string }[] = [
   { value: 'S', label: 'Small' },
@@ -330,7 +331,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
   const [coverFocusX, setCoverFocusX] = useState<number>(50);
   const [coverFocusY, setCoverFocusY] = useState<number>(50);
   const [submitted, setSubmitted] = useState(false);
-  const [errors, setErrors] = useState<ValidationErrors>(EMPTY_ERRORS);
+  const [savedErrors, setErrors] = useState<ValidationErrors>(EMPTY_ERRORS);
   const [uploading, setUploading] = useState(false);
   // Why a picked file was skipped, and why a save attempt failed — neither
   // used to say anything, so a bad photo just vanished or "Save" did nothing.
@@ -607,6 +608,18 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
       return;
     }
 
+    let allowed: boolean;
+    try {
+      allowed = await ensureAiConsent();
+    } catch (error) {
+      setVibeCheckError(error instanceof Error ? error.message : 'Please try again.');
+      return;
+    }
+    if (!allowed) {
+      setVibeCheckError(AI_CONSENT_DECLINED_MESSAGE);
+      return;
+    }
+
     setVibeChecking(true);
     setVibeCheckError(null);
     try {
@@ -668,10 +681,12 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
       sex: !sex ? 'Required' : '',
       size: !size ? 'Required' : '',
       energy: energySource !== 'none' && Number.isFinite(energyLevel) ? '' : 'Drag the slider to set your dog’s energy',
-      zip: hasZip && !/^\d{5}(-\d{4})?$/.test(normalizeZipInput(zip)) ? "That ZIP doesn't smell right" : '',
-      // The city is saved even when a ZIP is given, so it's always checked.
-      city: !hasZip && !hasCity ? 'Enter a city or use ZIP' : contentFilterError(city),
-      state: !hasZip && hasCity && !hasState ? 'Select a state' : '',
+      // 00000 is ZIP-shaped but no real ZIP (the lowest in use is 00501).
+      zip: hasZip && !/^(?!00000)\d{5}(-\d{4})?$/.test(normalizeZipInput(zip)) ? "That ZIP doesn't smell right" : '',
+      // City and state are what other dogs find you by (the ZIP stays private),
+      // so both are needed even when a ZIP is given.
+      city: !hasCity ? 'Enter your city' : contentFilterError(city),
+      state: !hasState ? 'Select a state' : '',
       personality: temperament.length === 0 && playStyles.length === 0 ? 'Pick at least one' : '',
       bio: contentFilterError(bio),
       prompts: prompts.some((prompt) => contentFilterError(prompt.answer)) ? CONTENT_FILTER_MESSAGE : '',
@@ -769,7 +784,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
     energyLevel: energySource === 'none' ? undefined : energyLevel,
     temperament,
     playStyles,
-    city: zip.trim() || city,
+    city: city.trim() && usState.trim() ? city : '',
   });
   const progressPct = Math.round((completedCount / 9) * 100);
 
@@ -800,7 +815,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
   // Files, url === '' until submit) saw uploadedUrls.length === 0 and got
   // told their profile was incomplete at the exact moment it wasn't — an
   // orange progress bar, "Save Profile" instead of "Save & Start Swiping",
-  // and a "To unlock swiping, add:" heading over an empty list, since every
+  // and a "To start meeting dogs, add:" heading over an empty list, since every
   // other requirement was in fact met. Count every selected photo, local or
   // uploaded — the local ones upload for real on submit either way.
   const photosForCheck = Array(photos.length).fill('_placeholder_');
@@ -822,6 +837,13 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
     state: stateStr || undefined,
     zip: zipStr || undefined,
   });
+
+  // After a failed Save, an error goes as soon as its field passes, instead of
+  // staying red until the next Save. Never adds errors; Save still does that.
+  const nowValid = submitted ? getValidationErrors() : null;
+  const errors: ValidationErrors = nowValid
+    ? (Object.fromEntries(Object.entries(savedErrors).map(([key, message]) => [key, nowValid[key as keyof ValidationErrors] ? message : ''])) as ValidationErrors)
+    : savedErrors;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -958,7 +980,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
         <div className="mb-1.5 flex justify-between gap-2 text-xs font-semibold text-brown-light">
           <span>{completedCount}/9 sections complete</span>
           <span className={complete ? 'font-extrabold text-brown' : 'font-extrabold text-rose'}>
-            {complete ? '✓ Ready to swipe!' : `${progressPct}% — complete to unlock swipe`}
+            {complete ? '✓ Ready to meet dogs!' : `${progressPct}% — finish to start meeting dogs`}
           </span>
         </div>
         <div className="h-3 overflow-hidden rounded-full border-2 border-ink bg-cream-dark">
@@ -1025,6 +1047,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
             <input
               ref={fileInputRef}
               type="file"
+              aria-label="Add photos"
               accept="image/*"
               multiple
               onChange={handlePhotoFiles}
@@ -1345,20 +1368,17 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
           <div className="flex flex-col gap-2" role="group" aria-labelledby="dog-location-label">
             <input
               ref={zipRef}
-              aria-label="ZIP code"
+              aria-invalid={!!errors.zip}
+              aria-describedby={errors.zip ? 'dog-zip-error' : undefined}
+              aria-label="ZIP code (optional)"
               value={zip}
               onChange={(e) => setZip(e.target.value)}
               maxLength={PROFILE_TEXT_LIMITS.zip}
               inputMode="numeric"
-              placeholder="ZIP code"
+              placeholder="ZIP code (optional)"
               className="w-full rounded-xl border-2 border-ink bg-white px-4 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary"
             />
-            {errors.zip && <p className="-mt-1 text-xs text-red-500">{errors.zip}</p>}
-            <div className="flex items-center gap-2 text-xs text-brown-light">
-              <span className="h-0.5 flex-1 bg-ink/20" />
-              <span className="font-bold">or</span>
-              <span className="h-0.5 flex-1 bg-ink/20" />
-            </div>
+            {errors.zip && <p id="dog-zip-error" className="-mt-1 text-xs text-red-500">{errors.zip}</p>}
             <div className="flex gap-2">
               <input
               ref={locationRef}
@@ -1599,7 +1619,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
 
         {!complete && (
           <div className="rounded-2xl border-2 border-ink bg-cream-dark px-4 py-3 text-sm text-brown">
-            <p className="mb-1 font-extrabold">To unlock swiping, add:</p>
+            <p className="mb-1 font-extrabold">To start meeting dogs, add:</p>
             <ul className="space-y-0.5 text-xs font-semibold text-brown-mid">
               {photos.length < 3 && <li>• At least 3 photos ({photos.length}/3)</li>}
               {!name.trim() && <li>• Dog&apos;s name</li>}
@@ -1611,7 +1631,7 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
               {(temperament.length === 0 && playStyles.length === 0) && (
                 <li>• At least one temperament or play style</li>
               )}
-              {!zip.trim() && !(city.trim() && usState.trim()) && <li>• ZIP code or city + state</li>}
+              {!(city.trim() && usState.trim()) && <li>• City and state</li>}
             </ul>
           </div>
         )}

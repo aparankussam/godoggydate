@@ -10,6 +10,7 @@ import { getBlockedUserIds } from './blocks';
 import { deletePasses } from './matching';
 import { isExpiredSkip, skippedBackMessage } from '../../shared/skips';
 import { validRadius } from '../../shared/discoverLanding';
+import { sameReviewWorld } from '../../shared/appReview';
 import type { SavedDogProfile } from './auth';
 import type { DogProfile, CompatibilityResult } from '../../shared/types';
 
@@ -400,6 +401,8 @@ async function readCandidateDogs(currentUserId: string, viewer: ViewerPlace): Pr
   for (const snap of snaps) {
     for (const docSnap of snap.docs) {
       if (docSnap.id === currentUserId || byId.has(docSnap.id)) continue;
+      // The App Review demo world and real members never see each other (shared/appReview.ts).
+      if (!sameReviewWorld(currentUserId, docSnap.id)) continue;
       const candidate = toCandidate(docSnap.id, docSnap.data() as SavedDogProfile);
       if (candidate) byId.set(docSnap.id, candidate);
     }

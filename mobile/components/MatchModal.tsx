@@ -170,7 +170,7 @@ function MatchModalContent({
       <SkyBackground />
       <ScrollView
         style={{ flex: 1 }}
-        contentContainerStyle={styles.scroll}
+        contentContainerStyle={[styles.scroll, { paddingTop: Math.max(44, insets.top + 16) }]}
         showsVerticalScrollIndicator={false}
         accessibilityViewIsModal
       >
@@ -178,7 +178,9 @@ function MatchModalContent({
         <View style={styles.stampOuter} accessible accessibilityRole="header" accessibilityLabel={isBlocked ? 'You both said WOOF, read this first' : 'Mutual WOOF'}>
           <View style={styles.stampInner}>
             <PawIcon size={20} />
-            <Text style={styles.stampText} numberOfLines={1} adjustsFontSizeToFit>
+            {/* Fixed size: shrink-to-fit drew this tiny inside a plate already sized for it.
+                The plate is decoration with its own label, and the line below scales. */}
+            <Text style={styles.stampText} numberOfLines={1} maxFontSizeMultiplier={1}>
               {isBlocked ? 'READ FIRST' : 'MUTUAL WOOF'}
             </Text>
             <PawIcon size={20} />

@@ -32,6 +32,7 @@ const PROMPT_VERSION = 'v1';
 
 const MAX_PHOTOS = 3;
 const MAX_PHOTO_BYTES = 5 * 1024 * 1024; // 5MB per photo, pre-base64
+const MAX_BODY_BYTES = Math.ceil((MAX_PHOTOS * MAX_PHOTO_BYTES * 4) / 3) + 64 * 1024;
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
 
 const VALID_PLAY_STYLES: PlayStyle[] = [
@@ -126,7 +127,7 @@ async function loadStoredPhotoParts(uid: string): Promise<StoredPhotoResult> {
 
     let res: Response;
     try {
-      res = await fetch(trusted, { redirect: 'error' });
+      res = await fetch(trusted, { redirect: 'error', signal: AbortSignal.timeout(10_000) });
     } catch (error) {
       console.error('vibe-check: stored photo fetch failed', error);
       return storedPhotoFailure('Could not read your saved photos — try again', 502);
@@ -334,14 +335,20 @@ async function reserveVibeCheckSlot(uid: string, nowMs: number): Promise<{ ok: b
   });
 }
 
-// Give the per-user slot back when the shared daily budget turned the call away
-// before any model call, so the user isn't charged for it tomorrow.
-async function refundVibeCheckSlot(uid: string): Promise<void> {
+// Give the per-user slot back when the call was turned away before any model
+// call, so the member isn't charged a try. The cooldown is cleared only if it is
+// still this request's: a request that reserved since keeps its own.
+async function refundVibeCheckSlot(uid: string, reservedAtMs: number): Promise<void> {
+  const ref = getAdminDb().doc(`dogs/${uid}/vibeCheckState/state`);
   try {
-    await getAdminDb().doc(`dogs/${uid}/vibeCheckState/state`).set(
-      { lastAtMs: 0, dayCount: FieldValue.increment(-1) },
-      { merge: true },
-    );
+    await getAdminDb().runTransaction(async (tx) => {
+      const data = (await tx.get(ref)).data();
+      if (data?.dayKey !== new Date(reservedAtMs).toISOString().slice(0, 10)) return;
+      tx.set(ref, {
+        ...(data.lastAtMs === reservedAtMs ? { lastAtMs: 0 } : {}),
+        dayCount: FieldValue.increment(-1),
+      }, { merge: true });
+    });
   } catch {
     /* best effort */
   }
@@ -362,10 +369,10 @@ export async function POST(request: Request) {
     signInProvider = decoded.firebase?.sign_in_provider;
   } catch (error) {
     console.error('vibe-check auth failed', error);
-    return NextResponse.json({ error: 'Invalid Firebase ID token' }, { status: 401 });
+    return NextResponse.json({ error: 'Your sign-in has expired. Please sign out and back in, then try again.' }, { status: 401 });
   }
 
-  const denied = await guardAiRequest(signInProvider);
+  const denied = await guardAiRequest(signInProvider, uid);
   if (denied) return denied;
 
   const apiKey = process.env.GEMINI_API_KEY;
@@ -374,8 +381,15 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'Vibe Check is not configured yet' }, { status: 503 });
   }
 
+  // Bounded before reading: 3 photos at 5 MB as base64 (about 4/3), plus a little JSON.
+  const declared = Number(request.headers.get('content-length') ?? NaN);
+  if (!Number.isFinite(declared) || declared > MAX_BODY_BYTES) {
+    return NextResponse.json({ error: 'Those photos are too large. Try smaller ones.' }, { status: 413 });
+  }
+
   // Throttle before doing any expensive work so a burst can't drain the quota.
-  const slot = await reserveVibeCheckSlot(uid, Date.now());
+  const reservedAtMs = Date.now();
+  const slot = await reserveVibeCheckSlot(uid, reservedAtMs);
   if (!slot.ok) {
     return NextResponse.json(
       { error: 'You’re going a little fast — give it a few seconds and try again.' },
@@ -383,11 +397,18 @@ export async function POST(request: Request) {
     );
   }
 
+  // A request turned away before the model call gets its slot back, so a bad
+  // photo doesn't cost the member a try.
+  const refundAnd = async (response: NextResponse) => {
+    await refundVibeCheckSlot(uid, reservedAtMs);
+    return response;
+  };
+
   let body: VibeCheckRequestBody;
   try {
     body = await request.json();
   } catch {
-    return NextResponse.json({ error: 'Invalid request body' }, { status: 400 });
+    return refundAnd(NextResponse.json({ error: 'Invalid request body' }, { status: 400 }));
   }
 
   const imageParts: GeminiPart[] = [];
@@ -398,7 +419,7 @@ export async function POST(request: Request) {
     // them from the caller's own doc. See loadStoredPhotoParts.
     const loaded = await loadStoredPhotoParts(uid);
     if (loaded.error) {
-      return NextResponse.json({ error: loaded.error }, { status: loaded.status ?? 500 });
+      return refundAnd(NextResponse.json({ error: loaded.error }, { status: loaded.status ?? 500 }));
     }
     (imageParts as Array<Record<string, unknown>>).push(...loaded.parts);
     photoCount = loaded.count;
@@ -407,22 +428,22 @@ export async function POST(request: Request) {
     // as data URIs.
     const photos = Array.isArray(body?.photos) ? body.photos : [];
     if (photos.length === 0 || photos.length > MAX_PHOTOS) {
-      return NextResponse.json({ error: `Send 1-${MAX_PHOTOS} photos` }, { status: 400 });
+      return refundAnd(NextResponse.json({ error: `Send 1-${MAX_PHOTOS} photos` }, { status: 400 }));
     }
 
     for (const photo of photos) {
       const dataUri = photo?.dataUri;
       const match = typeof dataUri === 'string' ? dataUri.match(/^data:([^;]+);base64,(.+)$/) : null;
       if (!match) {
-        return NextResponse.json({ error: 'Each photo must be a base64 data URI' }, { status: 400 });
+        return refundAnd(NextResponse.json({ error: 'Each photo must be a base64 data URI' }, { status: 400 }));
       }
       const [, mimeType, base64Data] = match;
       if (!ALLOWED_MIME.has(mimeType)) {
-        return NextResponse.json({ error: `Unsupported photo type: ${mimeType}` }, { status: 400 });
+        return refundAnd(NextResponse.json({ error: `Unsupported photo type: ${mimeType}` }, { status: 400 }));
       }
       // Rough size check without decoding: base64 is ~4/3 the byte size.
       if (base64Data.length * 0.75 > MAX_PHOTO_BYTES) {
-        return NextResponse.json({ error: 'Photo too large (max 5MB each)' }, { status: 400 });
+        return refundAnd(NextResponse.json({ error: 'Photo too large (max 5MB each)' }, { status: 400 }));
       }
       // Gemini inline image part.
       (imageParts as Array<Record<string, unknown>>).push({
@@ -442,7 +463,7 @@ export async function POST(request: Request) {
   // check, the per-user slot, body validation and photo loading all come first.
   const budgetDenied = await claimAiBudget();
   if (budgetDenied) {
-    await refundVibeCheckSlot(uid);
+    await refundVibeCheckSlot(uid, reservedAtMs);
     return budgetDenied;
   }
 

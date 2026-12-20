@@ -8,7 +8,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 const HOLD_MS = 5000;
 const POSTER = '/brand/godoggydate-logo-cutout.webp';
 
-export default function AnimatedLogo({ className = '', autoPlay = true, loop = true }: { className?: string; autoPlay?: boolean; loop?: boolean }) {
+// `lazy`: fetch nothing until it scrolls into view (for a second copy lower on a page).
+export default function AnimatedLogo({ className = '', autoPlay = true, loop = true, lazy = false }: { className?: string; autoPlay?: boolean; loop?: boolean; lazy?: boolean }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const visible = useRef(false);
@@ -75,7 +76,7 @@ export default function AnimatedLogo({ className = '', autoPlay = true, loop = t
       poster={POSTER}
       muted
       playsInline
-      preload="auto"
+      preload={lazy ? 'none' : 'auto'}
       role="img"
       aria-label="GoDoggyDate"
       width={358}

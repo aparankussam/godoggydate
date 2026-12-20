@@ -104,7 +104,7 @@ async function loadDog(slug: string): Promise<{ uid: string; profile: SavedDogPr
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const result = await loadDog(params.slug);
-  if (!result) return { title: 'Dog not found — GoDoggyDate' };
+  if (!result) return { title: 'Dog not found — GoDoggyDate', robots: { index: false, follow: true }, alternates: { canonical: null } };
 
   const { profile } = result;
   const title = `${profile.name} on GoDoggyDate`;

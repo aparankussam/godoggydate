@@ -9,6 +9,7 @@
 // cadence.
 
 import { getFirebase } from '../shared/utils/firebase';
+import { requireAiConsent } from './aiConsent';
 
 export interface HumanReview {
   /** Benign, playful star score in [3.5, 5.0], stepped by 0.5. Not a real score. */
@@ -44,6 +45,7 @@ async function currentIdToken(): Promise<string> {
 
 /** Ask the server to write a fresh review of the owner. */
 export async function requestHumanReview(input: RequestHumanReviewInput = {}): Promise<HumanReview> {
+  await requireAiConsent();
   const idToken = await currentIdToken();
   const payload: Record<string, unknown> = {};
   const note = input.note?.trim();

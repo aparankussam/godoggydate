@@ -661,7 +661,8 @@ export default function AppPage() {
   }
 
   // ── Render ────────────────────────────────────────────────────────────────
-  const visibleDogs = activeFeed;
+  // Dogs already swiped this visit are out of the count too, as they are after a reload.
+  const visibleDogs = authUser ? activeFeed.filter((d) => !hasSwiped(authUser.uid, d.ownerId)) : activeFeed;
   const densityLine = describeDensity(deck, visibleDogs);
 
   const inRange = deck ? deck.inRangeCount - (authUser ? blockedSinceLoad(authUser.uid, deck) : 0) : 0;

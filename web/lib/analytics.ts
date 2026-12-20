@@ -1,5 +1,7 @@
 'use client';
 
+import { PRIVATE_QUERY_PARAMS } from './site';
+
 export type AnalyticsParams = Record<string, string | number | boolean | null | undefined>;
 
 const SESSION_PREFIX = 'godoggydate.analytics.';
@@ -37,10 +39,19 @@ export function trackEvent(name: string, params: AnalyticsParams = {}) {
   }
 }
 
-export function trackPageView(path: string) {
+export function withoutPrivateParams(url: string): string {
+  const parsed = new URL(url, 'https://relative.invalid');
+  PRIVATE_QUERY_PARAMS.forEach((name) => parsed.searchParams.delete(name));
+  const rest = `${parsed.pathname}${parsed.search}${parsed.hash}`;
+  return parsed.origin === 'https://relative.invalid' ? rest : `${parsed.origin}${rest}`;
+}
+
+export function trackPageView(rawPath: string) {
   const measurementId = getMeasurementId();
-  const page_location =
-    typeof window !== 'undefined' ? window.location.href : path;
+  const path = withoutPrivateParams(rawPath);
+  const page_location = withoutPrivateParams(
+    typeof window !== 'undefined' ? window.location.href : rawPath,
+  );
 
   if (typeof window.gtag === 'function' && measurementId) {
     window.gtag('config', measurementId, {

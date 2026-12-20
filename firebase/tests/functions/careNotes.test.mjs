@@ -18,7 +18,8 @@ after(() => app.delete());
 test('deleting an account deletes its care notes, and a dry run does not', async () => {
   const uid = randomUUID();
   const sheet = db.doc(`dogs/${uid}/careNotes/sheet`);
-  await db.doc(`dogs/${uid}`).set({ name: 'Mochi' });
+  // Numbered, so onDogProfileFounding leaves it be: a dog with no sign-in account is deleted as an orphan, which raced this test.
+  await db.doc(`dogs/${uid}`).set({ name: 'Mochi', foundingPackNumber: 1 });
   await sheet.set({ vet: 'Dr. K, 555-0100' });
   const deps = { db, bucket: { deleteFiles: async () => {} }, cleanupPackDays: async () => {} };
   await deleteUserData(deps, uid, { dryRun: true });

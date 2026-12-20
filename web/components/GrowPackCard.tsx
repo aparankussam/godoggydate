@@ -11,6 +11,7 @@ import { getUserDogProfile } from '../lib/auth';
 import type { SavedDogProfile } from '../lib/auth';
 import { DEFAULT_DISCOVER_RADIUS_MILES, DISCOVER_RADIUS_OPTIONS, loadDiscoverDeck } from '../lib/discover';
 import { listUpcomingPackDays } from '../lib/packDay';
+import { getBlockedUserIds } from '../lib/blocks';
 import { formatPackDayWhen, type PackDay } from '../../shared/packDay';
 import { toFullProfile } from '../../shared/profile';
 import { trackEvent } from '../lib/analytics';
@@ -51,8 +52,11 @@ export default function GrowPackCard({ uid }: { uid: string }) {
         })
         .catch(() => { /* the swipe line just stays out */ });
       const here = saved.city?.trim().toLowerCase();
-      listUpcomingPackDays()
-        .then((list) => { if (active) setPackDay(list.find((e) => !here || e.city.trim().toLowerCase() === here) ?? null); })
+      // Same as the Pack tab: never promote a Pack Day hosted by someone blocked either way.
+      Promise.all([listUpcomingPackDays(), getBlockedUserIds(uid).catch(() => new Set<string>())])
+        .then(([list, blocked]) => {
+          if (active) setPackDay(list.find((e) => !blocked.has(e.hostUid) && (!here || e.city.trim().toLowerCase() === here)) ?? null);
+        })
         .catch(() => { if (active) setPackDay(null); });
     })();
     return () => { active = false; };

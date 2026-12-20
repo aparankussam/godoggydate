@@ -6,6 +6,7 @@
 
 import { useRef, useState } from 'react';
 import { getFirebase } from '../shared/utils/firebase';
+import { LOST_LIMITS } from '../../shared/lostDog';
 
 type Pin = { lat: number; lng: number } | null;
 
@@ -45,8 +46,17 @@ export default function LostSightingForm({ alertId, dogName }: { alertId: string
     setBusy(true);
     setError('');
     const form = new FormData(e.currentTarget);
+    // Said here, before a slow upload the server would only refuse.
+    const photo = form.get('photo');
+    if (photo instanceof File && photo.size > LOST_LIMITS.photoBytes) {
+      setError(`That photo is too large. Please pick one under ${Math.round(LOST_LIMITS.photoBytes / 1024 / 1024)} MB.`);
+      setBusy(false);
+      return;
+    }
     form.set('alertId', alertId);
-    form.set('t', String(startedAt.current));
+    // How long the form was open: a difference on the finder's own clock, so a
+    // phone clock that's off doesn't matter.
+    form.set('t', String(Date.now() - startedAt.current));
     if (pin) { form.set('lat', String(pin.lat)); form.set('lng', String(pin.lng)); }
     try {
       const res = await fetch('/api/lost/sighting', { method: 'POST', headers: await signedInHeaders(), body: form });

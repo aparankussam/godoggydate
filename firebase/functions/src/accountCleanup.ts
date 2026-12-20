@@ -55,6 +55,9 @@ export interface AccountCleanupReport {
   lostAlerts: number;
   /** Their messages in Pack Day chats. */
   packDayMessages: number;
+  /** Their check-ins, "helping look" marks and Pack Day chat mutes/removals on others' things. */
+  traces: number;
+  /** Other people's blocks of this person. */
   /** Steps that failed but did not stop the rest (missing index, etc.). */
   warnings: string[];
 }
@@ -98,6 +101,7 @@ export async function deleteUserData(
     invites: 0,
     lostAlerts: 0,
     packDayMessages: 0,
+    traces: 0,
     warnings: [],
   };
   const warn = (step: string, error: unknown) => {
@@ -267,9 +271,49 @@ export async function deleteUserData(
     warn('could not remove gifted names', error);
   }
 
+  // Traces on other people's things that still carry this uid. Collection
+  // group queries (need the checkins.uid and chatControl mutedUids/removedUids
+  // COLLECTION_GROUP indexes).
+  try {
+    const checkins = await db.collectionGroup('checkins').where('uid', '==', uid).get();
+    report.traces += checkins.size;
+    if (!dryRun) await deleteRefs(db, checkins.docs.map((d) => d.ref));
+    for (const field of ['mutedUids', 'removedUids']) {
+      const controls = await db.collectionGroup('chatControl').where(field, 'array-contains', uid).get();
+      report.traces += controls.size;
+      if (dryRun) continue;
+      for (const d of controls.docs) {
+        await db.runTransaction(async (tx) => {
+          const list = (await tx.get(d.ref)).data()?.[field];
+          if (Array.isArray(list)) tx.update(d.ref, { [field]: list.filter((id: unknown) => id !== uid) });
+        });
+      }
+    }
+  } catch (error) {
+    warn('could not clear Pack Day check-ins and chat lists', error);
+  }
+  // "I'm helping look" marks: lostAlerts/{id}/helpers/{uid} holds only a
+  // timestamp, so there is no field to query by.
+  // shortcut: reads one helper doc per lost alert ever posted; give helper docs a uid field and a collection-group index past ~10k alerts.
+  try {
+    const alerts = await db.collection('lostAlerts').select().get();
+    const refs = alerts.docs.map((d) => d.ref.collection('helpers').doc(uid));
+    for (let i = 0; i < refs.length; i += 300) {
+      const found = (await db.getAll(...refs.slice(i, i + 300))).filter((h) => h.exists).map((h) => h.ref);
+      report.traces += found.length;
+      if (!dryRun) await deleteRefs(db, found);
+    }
+  } catch (error) {
+    warn('could not clear lost-dog helping marks', error);
+  }
+
   if (!dryRun) {
     await db.recursiveDelete(db.doc(`swipes/${uid}`));
-    await db.recursiveDelete(db.doc(`blocks/${uid}`));
+    // Only this person's own blocks. Other people's blocks of them, and the
+    // blockedBy mirror, stay: the same uid can come back (an admin re-enables a
+    // --keep-disabled account, or a deletion stops before deleteUser), and
+    // every block must still hold then.
+    await db.recursiveDelete(db.collection(`blocks/${uid}/blocked`));
     await db.recursiveDelete(db.doc(`users/${uid}`));
     // recursiveDelete, not delete(): a plain delete removed the dog document
     // but ORPHANED its subcollections. dogs/{uid}/reminders holds medication,

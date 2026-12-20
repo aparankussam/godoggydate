@@ -13,7 +13,10 @@ service firebase.storage {
     // anonymous account shouldn't be able to host files at a public link.
     function isRealAccount() {
       return isSignedIn()
-          && request.auth.token.firebase.sign_in_provider in ['google.com', 'apple.com'];
+          && (request.auth.token.firebase.sign_in_provider in ['google.com', 'apple.com']
+              // The App Review demo account: a server-minted custom token (firestore.rules).
+              || (request.auth.token.firebase.sign_in_provider == 'custom'
+                  && request.auth.uid.matches('appreview_.*')));
     }
 
     // An explicit list rather than image/.*, which would admit SVG (scriptable).

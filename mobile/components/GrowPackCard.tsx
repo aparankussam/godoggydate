@@ -11,6 +11,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { colors, fonts, radius } from '../constants/theme';
 import { fetchDiscoverFeed, loadDiscoverRadius } from '../lib/discover';
 import { listUpcomingPackDays } from '../lib/packDay';
+import { getBlockedUserIds } from '../lib/blocks';
 import { formatPackDayWhen, type PackDay } from '../../shared/packDay';
 import { trackEvent } from '../lib/analytics';
 import type { SavedDogProfile } from '../lib/profile';
@@ -43,11 +44,12 @@ export default function GrowPackCard({ uid, profile }: { uid: string; profile: S
         if (active) setFeed(null); // the swipe line just stays out
       }
     })();
-    listUpcomingPackDays()
-      .then((list) => {
+    // Same as the Pack tab: never promote a Pack Day hosted by someone blocked either way.
+    Promise.all([listUpcomingPackDays(), getBlockedUserIds(uid).catch(() => new Set<string>())])
+      .then(([list, blocked]) => {
         if (!active) return;
         const here = city.toLowerCase();
-        setPackDay(list.find((e) => !here || e.city.trim().toLowerCase() === here) ?? null);
+        setPackDay(list.find((e) => !blocked.has(e.hostUid) && (!here || e.city.trim().toLowerCase() === here)) ?? null);
       })
       .catch(() => { if (active) setPackDay(null); });
     return () => { active = false; };

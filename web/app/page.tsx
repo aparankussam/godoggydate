@@ -314,7 +314,7 @@ export default function HomePage() {
       <section className="bg-brown py-16">
         <div className="max-w-2xl mx-auto px-6 text-center">
           <div className="mx-auto mb-6 max-w-[300px]">
-            <AnimatedLogo />
+            <AnimatedLogo lazy />
           </div>
           <h2 className="font-display text-4xl text-paper mb-8">
             Start with who your dog is

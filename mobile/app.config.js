@@ -85,12 +85,16 @@ module.exports = {
         {
           locationWhenInUsePermission:
             'GoDoggyDate uses your location to show dogs near you, mark lost dog sightings and check in to Pack Days.',
+          // While-in-use only: no "Always" strings for App Review to ask about.
+          locationAlwaysAndWhenInUsePermission: false,
+          locationAlwaysPermission: false,
         },
       ],
       [
         '@stripe/stripe-react-native',
         {
-          merchantIdentifier: 'merchant.com.godoggydate.app',
+          // No merchantIdentifier: nothing is sold in the iPhone app, so it
+          // carries no Apple Pay entitlement.
           enableGooglePay: false,
         },
       ],

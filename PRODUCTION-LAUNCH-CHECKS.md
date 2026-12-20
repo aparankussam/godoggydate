@@ -110,7 +110,7 @@ Banning or removing a user (moderators):
 Account deletion (in-app "Delete account"):
 
 - `deleteAccount` revokes the person's refresh tokens first, then cancels their Stripe subscriptions if they have one on record (`users/{uid}/private/entitlements.pro`; skipped quietly when there is none; if Stripe can't be reached or refuses, the ops channel is alerted with the subscription id so they aren't billed), then removes their data (the module above) and finally the Auth user. It now needs the `STRIPE_SECRET_KEY` and `OPS_ALERT_WEBHOOK_URL` secrets bound, like `stripeWebhook`; both already have to exist for deploys.
-- **Apple token revocation is NOT done** and can't be faked. App Store Review expects that deleting an account for someone who signed in with Apple also revokes their Sign in with Apple token (guideline 5.1.1(v)). The Apple ID of a deleted account therefore still lists GoDoggyDate under "Sign in with Apple" until it is done. To enable it the owner must provide: (1) a Sign in with Apple **private key** (.p8) with its Key ID, plus the Apple **Team ID** and the **Services ID** (Apple Developer → Certificates, Identifiers & Profiles → Keys); (2) enter them in Firebase console → Authentication → Sign-in method → Apple (the "OAuth code flow configuration"), so Firebase can exchange the authorization code from a sign-in for a revocable token. After that the apps (or `deleteAccount`) still need a code change to supply the authorization code and call Firebase's token-revocation API. Until then, tell anyone who asks that they can remove GoDoggyDate from their Apple ID settings themselves.
+- **Apple token revocation** (guideline 5.1.1(v)): both apps revoke the member's Sign in with Apple token before deleting an Apple account. The iPhone app gets a fresh authorization code from Apple and calls Identity Toolkit's `accounts:revokeToken` (`mobile/lib/account.ts`); the website re-signs in with Apple in a popup and calls Firebase's `revokeAccessToken` (`web/lib/account.ts`). Both are best effort: deletion always goes ahead, and a failed revocation is logged and sent as the analytics event `apple_revoke_failed`. **It only works once the owner sets up the Apple provider's OAuth code flow**: a Sign in with Apple private key (.p8) with its Key ID, plus the Apple Team ID and the Services ID (Apple Developer → Certificates, Identifiers & Profiles → Keys), entered in Firebase console → Authentication → Sign-in method → Apple. Until then every revocation fails (watch for `apple_revoke_failed`). After setting it up, test it on a real iPhone with a real Apple ID: delete the account, then check that GoDoggyDate is gone from Settings → Apple ID → Sign in with Apple.
 
 Content filter (chat messages, dog profiles, Pack Day text):
 
@@ -182,3 +182,21 @@ New data in this release:
 - Firestore: `cityPosts/{id}/cityReplies`, `cityChats` (with `messages`), `cityQuotas` (server only), `newSpots`.
 - Storage: `cityPosts/{uid}/` (post photos: clients create only; the server deletes them with the post or the account) and `reportEvidence/{postId}/` (a reported post's photo; no client access, no download token).
 - Retention: nothing deletes `reportEvidence/` or `safetyEvidence/` automatically, including post deletion and account deletion. Remove them by hand once a report no longer needs them.
+
+## App Review sign-in
+
+The App Review notes give Apple a code that opens a sealed demo account (`shared/appReview.ts`,
+`docs/superpowers/specs/2026-12-16-app-review-sign-in-design.md`). The demo dogs live in the made-up
+town of Barkhaven, NV, and real members never see them.
+
+1. Set the code on Vercel (production) without printing it, then redeploy:
+   `openssl rand -hex 12 | vercel env add APP_REVIEW_CODE production`
+2. Read it back for the review notes: `vercel env pull --environment=production /tmp/prod.env`,
+   copy `APP_REVIEW_CODE`, then delete `/tmp/prod.env`. Never commit it: the repository is public.
+3. Check it on a TestFlight build: tick the 18+ box, tap "App Review sign-in", enter the code.
+   Pretzel's profile, two dogs to meet, a match with Juniper, two Barkhaven posts and a Pack Day appear.
+4. Review notes: give the code and say it opens a demo account in a sample town, so no real members are shown.
+5. Off switch: `vercel env rm APP_REVIEW_CODE production` and redeploy. The sign-in then answers 503.
+   That only stops new sign-ins: a phone already signed in stays signed in. To sign those out too,
+   delete the `appreview_reviewer` user in Firebase console → Authentication (it is rebuilt on the
+   next review sign-in, if the code is set again). Its last session lasts up to an hour.
