@@ -11,9 +11,9 @@ import { fileURLToPath } from 'node:url';
 
 const WEB = fileURLToPath(new URL('../web/', import.meta.url));
 const SIGNED_OUT_WORDS = /Sign up free|Sign up|Sign in|Get started|Log in/;
-// Uses the shared signed-in aware link, reads the auth state itself, or shows its
-// signed-out words through BusinessGate, which reads the session.
-const KNOWS_WHO = /AppLink|onAuthStateChanged|BusinessGate/;
+// Uses the shared signed-in aware link, reads the auth state itself, or renders
+// <BusinessGate>, which reads the session (importing it from there doesn't count).
+const KNOWS_WHO = /AppLink|onAuthStateChanged|<BusinessGate/;
 // Only ever shown to signed-out visitors, so their wording is right as is.
 const SIGNED_OUT_ONLY = new Set(['components/AuthModal.tsx', 'components/SignInGate.tsx']);
 // Only ever shown to someone signed in; its "Sign in" is a step they do later in the home-screen app.
