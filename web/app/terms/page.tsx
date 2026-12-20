@@ -44,6 +44,7 @@ export default function TermsPage() {
             <li>Keep your dog under control, and we suggest a public, populated place for a first meeting.</li>
             <li>Be respectful. Harassment, spam, unsafe behavior or misrepresenting your dog can get you removed.</li>
             <li>GoDoggyDate is free during early access. Founding Member is a limited, numbered status, and a paid one is fully refundable within 30 days, or if GoDoggyDate shuts down in its first year.</li>
+            <li>A business can list itself here. We review each listing, and we don&apos;t vouch for any business or its services.</li>
             <li>Our liability is limited, and Michigan law applies. The details are below.</li>
           </ul>
           <p className="mt-2 text-xs text-brown-light">
@@ -71,6 +72,8 @@ export default function TermsPage() {
           <p>Use the service respectfully. Harassment, spam, unsafe conduct, or misrepresenting your dog&apos;s vaccination status or temperament may lead to suspension or removal from the platform, at GoDoggyDate&apos;s discretion and without notice.</p>
 
           <p><strong className="text-brown">Reporting safety concerns:</strong> if a meetup goes wrong or you have safety concerns about another user, use the in-app Report/Block feature and, for any injury or emergency, contact local emergency services and animal control directly — GoDoggyDate is not a substitute for either.</p>
+
+          <p id="business-listings" className="scroll-mt-6"><strong className="text-brown">Business listings:</strong> a business can ask to be listed on GoDoggyDate. If you list one, you confirm that you are authorised to act for it, that what you enter (its name, contact details, services, prices, hours and team names) is accurate, and that you will keep it up to date. We review every listing before it appears, and we may decline, pause or remove a listing at any time. A listing is not an endorsement: GoDoggyDate does not verify any business, its licences or insurance, or the quality or safety of its services, and is not a party to any service a business provides.</p>
 
           <p><strong className="text-brown">What&apos;s for sale:</strong> GoDoggyDate is free to use during early access, including chat. Founding Member is a numbered status limited to {FOUNDING_TOTAL} members in total. The first {FOUNDING_FREE_SPOTS} dogs with a profile receive it free. After that it is a one-time $39 purchase, limited to the next {FOUNDING_PAID_SPOTS} members (#{FOUNDING_FREE_SPOTS + 1}–{FOUNDING_TOTAL}), and then Founding Member closes for good. Whether free or paid, it includes every future Pro feature at no extra cost for as long as GoDoggyDate operates. Pro features are not live yet. AI features keep fair daily limits, for Founding Members too, and future paid services are not included. Founding Member is not a guarantee that the service will continue. Features and pricing may change during early access. Any future subscription will show its price and renewal terms before you pay.</p>
 
