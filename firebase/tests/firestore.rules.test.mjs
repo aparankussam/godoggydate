@@ -1422,3 +1422,58 @@ describe('packGroups', () => {
     await assertFails(setDoc(doc(google('a'), 'packGroups/g1/messages/m1'), { text: 'hi' }));
   });
 });
+
+// ── Business booking: businesses, bookings, admins ───────────────────────────
+describe('business booking', () => {
+  // A listing holds no account id. Who manages it is businessManagers/{uid}: { businessId }, one per account.
+  const biz = (status, over = {}) => ({ name: 'Paws Test Grooming', status, ...over });
+  beforeEach(() => seed(async (db) => {
+    await setDoc(doc(db, 'businesses/live1'), biz('live')); await setDoc(doc(db, 'businesses/pend1'), biz('pending'));
+    await setDoc(doc(db, 'businesses/pend2'), biz('pending')); await setDoc(doc(db, 'businesses/susp1'), biz('suspended'));
+    await setDoc(doc(db, 'businesses/rej1'), biz('rejected')); await setDoc(doc(db, 'businesses/pend1/private/signup'), { name: 'Dana' });
+    for (const [uid, businessId] of [['m', 'pend1'], ['ms', 'susp1'], ['mr', 'rej1'], ['ml', 'live1']]) await setDoc(doc(db, `businessManagers/${uid}`), { businessId, createdAtMs: 1 });
+    await setDoc(doc(db, 'bookings/b1'), { businessId: 'live1', ownerUid: 'o', dogId: 'o' }); await setDoc(doc(db, 'admins/f'), { grantedAtMs: 1 });
+  }));
+  it('a member reads a live business and can list the live ones, and nothing else', async () => {
+    await assertSucceeds(getDoc(doc(google('o'), 'businesses/live1'))); await assertFails(getDoc(doc(google('o'), 'businesses/pend1')));
+    await assertFails(getDoc(doc(signedOut(), 'businesses/live1')));
+    const live = await assertSucceeds(getDocs(query(collection(google('o'), 'businesses'), where('status', '==', 'live'))));
+    assert.deepEqual(live.docs.map((d) => d.id), ['live1']);
+    await assertFails(getDocs(query(collection(signedOut(), 'businesses'), where('status', '==', 'live'))));
+    // The collection holds pending businesses, so an unfiltered list is refused.
+    await assertFails(getDocs(collection(google('o'), 'businesses')));
+    await assertFails(getDocs(query(collection(google('o'), 'businesses'), where('status', '==', 'pending'))));
+  });
+  it('a manager reads their own business, whatever its status, and no other', async () => {
+    for (const [who, id] of [['m', 'pend1'], ['ms', 'susp1'], ['mr', 'rej1'], ['ml', 'live1']]) await assertSucceeds(getDoc(doc(google(who), `businesses/${id}`)));
+    // A pointer to business X does not open business Y.
+    await assertFails(getDoc(doc(google('m'), 'businesses/pend2'))); await assertFails(getDoc(doc(google('m'), 'businesses/susp1')));
+    await assertFails(getDoc(doc(google('ms'), 'businesses/pend1')));
+    await assertFails(getDocs(query(collection(google('m'), 'businesses'), where('status', '==', 'pending'))));
+  });
+  it('an account with no pointer cannot read a pending, suspended or rejected business', async () => {
+    for (const id of ['pend1', 'susp1', 'rej1']) await assertFails(getDoc(doc(google('nobody'), `businesses/${id}`)));
+    await assertFails(getDoc(doc(signedOut(), 'businesses/pend1')));
+  });
+  it('a pointer is readable by its own account only, and written by nobody', async () => {
+    await assertSucceeds(getDoc(doc(google('m'), 'businessManagers/m')));
+    await assertFails(getDoc(doc(google('o'), 'businessManagers/m'))); await assertFails(getDoc(doc(signedOut(), 'businessManagers/m')));
+    await assertFails(getDocs(collection(google('o'), 'businessManagers'))); await assertFails(getDocs(collection(google('m'), 'businessManagers')));
+    await assertFails(getDocs(query(collection(google('m'), 'businessManagers'), where('businessId', '==', 'pend1'))));
+    // Not even to claim a business, or to change or drop your own pointer.
+    await assertFails(setDoc(doc(google('o'), 'businessManagers/o'), { businessId: 'pend1', createdAtMs: 1 }));
+    await assertFails(setDoc(doc(google('m'), 'businessManagers/m'), { businessId: 'pend2', createdAtMs: 1 }));
+    await assertFails(updateDoc(doc(google('m'), 'businessManagers/m'), { businessId: 'pend2' })); await assertFails(deleteDoc(doc(google('m'), 'businessManagers/m')));
+  });
+  it('nobody reads bookings, admins or the sign-up record from a client', async () => {
+    for (const who of ['o', 'm', 'f']) for (const path of ['bookings/b1', 'admins/f', 'businesses/pend1/private/signup'])
+      await assertFails(getDoc(doc(google(who), path)));
+    await assertFails(getDocs(query(collection(google('o'), 'bookings'), where('ownerUid', '==', 'o'))));
+  });
+  it('nobody writes any of them from a client', async () => {
+    await assertFails(updateDoc(doc(google('m'), 'businesses/pend1'), { status: 'live' }));
+    await assertFails(setDoc(doc(google('m'), 'businesses/new1'), biz('live')));
+    await assertFails(setDoc(doc(google('o'), 'bookings/b2'), { ownerUid: 'o' })); await assertFails(updateDoc(doc(google('o'), 'bookings/b1'), { status: 'confirmed' }));
+    await assertFails(setDoc(doc(google('o'), 'admins/o'), { grantedAtMs: 1 })); await assertFails(deleteDoc(doc(google('f'), 'admins/f')));
+  });
+});

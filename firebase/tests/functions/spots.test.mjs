@@ -927,3 +927,16 @@ describe('through the functions emulator', () => {
     assert.equal(evidence?.howlReply?.text, 'Reported words');
   });
 });
+
+describe('a business listing itself', () => {
+  test('verifyPlace returns the ids of a business and refuses anything else', async () => {
+    const p = business(); assert.ok((await server.verifyPlace({ placeId: p.id })).ids.includes(p.id));
+    await refuses(server.verifyPlace({ placeId: bareAddress().id }), 'failed-precondition');
+  });
+  test('linkBusinessSpot makes a spot once, spends no quota and respects a take-down', async () => {
+    const a = await server.linkBusinessSpot('groomer', 'testville-tx', ['L1']), b = await server.linkBusinessSpot('groomer', 'testville-tx', ['L1']);
+    assert.equal(a.spotId, b.spotId); assert.equal((await read(`spots/${a.spotId}`)).wags, 0);
+    await seed('spotAliases/groomer__L2', { removed: true });
+    assert.deepEqual(await server.linkBusinessSpot('groomer', 'testville-tx', ['L2']), { removed: true });
+  });
+});

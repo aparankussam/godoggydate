@@ -172,42 +172,61 @@ export function makeSpotFunctions(deps: SpotDeps) {
 
   const aliasRef = (category: PlaceCategory, placeId: string) => db.doc(`spotAliases/${category}__${encodeURIComponent(placeId)}`);
 
-  /** Adds the member's city, which spends a suggestion, and any ids not seen before,
-   *  to a spot read in `tx` along with their quota. */
+  /** Whose quota a new city is charged to: a member, with their quota doc read in the same transaction. */
+  type Payer = { uid: string; quota: FirebaseFirestore.DocumentSnapshot };
+
+  /** Adds the city, which spends the payer's suggestion, and any ids not seen before,
+   *  to a spot read in `tx`. No payer, no charge (a business listing itself). */
   function joinSpot(
-    tx: FirebaseFirestore.Transaction, spot: FirebaseFirestore.DocumentSnapshot, quota: FirebaseFirestore.DocumentSnapshot,
-    uid: string, cityKey: string, ids: string[] = [],
+    tx: FirebaseFirestore.Transaction, spot: FirebaseFirestore.DocumentSnapshot, payer: Payer | null, cityKey: string, ids: string[] = [],
   ) {
     const cityKeys: string[] = spot.get('cityKeys') ?? [];
     const placeIds: string[] = spot.get('placeIds') ?? [];
     const added = ids.filter((id) => !placeIds.includes(id));
     const newCity = addsCity(cityKeys, cityKey);
-    if (newCity) spend(tx, quota, uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
+    if (newCity && payer) spend(tx, payer.quota, payer.uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
     if (newCity || added.length) {
       tx.update(spot.ref, { cityKeys: newCity ? [...cityKeys, cityKey] : cityKeys, placeIds: [...placeIds, ...added] });
     }
   }
 
-  async function saveSpot(uid: string, category: PlaceCategory, cityKey: string, found: VerifiedPlace) {
+  /** Finds or makes the spot for `found`; `uid` pays for it, or nobody does. A taken-down id makes no spot. */
+  async function saveSpot(uid: string | null, category: PlaceCategory, cityKey: string, ids: string[]) {
     return db.runTransaction(async (tx) => {
-      const aliases = await tx.getAll(...found.ids.map((id) => aliasRef(category, id)));
-      aliases.forEach(assertNotRemoved);
+      const aliases = await tx.getAll(...ids.map((id) => aliasRef(category, id)));
+      if (aliases.some((a) => a.get('removed'))) return { removed: true as const };
       const knownId = aliases.find((a) => a.exists)?.get('spotId') as string | undefined;
       const known = knownId ? await tx.get(db.doc(`spots/${knownId}`)) : null;
-      const quota = await tx.get(quotaRef(uid));
+      const payer = uid ? { uid, quota: await tx.get(quotaRef(uid)) } : null;
       const spotRef = known?.exists ? known.ref : db.collection('spots').doc();
       if (known?.exists) {
-        joinSpot(tx, known, quota, uid, cityKey, found.ids);
+        joinSpot(tx, known, payer, cityKey, ids);
       } else {
-        spend(tx, quota, uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
+        if (payer) spend(tx, payer.quota, payer.uid, 'spotSuggestions', SPOT_DAILY_LIMITS.suggestions);
         tx.set(spotRef, {
-          id: spotRef.id, category, placeIds: found.ids, cityKeys: [cityKey], wags: 0, growls: 0, score: 0, howls: 0,
+          id: spotRef.id, category, placeIds: ids, cityKeys: [cityKey], wags: 0, growls: 0, score: 0, howls: 0,
           createdAtMs: Date.now(),
         });
       }
       aliases.forEach((a) => { if (!a.exists || !known?.exists) tx.set(a.ref, { spotId: spotRef.id }); });
       return { spotId: spotRef.id, exists: known?.exists === true };
     });
+  }
+
+  /** Asks Apple about a picked business and refuses anything that isn't one. */
+  async function lookupBusiness(what: string, pick: ReturnType<typeof parsePick>): Promise<VerifiedPlace> {
+    const found = await askApple(what, () => apple.lookupBusiness(pick, countAppleCall));
+    if (!found) throw new HttpsError('failed-precondition', NOT_A_BUSINESS);
+    return found;
+  }
+
+  /** For a business signing itself up: what Apple knows of the pick, counted against the team's day. */
+  const verifyPlace = (data: unknown) => lookupBusiness('verifyPlace', parsePick(data as Parameters<typeof parsePick>[0]));
+
+  /** The spot for a business's own listing: spends no member quota, never resets counts. */
+  async function linkBusinessSpot(category: PlaceCategory, cityKey: string, placeIds: string[]): Promise<{ spotId: string } | { removed: true }> {
+    const saved = await saveSpot(null, category, cityKey, placeIds);
+    return 'removed' in saved ? saved : { spotId: saved.spotId };
   }
 
   const suggestSpot = functions.runWith({ secrets: (deps.appleSecrets ?? []).map((s) => s.name) }).https.onCall(async (data, context) => {
@@ -223,14 +242,15 @@ export function makeSpotFunctions(deps: SpotDeps) {
       const spotId = alias.get('spotId') as string | undefined;
       if (spotId && await db.runTransaction(async (tx) => {
         const [spot, quota] = await tx.getAll(db.doc(`spots/${spotId}`), quotaRef(uid));
-        if (spot.exists) joinSpot(tx, spot, quota, uid, cityKey);
+        if (spot.exists) joinSpot(tx, spot, { uid, quota }, cityKey);
         return spot.exists;
       })) return { spotId, exists: true };
     }
     await claim(uid, 'spotLookups', SPOT_DAILY_LIMITS.lookups);
-    const found = await askApple('suggestSpot', () => apple.lookupBusiness(pick, countAppleCall));
-    if (!found) throw new HttpsError('failed-precondition', NOT_A_BUSINESS);
-    return saveSpot(uid, category, cityKey, found);
+    const found = await lookupBusiness('suggestSpot', pick);
+    const saved = await saveSpot(uid, category, cityKey, found.ids);
+    if ('removed' in saved) throw new HttpsError('failed-precondition', REMOVED);
+    return saved;
   });
 
   // This instance's memory only, never Firestore.
@@ -422,5 +442,5 @@ export function makeSpotFunctions(deps: SpotDeps) {
     return { disputeId: ref.id };
   });
 
-  return { suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl };
+  return { verifyPlace, linkBusinessSpot, suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl };
 }
