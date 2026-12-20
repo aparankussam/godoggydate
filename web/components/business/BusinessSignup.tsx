@@ -89,7 +89,7 @@ export default function BusinessSignup() {
       {field('biz-role', 'Your role', role, setRole, BUSINESS_TEXT.role)}
       <label className="flex min-h-[44px] items-start gap-3 text-[15px] font-bold text-brown">
         <input type="checkbox" checked={agree} onChange={(e) => setAgree(e.target.checked)} className="mt-1 h-6 w-6 shrink-0 accent-brown" />
-        <span>I’m authorised to act for this business and agree to the <Link href="/terms#business-listings" className="underline underline-offset-2">listing terms</Link></span>
+        <span>I’m authorized to act for this business and agree to the <Link href="/terms#business-listings" className="underline underline-offset-2">listing terms</Link></span>
       </label>
       <p className="text-[14px] font-extrabold text-brown-mid">We keep your name and role for GoDoggyDate’s review. See our <Link href="/privacy" className="underline underline-offset-2">Privacy Policy</Link>.</p>
       <FormError>{error}</FormError>

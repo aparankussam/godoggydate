@@ -176,7 +176,8 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       const at = now();
       const [pointer, quota] = await Promise.all([tx.get(pointerRef), tx.get(quotaRef(db, uid, at))]);
       if (pointer.exists) throw alreadyListed();
-      // Writing the quota document makes two sign-ups from one account run one after the other.
+      // Reading then creating the pointer makes two sign-ups from one account conflict and run one after the other,
+      // even across UTC midnight, where their quota documents differ. The quota write only records the day.
       tx.set(quota.ref, { uid, day: pushDayKey(at) }, { merge: true });
       const business: Omit<Business, 'id'> = {
         ...fields, category, timeZone, placeId: ids[0], placeIds: ids, spotId: null, about: '', addressLine: '',

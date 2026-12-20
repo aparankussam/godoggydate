@@ -126,8 +126,9 @@ describe('business sign-up and set-up', () => {
     await refuses(run(fresh('o3'), 'resubmitBusiness', []), 'invalid-argument');
     await refuses(run(fresh('o4'), 'createBusiness', signup({ name: 5 })), 'invalid-argument');
   });
-  // Two overlapping sign-ups from one account make one business. This can't show the lock document is needed:
-  // with it taken out the emulator still refuses the second sign-up on the in-transaction query alone.
+  // Two overlapping sign-ups from one account make one business. Both transactions read and create the pointer
+  // businessManagers/{uid}, so they conflict: the emulator retries them (3 or 4 attempts measured) and the retry sees
+  // the pointer. The order of the two reads in createBusiness doesn't matter (30 of 30 runs either way).
   test('a double tap on sign-up makes one business', async () => {
     const m = `m_${randomUUID()}`; arm(2);
     const first = run(m, 'createBusiness', signup());
