@@ -1,28 +1,36 @@
 import { Suspense } from 'react';
 import type { Metadata } from 'next';
-import { Caveat, Chewy, Nunito } from 'next/font/google';
+import localFont from 'next/font/local';
 import Script from 'next/script';
 import AnalyticsTracker from '../components/AnalyticsTracker';
 import ErrorReporter from '../components/ErrorReporter';
 import { absoluteUrl, PRIVATE_QUERY_PARAMS, siteUrl } from '../lib/site';
 import './globals.css';
 
-const chewy = Chewy({
-  subsets: ['latin'],
+// Self-hosted, so `next build` never calls Google Fonts: next/font/google broke cache-less
+// Vercel builds when Google returned a font file URL with no extension. Files and licenses: app/fonts/README.md.
+const chewy = localFont({
+  src: './fonts/chewy-latin-400.woff2',
   variable: '--font-chewy',
   weight: '400',
 });
 
-const caveat = Caveat({
-  subsets: ['latin'],
+const caveat = localFont({
+  src: './fonts/caveat-latin-700.woff2',
   variable: '--font-caveat',
-  weight: ['700'],
+  weight: '700',
 });
 
-const nunito = Nunito({
-  subsets: ['latin'],
+// One variable file, declared at the same five weights as before so other weights still snap as they did.
+const nunito = localFont({
+  src: [
+    { path: './fonts/nunito-latin-variable.woff2', weight: '400' },
+    { path: './fonts/nunito-latin-variable.woff2', weight: '600' },
+    { path: './fonts/nunito-latin-variable.woff2', weight: '700' },
+    { path: './fonts/nunito-latin-variable.woff2', weight: '800' },
+    { path: './fonts/nunito-latin-variable.woff2', weight: '900' },
+  ],
   variable: '--font-nunito',
-  weight: ['400', '600', '700', '800', '900'],
 });
 
 export const metadata: Metadata = {
