@@ -30,6 +30,19 @@
 - Helpers run on Sonnet. The two independent reviews (Tasks 5 and 15) run on Opus.
 - Checks: the commands in `CLAUDE.md`. Java for the emulators: `export PATH=/opt/homebrew/opt/openjdk/bin:$PATH`. Stop emulators and dev servers you started when a task ends.
 
+## Amendment after the Task 5 review (read this first)
+
+The independent review of Tasks 1 to 4b found that a live listing's `managerUids` was readable by every signed-in member, and a manager's account id opens that member's `dogs/{uid}` and `spotVotes`. The fix wave (commits `7bf6a2e` to `ef57cdf`) removed the field, so wherever a task below says `managerUids` or the manager's id on the business, read it this way:
+
+- Managers live in `businessManagers/{uid}` = `{ businessId, createdAtMs }`: server-written, an account may `get` only its own, nobody lists it. The business document holds no account id.
+- Is this account the manager of business X: read `businessManagers/{uid}` and compare `businessId` (the `managed(tx, uid, businessId)` helper in `firebase/functions/src/business.ts`; `not-found` on any mismatch).
+- Who manages business X, to notify them: `businessManagers` where `businessId == X`; the document ids are the account ids. `private/signup.uid` holds the same id for the founder page.
+- The website finds its own business with `watchMyBusiness` (the pointer, then the business).
+- The founder alert to the chat tool carries ids only (`businesses/{id}` and the category); what a stranger typed stays in Firestore.
+- The terms page has a `Business listings:` paragraph (`id="business-listings"`) and the privacy page an `If you list a business:` paragraph, added by that wave. Task 13 extends them and adds no duplicate.
+
+Tasks 1 to 4b below are history as built: where their text says `managerUids`, the code does not.
+
 ## Review Focus
 
 Each line is pinned to a test in the task named.
@@ -886,7 +899,7 @@ export function makeBookingFunctions(deps: BookingDeps): { bookingSlots; request
 - `requestBooking`: the caller is `dogId` or in that dog's `householdMemberIds`, else `permission-denied` (a missing dog too); the dog passes `isCompleteDog`, else `failed-precondition`; `consent === true`, else `failed-precondition`; the text fields pass `cleanLine`; the time is in `slotTimes(...)` for that date, else `failed-precondition` "That time isn’t open any more. Pick another."
 - Then one transaction: read the caller's quota document and the caller's bookings (`where('ownerUid', '==', uid)`); the same dog, business and start already open → `already-exists`; five open with this business → `resource-exhausted` "You already have 5 requests waiting with {name}. Call them on {phone}."; `spendDaily` for `bookingRequests` with the message "You’ve sent 20 booking requests today. Try again tomorrow, or call {name} on {phone}."; create the booking as `requested` with `expiresAtMs: expiryMs(now, startsAtMs)`, the dog snapshot from the dog document and `consentAtMs: now`. The numbers in both messages come from `BUSINESS_LIMITS`.
 - Spending inside that transaction is what makes a double tap safe: both taps write the same quota document, so the second runs after the first and finds its booking.
-- It then tells each manager: title "New booking request", body "{dog} · {service} · {when}", `data: { type: 'businessBooking', businessId, bookingId, link: SITE + '/business/manage?tab=bookings' }`.
+- It then tells each manager (the ids of the `businessManagers` documents whose `businessId` is this business): title "New booking request", body "{dog} · {service} · {when}", `data: { type: 'businessBooking', businessId, bookingId, link: SITE + '/business/manage?tab=bookings' }`.
 - `dogBookings`: the caller is the dog's owner or a household member and gets every booking for the dog; anyone else gets only bookings they made for it. Open ones, and others that start within the last day or later. `businessListed` is whether that business is `live`.
 
 - [ ] **Step 1: Write the failing tests** (append; add `makeBookingFunctions(shared)` to `server`)
@@ -974,7 +987,7 @@ git commit -m "feat(booking): owners see open times and request a booking"
 | `businessBookingAction` | `{ bookingId, action: 'confirm' \| 'decline' \| 'propose' \| 'cancel', teamMemberId?, localDate?, localTime?, message? }` | `{ status: BookingStatus }` |
 | `ownerBookingAction` | `{ bookingId, action: 'accept' \| 'cancel' }` | `{ status: BookingStatus }` |
 
-- `businessBookings`: managers of that business only (`not-found` otherwise), whatever its status. Bookings with `startsAtMs` from 12 hours ago onward, soonest first, at most 300.
+- `businessBookings`: managers of that business only (the caller's `businessManagers/{uid}` names it; `not-found` otherwise), whatever its status. Bookings with `startsAtMs` from 12 hours ago onward, soonest first, at most 300.
 - Both action callables run in one transaction and take the new status from `nextBookingStatus`; `null` gives `failed-precondition` "That booking has changed. Refresh and try again."
 - `confirm`, `propose` and `accept` also read and re-write `businesses/{businessId}/private/diary` (`{ updatedAtMs }`) in that transaction. Every change to a business's confirmed times then touches one document, so two of them never run side by side and the second sees the first's booking. Do not rely on the query alone for that.
 - `confirm` and `propose` need the business to be `live`. `cancel` and `decline` work in any status.
@@ -1091,7 +1104,7 @@ Behaviour:
 - `runSweep` reads every open booking (`where('status', 'in', ['requested', 'proposed'])`) and applies `sweepAction`. Comment it: `// shortcut: reads every open request; add an index on status and expiresAtMs when there are thousands.`
 - `expire`: status `expired`; tell the owner "No answer from {business}", body "Call them on {phone} to book."
 - `nudge`: set `nudgedAtMs`; tell each manager the request is still waiting, and each founder (`type: 'admin'`, link `/admin`). One `sendOpsAlert` per run that nudged anything, with the count.
-- `removeUserBusinessData`: deletes every booking where `ownerUid` or `dogId` is the user, with its reminder; `lostBookings` are those that were open or confirmed and still ahead. For each business the user manages: `suspendBusiness`, drop the uid from `managerUids`, delete `private/signup` and `private/diary`; `cancelledRequests` are what that cancelled. Deletes `admins/{uid}`. With `dryRun` it counts and writes nothing.
+- `removeUserBusinessData`: deletes every booking where `ownerUid` or `dogId` is the user, with its reminder; `lostBookings` are those that were open or confirmed and still ahead. For the business the user manages (their `businessManagers/{uid}` document names it): `suspendBusiness`, delete that `businessManagers/{uid}` document, delete `private/signup` and `private/diary`; `cancelledRequests` are what that cancelled. Deletes `admins/{uid}`. With `dryRun` it counts and writes nothing.
 - `deleteUserData` calls it as one more best-effort step (`try` and `warn`, like its neighbours), passes its own `dryRun`, and when `deps.notify` is set tells the managers of each lost booking ("{dog}'s booking was cancelled", "The owner left GoDoggyDate.") and the owner of each cancelled request. `deleteAccount` in `index.ts` passes `notify: sendPushToUser`. The admin script passes none and prints the two new counts in its preview.
 
 - [ ] **Step 1: Write the failing tests** (append; `deleteUserData` is loaded as in `spots.test.mjs`)
@@ -1131,7 +1144,7 @@ test('deleting an owner removes their bookings and reminder and tells the busine
 test('deleting a manager suspends the business, cancels open requests and tells those owners', async () => {
   const { x, o, bookingId } = await requested('Dana'); const kept = await ask(await owner(), x, { localTime: '11:30', teamMemberId: who(x, 'Luis') }); await act(x.m, kept.bookingId, 'confirm');
   pushes.length = 0; const report = await wipe(x.m); const b = await read(`businesses/${x.id}`);
-  assert.equal(report.businessesSuspended, 1); assert.equal(b.status, 'suspended'); assert.deepEqual(b.managerUids, []); assert.equal(await read(`businesses/${x.id}/private/signup`), undefined);
+  assert.equal(report.businessesSuspended, 1); assert.equal(b.status, 'suspended'); assert.equal(await read(`businessManagers/${x.m}`), undefined); assert.equal(await read(`businesses/${x.id}/private/signup`), undefined);
   assert.equal((await read(`spots/${x.b.spotId}`)).businessId, null); assert.equal((await read(`bookings/${bookingId}`)).status, 'cancelled');
   assert.equal((await read(`bookings/${kept.bookingId}`)).status, 'confirmed'); assert.deepEqual(pushes.map((p) => p.uid), [o]);
   assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings[0].businessListed, false);
@@ -1233,7 +1246,7 @@ git commit -m "feat(booking): businesses answer requests from the Bookings tab"
 // web/lib/businessPublic.ts, server only, Admin SDK, strict allowlist like packDayPublic.ts
 export interface PublicBusiness { id: string; name: string; category: PlaceCategory; about: string; phone: string; addressLine: string; city: string; state: string; timeZone: string; hours: WeekHours;
   services: Array<Pick<BusinessService, 'name' | 'minutes' | 'priceFromCents' | 'bookable'>> }
-export async function loadPublicBusiness(id: string): Promise<PublicBusiness | null>;   // null unless status is 'live'; active services only; never managerUids, team or ids of services
+export async function loadPublicBusiness(id: string): Promise<PublicBusiness | null>;   // null unless status is 'live'; active services only; never team or ids of services (the listing holds no account id)
 // web/lib/businessPending.ts, a copy of packDayPending.ts under its own key
 export function setPendingBusiness(businessId: string): void;
 export function takePendingBusiness(): string | null;
@@ -1242,17 +1255,17 @@ export function takePendingBusiness(): string | null;
 - `/b/[id]`: `export const dynamic = 'force-dynamic'`; `notFound()` when the loader returns null. Name, category label, about, services with `formatFromPrice` and "Book" or "Call us", hours, phone, address, and "Book in GoDoggyDate". Metadata: the business's name as title, `robots: { index: true, follow: true }`. No logo and no "partner" wording.
 - `BusinessBookCta({ businessId })`: `setPendingBusiness(businessId)` then `router.push('/app/business/' + businessId)`, as `PackDayJoinCta` does.
 - The two places that read `takePendingPackDay()` also read `takePendingBusiness()` and go to `/app/business/{id}` when there is no pending Pack Day.
-- Legal wording. This is a draft for the founder to approve before it ships, and it is not legal advice. If the iPhone app carries its own copy of either page, change that copy too.
+- Legal wording. This is a draft for the founder to approve before it ships, and it is not legal advice. If the iPhone app carries its own copy of either page, change that copy too. The Task 5 fix wave already added the business-listing wording: terms `Business listings:` (`id="business-listings"`, linked from the sign-up form) with a plain-English bullet, and privacy `If you list a business:`. Extend those, never duplicate them. Below, add only what is new.
 
 Privacy page, new section "Booking with a business":
 > When you ask a business on GoDoggyDate for an appointment, we share with that business your dog's name, breed, size and age, your first name, the time you asked for, and the phone number and note if you add them. We share them only after you tick the box on the booking form, and only with the business you chose. If you delete your account, your bookings are deleted and the business is told the booking is cancelled.
 >
-> A business that lists itself gives us its name, phone, address, services, prices, hours and the first names of its team, which we show on its page. We keep the name and role of the person who listed it, and their sign-in email, for our own review and do not show them to members.
+> (Already covered by `If you list a business:` from the Task 5 fix wave. Extend that paragraph instead of adding this one: say that the listing's public page can be seen by anyone with the link, and, once Task 10 is built, that deleting your account removes the listing.)
 
 Terms page, new section "Bookings and business listings":
 > A booking request is a request. It is booked only when the business confirms it. You pay the business directly. GoDoggyDate is not a party to the service and is not responsible for it. Cancel in the app before your appointment starts, or call the business.
 >
-> If you list a business you confirm that you may act for it and that what you list is accurate. We review listings before they go live and may reject or pause one. Use owners' details only to provide the service they booked.
+> (Already in the terms as `Business listings:`. Only append this sentence to it:) Use owners' details only to provide the service they booked.
 
 - [ ] **Step 1: Write the failing browser test** (`web/e2e/business-public.spec.ts`, seeding through the Firestore emulator as `public-pages-auth.spec.ts` does)
 
@@ -1263,7 +1276,7 @@ test('a live business has a public page; a pending one does not', async ({ page,
   await expect(page.getByRole('heading', { name: 'Paws Test Grooming' })).toBeVisible();
   await expect(page.getByText('from $75')).toBeVisible(); await expect(page.getByRole('button', { name: 'Book in GoDoggyDate' })).toBeVisible();
   expect((await page.goto('/b/e2epending'))?.status()).toBe(404);
-  expect(await page.content()).not.toContain('managerUids');
+  expect(await page.content()).not.toContain('e2emanager');   // seedBusiness also writes businessManagers/e2emanager; the page must never show an account id
 });
 ```
 

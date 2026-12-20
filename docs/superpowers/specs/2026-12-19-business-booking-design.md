@@ -76,12 +76,14 @@ New collections. No client ever writes them: every write is a callable, as in Sn
 `businesses/{businessId}`
 - `name`, `category` (a `PlaceCategory`), `placeId` (Apple Place ID only), `spotId` once linked.
 - `about`, `phone` and `addressLine`, each as typed by the business.
-- `timeZone` (IANA), `managerUids` (one for now), `status`: `pending`, `live`, `rejected` or `suspended`.
+- `timeZone` (IANA), `status`: `pending`, `live`, `rejected` or `suspended`. The document holds no account id.
 - `team`: id, name, active. At most 50.
 - `services`: id, name, minutes, optional from-price in cents, `bookable` (true or false), active. At most 50.
 - `hours`: for each weekday, an open and close time ('HH:MM') or closed.
 
 `businesses/{businessId}/private/signup`: the name and role the manager typed at sign-up. Server-only.
+
+`businessManagers/{uid}`: `{ businessId, createdAtMs }`, the one place that says which business an account manages: one business per account and one manager per business, for now. Server-written. The account itself may read its own document with a get, and nobody may list it. It is separate from the listing because any signed-in member can read a live listing, and an account id opens that member's dog profile and Sniff Spot votes.
 
 `bookings/{bookingId}`
 - `businessId`, the service's id and name, the team member's id and name (or none).
@@ -112,7 +114,7 @@ Limits:
 - These numbers, and how far ahead times are offered, are checked on the server and never hard-coded in the apps, so one can change without an App Store release.
 
 Who can read:
-- A signed-in user may read a business that is `live`, or one they manage.
+- A signed-in user may read a business that is `live`, or one they manage (their `businessManagers/{uid}` document names it).
 - A booking is readable by the owner who made it, the dog's household members, and the business's manager. Nobody else.
 - How that access is expressed (rules or a callable) is the builder's choice. The outcome is fixed.
 
@@ -185,7 +187,7 @@ All of them go through the existing `sendPushToUser`, which reaches every device
 - Notes and messages go through the content filter, like howls.
 - New queries need entries in `firestore.indexes.json`.
 - Daily limits per account, through the existing quota counters: booking requests, sign-ups and time lookups.
-- Account deletion (`firebase/functions/src/accountCleanup.ts`, used by the app and by `scripts/admin-delete-user.cjs`) must remove a user's bookings and any `admins` record, and suspend a business whose manager is deleted. That business signs up again from a new account.
+- Account deletion (`firebase/functions/src/accountCleanup.ts`, used by the app and by `scripts/admin-delete-user.cjs`) must remove a user's bookings, any `admins` record and their `businessManagers` document, and suspend a business whose manager is deleted. That business signs up again from a new account.
 - The privacy page and the terms need new wording about sharing with businesses and about business listings. The founder approves that wording.
 - Web first. The iPhone screens follow in the same build and need an App Store release. Owners on Android book on the website.
 - Keep the app's voice and playful brand words. Touch targets at least 44 px, with real buttons and labels.
