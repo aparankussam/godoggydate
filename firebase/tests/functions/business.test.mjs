@@ -145,6 +145,16 @@ describe('business sign-up and set-up', () => {
     const m = `m_${randomUUID()}`; const { businessId } = await run(m, 'createBusiness', signup());
     assert.equal((await read(`businesses/${businessId}`)).status, 'pending');
   });
+  test('the founder alert carries ids only; the founder push keeps the name', async () => {
+    const f = await founder(); pushes.length = alerts.length = 0;
+    const { m, id } = await newBusiness({ name: 'Zed Test Grooming', city: 'Zedtown' });
+    const alert = `New business to review: businesses/${id} (groomer). https://godoggydate.com/admin`;
+    const named = () => pushes.some((p) => p.uid === f && p.body === 'Zed Test Grooming · Zedtown, TX');
+    assert.deepEqual(alerts, [alert]); assert.ok(named());
+    await seed(`businesses/${id}`, { ...(await read(`businesses/${id}`)), status: 'rejected', rejectReason: 'Please add hours.' });
+    pushes.length = alerts.length = 0; await run(m, 'resubmitBusiness', { businessId: id });
+    assert.deepEqual(alerts, [alert]); assert.ok(named());
+  });
   test('set-up gives new services and team members ids and keeps the limits', async () => {
     const { m, id, b } = await newBusiness();
     assert.equal(b.services.length, 2); assert.ok(b.services.every((s) => s.id) && b.team.every((t) => t.id));

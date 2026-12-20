@@ -130,14 +130,15 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
   }
 
   /** Tells every founder, and the ops channel, about a listing waiting for review. */
-  async function tellFounders(b: { name: string; category: string; city: string; state: string }) {
+  async function tellFounders(businessId: string, b: { name: string; category: string; city: string; state: string }) {
     let founders: string[] = [];
     await bestEffort('business review: reading founders', async () => { founders = await adminUids(db); });
     await Promise.all([
+      // The push goes to a founder's own device as plain text; the chat alert is ids only: what a stranger typed stays in Firestore.
       ...founders.map((f) => bestEffort('business review push', () => sendPushToUser(f, {
         title: 'New business to review', body: `${b.name} · ${b.city}, ${b.state}`, data: { type: 'admin', link: `${SITE}/admin` },
       }))),
-      bestEffort('business review alert', () => sendOpsAlert(`New business to review: ${b.name} (${b.category}) in ${b.city}, ${b.state}. ${SITE}/admin`)),
+      bestEffort('business review alert', () => sendOpsAlert(`New business to review: businesses/${businessId} (${b.category}). ${SITE}/admin`)),
     ]);
   }
 
@@ -183,7 +184,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       tx.create(ref, business);
       tx.create(ref.collection('private').doc('signup'), { uid, name: yourName, role, createdAtMs: at });
     });
-    await tellFounders({ ...fields, category });
+    await tellFounders(ref.id, { ...fields, category });
     return { businessId: ref.id };
   });
 
@@ -240,7 +241,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       tx.update(ref, { status: 'pending', rejectReason: null, updatedAtMs: now() });
       return stored;
     });
-    await tellFounders(b as { name: string; category: string; city: string; state: string });
+    await tellFounders(businessId, b as { name: string; category: string; city: string; state: string });
     return { ok: true };
   });
 
