@@ -58,6 +58,7 @@ const asRecord = (data: unknown): Record<string, unknown> =>
 /** One line of listing text: control characters and line breaks become a space, runs of space collapse. Too long is refused, never cut. */
 export function cleanLine(value: unknown, label: string, max: number, required: boolean): string {
   if (value !== undefined && value !== null && typeof value !== 'string') throw new HttpsError('invalid-argument', `Check ${label}.`);
+  // eslint-disable-next-line no-control-regex
   const text = (value ?? '').toString().replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim();
   if (!text && required) throw new HttpsError('invalid-argument', `Add ${label}.`);
   if (text.length > max) throw new HttpsError('invalid-argument', `Keep ${label} to ${max} characters.`);
@@ -119,7 +120,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const [pointer, snap] = await Promise.all([tx.get(db.doc(`businessManagers/${uid}`)), tx.get(ref)]);
     const stored = snap.data();
     if (pointer.get('businessId') !== businessId || !stored) throw new HttpsError('not-found', NOT_FOUND);
-    return { ref, stored: stored as Record<string, any> };
+    return { ref, stored };
   }
 
   const requireBusinessId = (value: unknown): string => {
