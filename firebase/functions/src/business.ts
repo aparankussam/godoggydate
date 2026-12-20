@@ -1,10 +1,11 @@
 // Businesses: a pet business signs itself up, sets up its listing and tests its
-// notifications. Every write is here; firestore.rules lets clients neither read
-// nor write businesses, bookings or admins. A founder reviews each sign-up (a
-// later task); nothing in this file makes a business live.
+// notifications. Every write is here; firestore.rules lets clients write none of
+// these and read only live listings and their own business. A founder reviews
+// each sign-up (a later task); nothing in this file makes a business live.
 //
-//   businesses/{id}                  the listing, `pending` until a founder approves it
+//   businesses/{id}                  the listing, `pending` until a founder approves it; holds no account id
 //   businesses/{id}/private/signup   who signed up: { uid, name, role, createdAtMs }
+//   businessManagers/{uid}           who manages what: { businessId, createdAtMs }; one per account
 //   admins/{uid}                     founders (scripts/admin-grant.cjs)
 //
 // Daily limits are counted in cityQuotas/{uid}_{day}, the document spots.ts
@@ -112,11 +113,13 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
   const now = deps.now ?? Date.now;
   const secrets = [...(deps.appleSecrets ?? []), ...(deps.opsSecrets ?? [])].map((s) => s.name);
 
-  /** The business must exist and be this caller's; a stranger can't tell the difference. */
-  function managed(snap: FirebaseFirestore.DocumentSnapshot, uid: string): Record<string, any> {
-    const b = snap.data();
-    if (!b || !(b.managerUids ?? []).includes(uid)) throw new HttpsError('not-found', NOT_FOUND);
-    return b;
+  /** Reads the caller's pointer and the business in this transaction. Both must be there and agree; a stranger can't tell which one is missing. */
+  async function managed(tx: FirebaseFirestore.Transaction, uid: string, businessId: string) {
+    const ref = db.doc(`businesses/${businessId}`);
+    const [pointer, snap] = await Promise.all([tx.get(db.doc(`businessManagers/${uid}`)), tx.get(ref)]);
+    const stored = snap.data();
+    if (pointer.get('businessId') !== businessId || !stored) throw new HttpsError('not-found', NOT_FOUND);
+    return { ref, stored: stored as Record<string, any> };
   }
 
   const requireBusinessId = (value: unknown): string => {
@@ -162,27 +165,27 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     };
     const yourName = cleanLine(d.yourName, 'your name', BUSINESS_TEXT.personName, true);
     const role = cleanLine(d.role, 'your role at the business', BUSINESS_TEXT.role, true);
-    const managing = db.collection('businesses').where('managerUids', 'array-contains', uid).limit(1);
+    const pointerRef = db.doc(`businessManagers/${uid}`);
     const alreadyListed = () => new HttpsError('already-exists', 'You already have a business on GoDoggyDate.');
-    if (!(await managing.get()).empty) throw alreadyListed();
+    if ((await pointerRef.get()).exists) throw alreadyListed();
     // Before Apple is asked, so one account can't spend the team's Apple calls.
     await claimDaily(db, uid, 'businessSignups', BUSINESS_LIMITS.signupsPerDay, now());
     const { ids } = await verifyPlace(d);
     const ref = db.collection('businesses').doc();
     await db.runTransaction(async (tx) => {
-      // The query before the quota document: the other way round, the Firestore emulator can leave the second of two overlapping sign-ups hanging, then fail it with an error the SDK doesn't retry.
-      const [existing, quota] = await Promise.all([tx.get(managing), tx.get(quotaRef(db, uid, now()))]);
-      if (!existing.empty) throw alreadyListed();
-      // Writing the quota document makes two sign-ups from one account run one after the other.
-      tx.set(quota.ref, { uid, day: pushDayKey(now()) }, { merge: true });
       const at = now();
+      const [pointer, quota] = await Promise.all([tx.get(pointerRef), tx.get(quotaRef(db, uid, at))]);
+      if (pointer.exists) throw alreadyListed();
+      // Writing the quota document makes two sign-ups from one account run one after the other.
+      tx.set(quota.ref, { uid, day: pushDayKey(at) }, { merge: true });
       const business: Omit<Business, 'id'> = {
         ...fields, category, timeZone, placeId: ids[0], placeIds: ids, spotId: null, about: '', addressLine: '',
-        managerUids: [uid], status: 'pending', rejectReason: null, team: [], services: [], hours: Array(7).fill(null),
+        status: 'pending', rejectReason: null, team: [], services: [], hours: Array(7).fill(null),
         createdAtMs: at, updatedAtMs: at,
       };
       tx.create(ref, business);
       tx.create(ref.collection('private').doc('signup'), { uid, name: yourName, role, createdAtMs: at });
+      tx.create(pointerRef, { businessId: ref.id, createdAtMs: at });
     });
     await tellFounders(ref.id, { ...fields, category });
     return { businessId: ref.id };
@@ -217,8 +220,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       { ...m, name: cleanLine(m.name, 'a team member’s name', BUSINESS_TEXT.teamName, true) }));
 
     await db.runTransaction(async (tx) => {
-      const ref = db.doc(`businesses/${businessId}`);
-      const stored = managed(await tx.get(ref), uid);
+      const { ref, stored } = await managed(tx, uid, businessId);
       if (stored.status === 'live' || stored.status === 'suspended') {
         if (['name', 'city', 'state'].some((k) => patch[k] !== undefined && patch[k] !== stored[k])) throw new HttpsError('failed-precondition', FIXED);
       }
@@ -233,9 +235,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const uid = requireUid(context);
     const businessId = requireBusinessId(asRecord(data).businessId);
     const b = await db.runTransaction(async (tx) => {
-      const ref = db.doc(`businesses/${businessId}`);
-      const [snap, quota] = await Promise.all([tx.get(ref), tx.get(quotaRef(db, uid, now()))]);
-      const stored = managed(snap, uid);
+      const [{ ref, stored }, quota] = await Promise.all([managed(tx, uid, businessId), tx.get(quotaRef(db, uid, now()))]);
       if (stored.status !== 'rejected') throw new HttpsError('failed-precondition', 'Only a listing that was sent back can be sent again.');
       spendDaily(tx, quota, uid, 'businessSignups', BUSINESS_LIMITS.signupsPerDay, now());
       tx.update(ref, { status: 'pending', rejectReason: null, updatedAtMs: now() });
@@ -247,18 +247,15 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
 
   const sendBusinessTestPush = functions.https.onCall(async (data, context) => {
     const uid = requireUid(context);
-    const [managing, founder] = await Promise.all([
-      db.collection('businesses').where('managerUids', 'array-contains', uid).limit(1).get(),
-      db.doc(`admins/${uid}`).get(),
-    ]);
-    if (managing.empty && !founder.exists) throw new HttpsError('permission-denied', 'Only a business or GoDoggyDate can send a test notification.');
+    const [manager, founder] = await Promise.all([db.doc(`businessManagers/${uid}`).get(), db.doc(`admins/${uid}`).get()]);
+    if (!manager.exists && !founder.exists) throw new HttpsError('permission-denied', 'Only a business or GoDoggyDate can send a test notification.');
     // sendPushToUser returns quietly when there is no token document, which would answer "Sent." for nothing; checked before the limit is spent.
     const tokens = (await db.doc(`users/${uid}/private/push`).get()).data();
     if (![tokens?.expoPushTokens, tokens?.fcmWebTokens].some((t) => Array.isArray(t) && t.some(Boolean))) {
       throw new HttpsError('failed-precondition', 'No device on this account has notifications turned on. Turn them on here first.');
     }
     await claimDaily(db, uid, 'testPushes', BUSINESS_LIMITS.testPushesPerDay, now());
-    const push = managing.empty ? { type: 'admin', link: `${SITE}/admin` } : { type: 'businessBooking', link: `${SITE}/business/manage` };
+    const push = manager.exists ? { type: 'businessBooking', link: `${SITE}/business/manage` } : { type: 'admin', link: `${SITE}/admin` };
     try {
       await sendPushToUser(uid, { title: 'GoDoggyDate', body: 'Notifications work on this device.', data: push });
     } catch (error) {

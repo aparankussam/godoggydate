@@ -854,18 +854,29 @@ service cloud.firestore {
       }
     }
 
-    // ── Business booking (businesses, bookings, admins) ────────────────────────
-    // businesses/{id}: a pet business's public profile. A signed-in member reads a
-    // live one; a manager also reads theirs while it is pending, suspended or
-    // rejected (the app finds it with where('managerUids', 'array-contains', uid)).
+    // ── Business booking (businesses, businessManagers, bookings, admins) ──────
+    // businesses/{id}: a pet business's public profile. It holds no account id: a
+    // member who can read a live one must not learn who runs it, because a uid
+    // opens dogs/{uid} and spotVotes. A signed-in member reads a live one; its
+    // manager also reads it while it is pending, suspended or rejected.
+    // businessManagers/{uid}: { businessId, createdAtMs }, the one place that says
+    // who manages what (and the one-business-per-account lock). Its own account
+    // reads it with a get, the app's way to find its business (never a list);
+    // nobody lists or writes it from a client.
     // businesses/{id}/private (sign-up details), bookings and admins are not
     // readable from a client at all. Every write to all of them goes through
     // callables in functions/src/business.ts and, later, functions/src/bookings.ts.
     match /businesses/{businessId} {
       allow read: if isSignedIn()
-        && (resource.data.status == 'live' || request.auth.uid in resource.data.managerUids);
+        && (resource.data.status == 'live'
+            || (exists(/databases/$(database)/documents/businessManagers/$(request.auth.uid))
+                && get(/databases/$(database)/documents/businessManagers/$(request.auth.uid)).data.businessId == businessId));
       allow write: if false;
       match /private/{docId} { allow read, write: if false; }
+    }
+    match /businessManagers/{uid} {
+      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow list, write: if false;
     }
     match /bookings/{bookingId} { allow read, write: if false; }
     match /admins/{uid} { allow read, write: if false; }

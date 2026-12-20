@@ -4,7 +4,7 @@
 // from Firestore, every write is a callable. Name, phone and address are what
 // the business typed, never copied from an Apple lookup.
 
-import { collection, doc, limit, onSnapshot, query, where } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import type { DocumentData, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
@@ -30,10 +30,20 @@ export const sendBusinessTestPush = () => callable<Record<string, never>, { ok: 
 
 const withId = (id: string, data: DocumentData) => ({ ...data, id }) as Business;
 
-/** The business this account manages, or null; kept up to date. */
+/** The business this account manages, or null; kept up to date. The pointer businessManagers/{uid} names it: a listing never holds its manager's account id. */
 export function watchMyBusiness(uid: string, next: (b: Business | null) => void, fail: (e: unknown) => void): Unsubscribe {
-  const q = query(collection(getFirebase().db, 'businesses'), where('managerUids', 'array-contains', uid), limit(1));
-  return onSnapshot(q, (snap) => next(snap.docs[0] ? withId(snap.docs[0].id, snap.docs[0].data()) : null), fail);
+  const { db } = getFirebase();
+  let watching: string | null | undefined;          // the business id being listened to; undefined until the pointer is first read
+  let stopBusiness: Unsubscribe = () => {};
+  const stopPointer = onSnapshot(doc(db, 'businessManagers', uid), (snap) => {
+    const businessId: string | null = snap.get('businessId') ?? null;     // no pointer, no business
+    if (businessId === watching) return;
+    watching = businessId;
+    stopBusiness();
+    if (!businessId) { stopBusiness = () => {}; next(null); return; }
+    stopBusiness = onSnapshot(doc(db, 'businesses', businessId), (b) => next(b.exists() ? withId(b.id, b.data()) : null), fail);
+  }, fail);
+  return () => { stopPointer(); stopBusiness(); };
 }
 
 /** One business; null when it is missing or this account can't read it. */

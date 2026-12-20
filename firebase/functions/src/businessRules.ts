@@ -31,7 +31,7 @@ export type WeekHours = DayHours[];                              // 7 entries, i
 export interface Business {
   id: string; name: string; category: PlaceCategory; placeId: string; placeIds: string[]; spotId: string | null;
   about: string; phone: string; addressLine: string; city: string; state: string; timeZone: string;
-  managerUids: string[]; status: BusinessStatus; rejectReason: string | null;
+  status: BusinessStatus; rejectReason: string | null;
   team: BusinessTeamMember[]; services: BusinessService[]; hours: WeekHours; createdAtMs: number; updatedAtMs: number;
 }
 export type BookingStatus = 'requested' | 'confirmed' | 'declined' | 'proposed' | 'cancelled' | 'expired';

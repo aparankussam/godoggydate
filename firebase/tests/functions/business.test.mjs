@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { deleteApp } from 'firebase/app';
-import { collection, doc, getDoc, getDocs, setDoc } from 'firebase/firestore';
+import { collection, collectionGroup, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 
 const projectId = 'demo-godoggydate';
 const [host, port] = (process.env.FIRESTORE_EMULATOR_HOST ?? '127.0.0.1:8080').split(':');
@@ -44,6 +44,8 @@ async function admin(fn) {
 const seed = (path, data) => admin((db) => setDoc(doc(db, path), data));
 const read = (path) => admin(async (db) => (await getDoc(doc(db, path))).data());
 const list = (path) => admin(async (db) => (await getDocs(collection(db, path))).docs.map((d) => ({ id: d.id, ...d.data() })));
+/** The sign-up records an account made (businesses/{id}/private/signup), each one a business. */
+const signupsBy = (uid) => admin(async (db) => (await getDocs(query(collectionGroup(db, 'private'), where('uid', '==', uid)))).docs);
 
 const clock = { now: Date.parse('2027-03-01T15:00:00Z') };       // Monday 09:00 in Chicago
 const pushes = [], alerts = [];
@@ -86,6 +88,7 @@ const fresh = (tag) => `${tag}_${randomUUID()}`;
 const as = (uid, provider = 'google.com') => ({ auth: { uid, token: { firebase: { sign_in_provider: provider } } } });
 const run = (uid, name, data, provider) => server[name].run(data, as(uid, provider));
 const signup = (over = {}) => ({ category: 'groomer', placeId: `P${randomUUID()}`, name: 'Paws Test Grooming', city: 'Testville', state: 'TX', phone: '555-0100', yourName: 'Dana', role: 'Owner', timeZone: 'America/Chicago', agree: true, ...over });
+const spent = async (uid, field) => (await read(`cityQuotas/${uid}_${pushDayKey(clock.now)}`))?.[field] ?? 0;
 const H = { open: '09:00', close: '17:00' };
 const SETUP = { hours: [null, null, H, H, H, H, H], team: [{ id: '', name: 'Dana', active: true }, { id: '', name: 'Luis', active: true }],
   services: [{ id: '', name: 'Full groom', minutes: 120, priceFromCents: 7500, bookable: true, active: true }, { id: '', name: 'Surgery consult', minutes: 30, priceFromCents: null, bookable: false, active: true }] };
@@ -98,7 +101,10 @@ describe('business sign-up and set-up', () => {
     const f = await founder(); pushes.length = alerts.length = 0;
     const { m, id } = await newBusiness({ placeId: 'G1' }); const b = await read(`businesses/${id}`);
     assert.equal(b.status, 'pending'); assert.deepEqual(b.placeIds, ['G1', 'G1-alt']); assert.equal(b.name, 'Paws Test Grooming');
-    assert.equal(b.address, undefined); assert.deepEqual(b.managerUids, [m]); assert.equal((await read(`businesses/${id}/private/signup`)).name, 'Dana');
+    assert.equal(b.address, undefined); assert.equal((await read(`businesses/${id}/private/signup`)).name, 'Dana');
+    // Who manages it is the pointer, never the listing: no managerUids, and no field holds the caller's uid.
+    assert.deepEqual(await read(`businessManagers/${m}`), { businessId: id, createdAtMs: clock.now });
+    assert.equal(b.managerUids, undefined); assert.ok(!JSON.stringify(b).includes(m), 'a field of the listing holds the caller’s uid');
     assert.equal(pushes.filter((p) => p.uid === f && p.data.link === 'https://godoggydate.com/admin').length, 1); assert.equal(alerts.length, 1);
   });
   test('the state is a two-letter code, stored in capitals', async () => {
@@ -107,6 +113,7 @@ describe('business sign-up and set-up', () => {
   });
   test('one business per account, real accounts only, no parks, a known place, the agreement tick', async () => {
     const { m } = await newBusiness(); await refuses(run(m, 'createBusiness', signup()), 'already-exists');
+    assert.equal(await spent(m, 'businessSignups'), 1);        // the second sign-up spent nothing
     await refuses(run(fresh('anon1'), 'createBusiness', signup(), 'anonymous'), 'failed-precondition');
     await refuses(run(fresh('p1'), 'createBusiness', signup({ category: 'park' })), 'invalid-argument');
     await refuses(run(fresh('p2'), 'createBusiness', signup({ placeId: 'nowhere' })), 'failed-precondition');
@@ -130,7 +137,8 @@ describe('business sign-up and set-up', () => {
     assert.equal(gate.releasedTogether, 2, 'both calls were released together, not by the safety timeout');
     assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1);
     const lost = got.find((r) => r.status === 'rejected'); assert.equal(lost.reason.code, 'already-exists', lost.reason.message);
-    assert.equal((await list('businesses')).filter((b) => b.managerUids.includes(m)).length, 1);
+    const made = await signupsBy(m); assert.equal(made.length, 1);
+    assert.equal((await read(`businessManagers/${m}`)).businessId, made[0].ref.parent.parent.id);      // the pointer names the one that was made
   });
   test('three sign-ups a day', async () => {
     const q = fresh('q'); await seed(`cityQuotas/${q}_${pushDayKey(clock.now)}`, { uid: q, day: pushDayKey(clock.now), businessSignups: 3 });
@@ -164,6 +172,15 @@ describe('business sign-up and set-up', () => {
     const after = await read(`businesses/${id}`);
     assert.equal(after.services[0].id, b.services[0].id); assert.notEqual(after.services[1].id, 'chosen-by-me'); assert.ok(after.services[1].id);
   });
+  test('a stranger can’t tell a missing business from one that isn’t theirs', async () => {
+    const { m: a, id: idA } = await newBusiness(); const { id: idB } = await newBusiness();
+    const dangling = fresh('dangling'); await seed(`businessManagers/${dangling}`, { businessId: 'gone', createdAtMs: 1 });   // a pointer to a business that isn't there
+    for (const name of ['updateBusiness', 'resubmitBusiness']) {
+      const same = (who, businessId) => refuses(run(who, name, { businessId, about: 'hi' }), 'not-found', 'We couldn’t find that business.');
+      await same(a, idB); await same(a, 'gone'); await same(fresh('nobody'), idA); await same(dangling, 'gone');
+    }
+    assert.equal((await read(`businesses/${idB}`)).about, '');
+  });
   test('listing text is filtered, and a live name is fixed', async () => {
     const { m, id } = await newBusiness();
     await refuses(run(m, 'updateBusiness', { businessId: id, about: BAD_WORD }), 'invalid-argument', CONTENT_FILTER_MESSAGE);
@@ -183,7 +200,6 @@ describe('business sign-up and set-up', () => {
     await refuses(run(fresh('stranger'), 'resubmitBusiness', { businessId: id }), 'not-found');
   });
   const withDevice = (uid) => seed(`users/${uid}/private/push`, { fcmWebTokens: ['web-token'] });
-  const testPushesSpent = async (uid) => (await read(`cityQuotas/${uid}_${pushDayKey(clock.now)}`))?.testPushes ?? 0;
   test('ten test notifications a day', async () => {
     const { m } = await newBusiness(); await withDevice(m); await seed(`cityQuotas/${m}_${pushDayKey(clock.now)}`, { uid: m, day: pushDayKey(clock.now), testPushes: 10 });
     pushes.length = 0; await refuses(run(m, 'sendBusinessTestPush', {}), 'resource-exhausted'); assert.equal(pushes.filter((p) => p.uid === m).length, 0);
@@ -201,10 +217,10 @@ describe('business sign-up and set-up', () => {
       await refuses(run(uid, 'sendBusinessTestPush', {}), 'failed-precondition', 'No device on this account has notifications turned on. Turn them on here first.');
       await seed(`users/${uid}/private/push`, { expoPushTokens: [], fcmWebTokens: [] });      // empty lists are no device either
       await refuses(run(uid, 'sendBusinessTestPush', {}), 'failed-precondition');
-      assert.equal(pushes.length, 0); assert.equal(await testPushesSpent(uid), 0);
+      assert.equal(pushes.length, 0); assert.equal(await spent(uid, 'testPushes'), 0);
       await withDevice(uid);
       assert.deepEqual(await run(uid, 'sendBusinessTestPush', {}), { ok: true });
-      assert.equal(pushes.length, 1); assert.equal(pushes[0].data.link, link); assert.equal(await testPushesSpent(uid), 1);
+      assert.equal(pushes.length, 1); assert.equal(pushes[0].data.link, link); assert.equal(await spent(uid, 'testPushes'), 1);
     }
   });
 });
