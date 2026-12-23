@@ -31,7 +31,7 @@ type Kind = 'request' | 'waiting' | 'confirmed';
 
 /** The dog's first photo and temperament, read live: the booking holds only what it was then. */
 function useDogGlance(dogId: string) {
-  const [glance, setGlance] = useState<{ photo: string | null; tags: string[] }>({ photo: null, tags: [] });
+  const [glance, setGlance] = useState<{ photo: string | null; tags: string[]; failed?: boolean }>({ photo: null, tags: [] });
   useEffect(() => {
     let stale = false;
     getDoc(doc(getFirebase().db, 'dogs', dogId))
@@ -43,7 +43,7 @@ function useDogGlance(dogId: string) {
           tags: Array.isArray(d.temperament) ? uniqueTemperament(d.temperament.filter((t: unknown): t is string => typeof t === 'string')) : [],
         });
       })
-      .catch(() => undefined);
+      .catch(() => { if (!stale) setGlance({ photo: null, tags: [], failed: true }); });
     return () => { stale = true; };
   }, [dogId]);
   return glance;
@@ -102,6 +102,7 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
         <div className="min-w-0 flex-1">
           <p className="break-words font-display text-[20px] leading-tight text-brown">{b.dog.name}</p>
           <p className="break-words text-[13px] font-bold text-brown-mid">{dogSummaryLine(b.dog)}</p>
+          {glance.failed && <p className="text-[13px] font-extrabold text-brown-mid">Temperament didn’t load. Reload to check it.</p>}
           {glance.tags.length > 0 && (
             <p className="mt-1 flex flex-wrap gap-1">
               {glance.tags.map((t) => <span key={t} className="rounded-full border-2 border-brown px-2 text-[12px] font-black text-brown">{t}</span>)}

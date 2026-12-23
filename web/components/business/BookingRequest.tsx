@@ -79,7 +79,7 @@ export default function BookingRequest({ business, dog, onSent }: {
       <h2 className="break-words font-display text-[22px] leading-tight text-brown">Booking for {dog.name}</h2>
       {sent && <p role="status" className="text-[15px] font-black text-brown">Request sent.</p>}
       {services.length === 0 ? (
-        <p className="text-[15px] font-bold text-brown">No services to book here yet. Call {business.name} on <PhoneLink phone={business.phone} className="underline underline-offset-2" />.</p>
+        <p className="text-[15px] font-bold text-brown">No services to book here yet. Call {business.name} on <PhoneLink phone={business.phone} className="inline-flex min-h-[44px] items-center underline underline-offset-2" />.</p>
       ) : (
         <div role="group" aria-label="Services" className="flex flex-col gap-2">
           {services.map((s) => (
@@ -96,7 +96,7 @@ export default function BookingRequest({ business, dog, onSent }: {
       )}
 
       {service && !service.bookable && (
-        <p className="text-[15px] font-bold text-brown">Call {business.name} on <PhoneLink phone={business.phone} className="underline underline-offset-2" /> to book this one.</p>
+        <p className="text-[15px] font-bold text-brown">Call {business.name} on <PhoneLink phone={business.phone} className="inline-flex min-h-[44px] items-center underline underline-offset-2" /> to book this one.</p>
       )}
 
       {service && bookable && (
@@ -127,6 +127,7 @@ export default function BookingRequest({ business, dog, onSent }: {
             )}
           </div>
           <FormError>{slotError}</FormError>
+          {slotError && <button type="button" onClick={() => setAgain((n) => n + 1)} className="min-h-[44px] rounded-2xl border-2 border-brown bg-cream px-4 text-[15px] font-black text-brown">Try again</button>}
           <div>
             <label className={LABEL} htmlFor="book-name">Your first name</label>
             <input id="book-name" value={firstName} maxLength={BUSINESS_TEXT.personName} autoComplete="given-name" required onChange={(e) => setFirstName(e.target.value)} className={FIELD} />

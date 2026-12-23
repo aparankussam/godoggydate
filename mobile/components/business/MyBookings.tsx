@@ -45,7 +45,7 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
       {status === 'proposed' && <Text style={type.strong}>{b.businessName} suggested {when}</Text>}
       {status === 'confirmed' && <Text style={type.strong}>{past ? 'Done' : `Confirmed · ${when}`}</Text>}
       {status === 'declined' && <Text style={type.strong}>{b.businessName} couldn’t take this one</Text>}
-      {status === 'expired' && <CallLine style={type.strong} before={`No answer. Call ${b.businessName} on `} phone={b.businessPhone} after="." />}
+      {status === 'expired' && <CallLine style={type.strong} before={`This one expired. Call ${b.businessName} on `} phone={b.businessPhone} after="." />}
       {status === 'cancelled' && <Text style={type.strong}>{b.cancelledBy === 'founder' ? 'GoDoggyDate' : b.businessName} cancelled this booking.</Text>}
       {!!b.businessMessage && (status === 'proposed' || status === 'declined' || status === 'cancelled') && (
         <Text style={type.body}>“{b.businessMessage}”</Text>
@@ -79,6 +79,7 @@ export default function MyBookings({ dogId, businessId }: { dogId: string; busin
   return (
     <View style={styles.list}>
       <Heading size={22}>Your bookings</Heading>
+      {failed && <Slip tone="error">Couldn’t refresh your bookings. Pull down to try again.</Slip>}
       {!first.businessListed && <Text style={type.strong}>{first.businessName} is no longer listed here.</Text>}
       {otherZone(first.timeZone) && <Text style={type.body}>Times are {first.businessName}’s local time ({first.timeZone}).</Text>}
       {shown.map((b) => <Card key={b.id} booking={b} onDone={reload} />)}

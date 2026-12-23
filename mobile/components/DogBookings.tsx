@@ -21,6 +21,7 @@ export default function DogBookings({ dogId }: { dogId: string }) {
     <View style={styles.card}>
       <View style={styles.header}>
         <Text style={styles.title} accessibilityRole="header">Bookings</Text>
+        {failed && <Text style={styles.small}>Couldn’t refresh. Pull down to try again.</Text>}
         {upcoming.some((b) => otherZone(b.timeZone)) && <Text style={styles.small}>Times are each business’s local time.</Text>}
       </View>
       {upcoming.map((b) => (

@@ -33,6 +33,7 @@ export default function DogBookings({ dogId }: { dogId: string }) {
     <section aria-label="Bookings" className="card overflow-hidden rounded-[1.8rem]">
       <div className="border-b border-border px-4 py-3">
         <p className="text-sm font-bold text-brown">Bookings</p>
+        {failed && <p role="alert" className="text-xs font-bold text-brown">Couldn’t refresh. Reload to try again.</p>}
         {upcoming.some((b) => otherZone(b.timeZone)) && <p className="text-xs text-brown-mid">Times are each business’s local time.</p>}
       </div>
       <ul className="divide-y divide-border">

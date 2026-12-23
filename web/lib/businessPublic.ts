@@ -46,6 +46,6 @@ export async function loadPublicBusiness(id: string): Promise<PublicBusiness | n
     };
   } catch (error) {
     console.error('public business: failed to load', id, error);
-    return null;
+    throw error;   // a 404 here would tell search engines a live business is gone
   }
 }

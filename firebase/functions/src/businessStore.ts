@@ -18,7 +18,7 @@ export const cancelledNotices = (cancelled: Booking[]): Array<{ uid: string; not
     uid: b.ownerUid,
     notice: {
       title: 'Your booking request was cancelled', body: `${b.businessName} isn’t taking bookings on GoDoggyDate right now.`,
-      data: { type: 'booking', businessId: b.businessId, bookingId: b.id, link: `${SITE}/app/business/${b.businessId}` },
+      data: { type: 'booking', businessId: b.businessId, bookingId: b.id, dogId: b.dogId, link: `${SITE}/app/business/${b.businessId}?dog=${b.dogId}` },
     },
   }));
 

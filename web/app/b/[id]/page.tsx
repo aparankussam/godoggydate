@@ -27,6 +27,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
     title,
     description,
     openGraph: { title, description, type: 'website' },
+    twitter: { card: 'summary', title, description },
     // Without its own canonical the root layout's would point this page at the home page.
     alternates: { canonical: `/b/${business.id}` },
     robots: { index: true, follow: true },

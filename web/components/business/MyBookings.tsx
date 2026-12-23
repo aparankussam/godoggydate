@@ -42,7 +42,7 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
       {status === 'proposed' && <p className={LINE}>{b.businessName} suggested {when}</p>}
       {status === 'confirmed' && <p className={LINE}>{past ? 'Done' : `Confirmed · ${when}`}</p>}
       {status === 'declined' && <p className={LINE}>{b.businessName} couldn’t take this one</p>}
-      {status === 'expired' && <p className={LINE}>No answer. Call {b.businessName} on <PhoneLink phone={b.businessPhone} className="underline underline-offset-2" />.</p>}
+      {status === 'expired' && <p className={LINE}>This one expired. Call {b.businessName} on <PhoneLink phone={b.businessPhone} className="inline-flex min-h-[44px] items-center underline underline-offset-2" />.</p>}
       {status === 'cancelled' && <p className={LINE}>{b.cancelledBy === 'founder' ? 'GoDoggyDate' : b.businessName} cancelled this booking.</p>}
       {b.businessMessage && (status === 'proposed' || status === 'declined' || status === 'cancelled') && (
         <p className="whitespace-pre-line break-words text-[15px] font-bold text-brown">“{b.businessMessage}”</p>
@@ -111,6 +111,7 @@ export default function MyBookings({ dogId, businessId, version }: { dogId: stri
   return (
     <section ref={section} tabIndex={-1} aria-label="Your bookings" className="space-y-3 outline-none">
       <h2 className="font-display text-[22px] leading-none text-brown">Your bookings</h2>
+      {failed && <FormError>Couldn’t refresh your bookings. Check your connection.</FormError>}
       {!first.businessListed && <p className={LINE}>{first.businessName} is no longer listed here.</p>}
       {otherZone(first.timeZone) && <p className="text-[14px] font-extrabold text-brown-mid">Times are {first.businessName}’s local time ({first.timeZone}).</p>}
       <ul className="space-y-3">
