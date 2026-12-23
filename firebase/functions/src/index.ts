@@ -1226,6 +1226,7 @@ export const deleteAccount = functions
           await packDay.cleanupPackDaysForUser(id);
           await packGroups.cleanupPackGroupsForUser(id);
         },
+        notify: sendPushToUser,
       },
       uid,
     );
@@ -2679,7 +2680,7 @@ export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTes
     appleSecrets, opsSecrets: [opsAlertWebhookUrl],
   });
 // Owners ask a business for a time and the business answers. See ./bookings.ts
-export const { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction } =
+export const { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction, sweepBookings } =
   (require('./bookings') as typeof import('./bookings')).makeBookingFunctions({ db, sendPushToUser, sendOpsAlert, opsSecrets: [opsAlertWebhookUrl] });
 
 export const { onLostAlertCreated, onLostAlertUpdated, onLostSightingCreated } = (require('./lostDog') as typeof import('./lostDog')).makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, photoUrlPolicy });

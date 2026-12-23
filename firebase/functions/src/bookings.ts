@@ -9,7 +9,7 @@
 // Daily limits are counted in cityQuotas/{uid}_{day}, as in ./business.
 
 import * as functions from 'firebase-functions';
-import { asRecord, bestEffort, claimDaily, cleanLine, cleanPhone, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
+import { adminUids, asRecord, bestEffort, claimDaily, cleanLine, cleanPhone, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
 import type { BusinessDeps } from './business';
 import {
   BUSINESS_LIMITS, BUSINESS_TEXT, bookingWindow, expiryMs, formatBookingWhen, isFree, isHHMM, isLocalDate, isOpenStatus, nextBookingStatus,
@@ -376,5 +376,47 @@ export function makeBookingFunctions(deps: BookingDeps) {
     return { status: after.status };
   });
 
-  return { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction };
+  /** Requests nobody has answered: expired at their deadline, and flagged once after a day. Safe to run twice. */
+  async function runSweep(nowMs: number): Promise<{ expired: number; nudged: number }> {
+    // shortcut: reads every open request; add an index on status and expiresAtMs when there are thousands.
+    const open = await db.collection('bookings').where('status', 'in', ['requested', 'proposed']).get();
+    let expired = 0;
+    let nudged = 0;
+    for (const doc of open.docs) {
+      if (!sweepAction(doc.data() as Booking, nowMs)) continue;
+      // One booking that fails must not stop the rest; the next run tries it again.
+      await bestEffort(`booking sweep of ${doc.id}`, async () => {
+        // Read again in the transaction, so an answer that arrived since the query wins.
+        const due = await db.runTransaction(async (tx) => {
+          const b = await bookingIn(tx, doc.id);
+          const action = b && sweepAction(b, nowMs);
+          if (!b || !action) return null;
+          tx.update(doc.ref, action === 'expire' ? { status: 'expired', updatedAtMs: nowMs } : { nudgedAtMs: nowMs });
+          return { b, action };
+        });
+        if (!due) return;
+        const { b, action } = due;
+        if (action === 'expire') {
+          expired += 1;
+          // A suggestion that lapsed was waiting on the owner, so it doesn't say the business never answered.
+          await tellOwner(b, b.status === 'proposed' ? `The new time from ${b.businessName} has expired` : `No answer from ${b.businessName}`,
+            `Call them on ${b.businessPhone} to book.`);
+          return;
+        }
+        nudged += 1;
+        await tellManagers(b.id, b, 'A request is still waiting');
+        await Promise.all((await adminUids(db)).map((uid) => bestEffort('booking nudge push to a founder', () => sendPushToUser(uid, {
+          title: 'A booking request has waited a day', body: `${b.businessName} · ${formatBookingWhen(b)}`,
+          data: { type: 'admin', link: `${SITE}/admin` },
+        }))));
+      });
+    }
+    if (nudged) await bestEffort('booking sweep alert', () => deps.sendOpsAlert(`Booking requests waiting a day without an answer: ${nudged}. ${SITE}/admin`));
+    return { expired, nudged };
+  }
+
+  const sweepBookings = functions.runWith({ secrets: (deps.opsSecrets ?? []).map((s) => s.name) })
+    .pubsub.schedule('every 30 minutes').onRun(async () => { await runSweep(now()); });
+
+  return { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction, runSweep, sweepBookings };
 }

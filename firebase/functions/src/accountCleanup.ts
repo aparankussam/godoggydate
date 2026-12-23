@@ -16,6 +16,8 @@
 // (refund and dispute records), reports filed ABOUT the person, safetyEvidence
 // and moderationLog.
 
+import { cancelledNotices, managersOf, ownerLeftNotice, removeUserBusinessData } from './businessStore';
+import type { Notice } from './businessStore';
 import { applyResponse } from './cityFeedRules';
 import { deleteCityChat } from './cityChats';
 import { deleteCityReply } from './cityReplies';
@@ -33,6 +35,10 @@ export interface AccountCleanupDeps {
    *  from ones they joined. The callable and the script have different ways to
    *  do this, so it is handed in. */
   cleanupPackDays: (uid: string) => Promise<void>;
+  /** Tells the businesses and owners whose bookings the deletion ends. The admin script passes none. */
+  notify?: (uid: string, payload: Notice) => Promise<void>;
+  /** Tests set the clock that decides which bookings are still ahead; defaults to Date.now. */
+  now?: () => number;
   /** Where best-effort failures are reported. Defaults to console.error. */
   logError?: (message: string, detail: Record<string, unknown>) => void;
 }
@@ -57,6 +63,10 @@ export interface AccountCleanupReport {
   packDayMessages: number;
   /** Their check-ins, "helping look" marks and Pack Day chat mutes/removals on others' things. */
   traces: number;
+  /** Bookings they made or that are for their dog. */
+  bookings: number;
+  /** Live business listings they managed, taken off GoDoggyDate. */
+  businessesSuspended: number;
   /** Other people's blocks of this person. */
   /** Steps that failed but did not stop the rest (missing index, etc.). */
   warnings: string[];
@@ -102,6 +112,8 @@ export async function deleteUserData(
     lostAlerts: 0,
     packDayMessages: 0,
     traces: 0,
+    bookings: 0,
+    businessesSuspended: 0,
     warnings: [],
   };
   const warn = (step: string, error: unknown) => {
@@ -305,6 +317,25 @@ export async function deleteUserData(
     }
   } catch (error) {
     warn('could not clear lost-dog helping marks', error);
+  }
+
+  // Their bookings and the reminders those made, the business they manage (off the list) and their founder record.
+  try {
+    const gone = await removeUserBusinessData(db, uid, (deps.now ?? Date.now)(), { dryRun });
+    report.bookings = gone.bookings;
+    report.businessesSuspended = gone.suspended.length;
+    const { notify } = deps;
+    if (notify && !dryRun) {
+      // A notification that fails is logged, not a warning: the data is gone either way.
+      const send = (to: string, notice: Notice) => notify(to, notice)
+        .catch((error) => logError('accountCleanup: could not send a booking notification', { uid, error }));
+      for (const b of gone.lostBookings) {
+        await Promise.all((await managersOf(db, b.businessId)).map((to) => send(to, ownerLeftNotice(b))));
+      }
+      await Promise.all(cancelledNotices(gone.cancelledRequests).map((c) => send(c.uid, c.notice)));
+    }
+  } catch (error) {
+    warn('could not finish bookings and business records', error);
   }
 
   if (!dryRun) {

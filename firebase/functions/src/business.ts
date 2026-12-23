@@ -19,7 +19,7 @@ import {
   BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, isPhone, validateHours, validateServices, validateTeam,
 } from './businessRules';
 import type { Booking, Business, BusinessStatus } from './businessRules';
-import { managersOf, suspendBusiness } from './businessStore';
+import { cancelledNotices, managersOf, suspendBusiness } from './businessStore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isSafeDocId } from './moderation';
 import { pushDayKey } from './notifyLimit';
@@ -343,20 +343,15 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     }))));
   }
 
-  /** One notification for each owner whose request was cancelled, however many they had. */
-  async function tellCancelled(businessId: string, cancelled: Booking[]) {
-    const onePerOwner = [...new Map(cancelled.map((b) => [b.ownerUid, b])).values()];
-    await Promise.all(onePerOwner.map((b) => bestEffort('cancelled request push', () => sendPushToUser(b.ownerUid, {
-      title: 'Your booking request was cancelled', body: `${b.businessName} isn’t taking bookings on GoDoggyDate right now.`,
-      data: { type: 'booking', businessId, bookingId: b.id, link: `${SITE}/app/business/${businessId}` },
-    }))));
-  }
-
   /** Live, with its Sniff Spot linked, unless another live business already has that spot. */
   const goLive = (businessId: string, from: BusinessStatus, spotId: string | null, seenAtMs: number | null) => db.runTransaction(async (tx) => {
     const ref = db.doc(`businesses/${businessId}`);
     const current = await tx.get(ref);
     if (current.get('status') !== from || (seenAtMs !== null && current.get('updatedAtMs') !== seenAtMs)) throw moved();
+    // Its manager deleted their account: nobody would answer its requests.
+    if ((await tx.get(db.collection('businessManagers').where('businessId', '==', businessId).limit(1))).empty) {
+      throw new HttpsError('failed-precondition', 'No account manages this business, so it can’t be listed.');
+    }
     if (spotId) {
       const spot = await tx.get(db.doc(`spots/${spotId}`));
       const holder = spot.get('businessId');
@@ -387,7 +382,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     if (action === 'suspend') {
       const cancelled = await suspendBusiness(db, businessId, now());
       if (!cancelled) throw moved();
-      await tellCancelled(businessId, cancelled);
+      await Promise.all(cancelledNotices(cancelled).map(({ uid, notice }) => bestEffort('cancelled request push', () => sendPushToUser(uid, notice))));
       await tellManagers(businessId, { title: 'Your business isn’t listed right now', body: `${b.name} is off GoDoggyDate for now. Contact GoDoggyDate.` });
       return done('suspended');
     }

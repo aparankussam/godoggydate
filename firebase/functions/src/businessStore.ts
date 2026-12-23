@@ -1,13 +1,32 @@
-// Database steps behind the founder's actions, which account deletion will use
-// too. No firebase-admin or firebase-functions import and no FieldValue, so
-// accountCleanup.ts, which the admin scripts also load, can import it.
+// Database steps behind the founder's actions and account deletion, and the
+// notifications both send. No firebase-admin or firebase-functions import and
+// no FieldValue, so accountCleanup.ts, which the admin scripts also load, can
+// import it.
 
 import { isOpenStatus } from './businessRules';
 import type { Booking } from './businessRules';
 
 type Db = FirebaseFirestore.Firestore;
-// Writes per transaction, under Firestore's 500.
+export interface Notice { title: string; body: string; data: Record<string, string> }
+// Writes per transaction or batch, under Firestore's 500.
 const CHUNK = 400;
+const SITE = 'https://godoggydate.com';
+
+/** For owners whose waiting requests went because the business left the list: one each, however many they had. */
+export const cancelledNotices = (cancelled: Booking[]): Array<{ uid: string; notice: Notice }> =>
+  [...new Map(cancelled.map((b) => [b.ownerUid, b])).values()].map((b) => ({
+    uid: b.ownerUid,
+    notice: {
+      title: 'Your booking request was cancelled', body: `${b.businessName} isn’t taking bookings on GoDoggyDate right now.`,
+      data: { type: 'booking', businessId: b.businessId, bookingId: b.id, link: `${SITE}/app/business/${b.businessId}` },
+    },
+  }));
+
+/** For the business, when the person who made a booking (or whose dog it was for) deletes their account. */
+export const ownerLeftNotice = (b: Booking): Notice => ({
+  title: `${b.dog.name}’s booking was cancelled`, body: 'The owner left GoDoggyDate.',
+  data: { type: 'businessBooking', businessId: b.businessId, bookingId: b.id, link: `${SITE}/business/manage?tab=bookings` },
+});
 
 /** Who manages a business: the account ids of the pointers that name it. */
 export async function managersOf(db: Db, businessId: string): Promise<string[]> {
@@ -52,4 +71,54 @@ export async function suspendBusiness(db: Db, businessId: string, nowMs: number)
     return cancelInTx(tx, theirs.docs.filter((d) => isOpenStatus(d.get('status'))).slice(0, CHUNK), 'founder', nowMs);
   });
   return first && [...first, ...await cancelOpenRequests(db, businessId, 'founder', nowMs)];
+}
+
+/** What goes when an account is deleted: every booking it made or that is for its dog, the founder record, and the
+ *  business it manages, which comes off GoDoggyDate with its private records. A dry run counts and writes nothing. */
+export async function removeUserBusinessData(db: Db, uid: string, nowMs: number, opts: { dryRun: boolean }):
+  Promise<{ bookings: number; suspended: string[]; lostBookings: Booking[]; cancelledRequests: Booking[] }> {
+  const found = await Promise.all(['ownerUid', 'dogId'].map((field) => db.collection('bookings').where(field, '==', uid).get()));
+  const theirs = [...new Map(found.flatMap((s) => s.docs).map((d) => [d.id, { ...(d.data() as Booking), id: d.id }])).values()];
+  const lostBookings = theirs.filter((b) => (isOpenStatus(b.status) || b.status === 'confirmed') && b.startsAtMs > nowMs);
+  if (!opts.dryRun) {
+    // Two writes each: the booking, and its appointment on the dog's calendar, which may be another household's dog.
+    for (let i = 0; i < theirs.length; i += CHUNK / 2) {
+      const batch = db.batch();
+      for (const b of theirs.slice(i, i + CHUNK / 2)) {
+        batch.delete(db.doc(`bookings/${b.id}`));
+        batch.delete(db.doc(`dogs/${b.dogId}/reminders/booking_${b.id}`));
+      }
+      await batch.commit();
+    }
+  }
+
+  const suspended = new Set<string>();
+  const cancelledRequests: Booking[] = [];
+  const pointer = db.doc(`businessManagers/${uid}`);
+  const businessId: string | undefined = (await pointer.get()).get('businessId');
+  if (businessId) {
+    const ref = db.doc(`businesses/${businessId}`);
+    if (opts.dryRun) {
+      if ((await ref.get()).get('status') === 'live') suspended.add(businessId);
+    } else {
+      // Only a live listing is suspended. A pending one is sent back, so a listing nobody approved can't be published.
+      const takeOff = async () => {
+        const was = await db.runTransaction(async (tx) => {
+          const status = (await tx.get(ref)).get('status');
+          if (status === 'pending') tx.update(ref, { status: 'rejected', updatedAtMs: nowMs });
+          return status;
+        });
+        const cancelled = was === 'live' ? await suspendBusiness(db, businessId, nowMs) : null;
+        if (cancelled) suspended.add(businessId);
+        // A listing already off the list can still have requests waiting.
+        cancelledRequests.push(...cancelled ?? await cancelOpenRequests(db, businessId, 'founder', nowMs));
+      };
+      await takeOff();
+      await Promise.all(['signup', 'diary'].map((name) => ref.collection('private').doc(name).delete()));
+      await pointer.delete();      // after the rest, so a run that stops halfway is finished by the next one
+      await takeOff();             // a restore or approve that landed meanwhile; with the pointer gone, none can now
+    }
+  }
+  if (!opts.dryRun) await db.doc(`admins/${uid}`).delete();
+  return { bookings: theirs.length, suspended: [...suspended], lostBookings, cancelledRequests };
 }
