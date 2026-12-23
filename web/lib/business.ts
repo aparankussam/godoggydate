@@ -82,6 +82,16 @@ export const dogBookings = (dogId: string, businessId?: string) =>
 export const ownerBookingAction = (bookingId: string, action: 'accept' | 'cancel') =>
   callable<{ bookingId: string; action: 'accept' | 'cancel' }, { status: BookingStatus }>('ownerBookingAction')({ bookingId, action });
 
+// The business's side. `teamMemberId` is only read when the booking names nobody who is still on the team.
+export type BusinessBookingAction =
+  | { action: 'confirm'; teamMemberId: string | null }
+  | { action: 'propose'; teamMemberId: string | null; localDate: string; localTime: string; message: string }
+  | { action: 'decline'; message: string }
+  | { action: 'cancel' };
+export const businessBookings = (businessId: string) => callable<{ businessId: string }, { bookings: Booking[] }>('businessBookings')({ businessId });
+export const businessBookingAction = (bookingId: string, input: BusinessBookingAction) =>
+  callable<{ bookingId: string } & BusinessBookingAction, { status: BookingStatus }>('businessBookingAction')({ bookingId, ...input });
+
 /** The dog this account books for: its own finished one, else the first dog of a household it is in. */
 export async function bookingDogFor(uid: string): Promise<{ dogId: string; name: string } | null> {
   const own = await getUserDogProfile(uid);

@@ -6,6 +6,7 @@ import { Suspense, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import AuthModal from '../../../components/AuthModal';
+import BusinessBookings from '../../../components/business/BusinessBookings';
 import BusinessGate from '../../../components/business/BusinessGate';
 import BusinessSetup from '../../../components/business/BusinessSetup';
 import NotificationsCard from '../../../components/business/NotificationsCard';
@@ -53,6 +54,7 @@ function Manage({ uid }: { uid: string }) {
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [unsaved, setUnsaved] = useState(false);
+  const [newRequests, setNewRequests] = useState(0);
   useEffect(() => watchMyBusiness(uid, setBusiness, () => setFailed(true)), [uid]);
   useEffect(() => { if (business === null) router.replace('/business'); }, [business, router]);
 
@@ -69,13 +71,13 @@ function Manage({ uid }: { uid: string }) {
             key={key} href={`/business/manage?tab=${key}`} replace aria-current={tab === key ? 'page' : undefined}
             className={`chip min-h-[44px] flex-1 justify-center ${tab === key ? 'chip-active' : ''}`}
           >
-            {label}
+            {key === 'bookings' && newRequests > 0 ? `${label} (${newRequests})` : label}
           </Link>
         ))}
       </nav>
-      {tab === 'bookings'
-        ? <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>
-        : <BusinessSetup business={business} onUnsaved={setUnsaved} />}
+      {tab === 'setup' && <BusinessSetup business={business} onUnsaved={setUnsaved} />}
+      {/* Mounted on both tabs, so the tab can say how many requests are new. */}
+      <div hidden={tab !== 'bookings'}><BusinessBookings business={business} onCount={setNewRequests} /></div>
     </div>
   );
 }
