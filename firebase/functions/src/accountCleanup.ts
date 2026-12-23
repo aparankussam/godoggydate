@@ -16,6 +16,8 @@
 // (refund and dispute records), reports filed ABOUT the person, safetyEvidence
 // and moderationLog.
 
+import { cancelledNotices, managersOf, ownerLeftNotice, removeUserBookings, removeUserBusiness } from './businessStore';
+import type { Notice } from './businessStore';
 import { applyResponse } from './cityFeedRules';
 import { deleteCityChat } from './cityChats';
 import { deleteCityReply } from './cityReplies';
@@ -33,6 +35,10 @@ export interface AccountCleanupDeps {
    *  from ones they joined. The callable and the script have different ways to
    *  do this, so it is handed in. */
   cleanupPackDays: (uid: string) => Promise<void>;
+  /** Tells the businesses and owners whose bookings the deletion ends. The admin script passes none. */
+  notify?: (uid: string, payload: Notice) => Promise<void>;
+  /** Tests set the clock that decides which bookings are still ahead; defaults to Date.now. */
+  now?: () => number;
   /** Where best-effort failures are reported. Defaults to console.error. */
   logError?: (message: string, detail: Record<string, unknown>) => void;
 }
@@ -57,7 +63,10 @@ export interface AccountCleanupReport {
   packDayMessages: number;
   /** Their check-ins, "helping look" marks and Pack Day chat mutes/removals on others' things. */
   traces: number;
-  /** Other people's blocks of this person. */
+  /** Bookings they made or that are for their dog. */
+  bookings: number;
+  /** Live business listings they managed, taken off GoDoggyDate. */
+  businessesSuspended: number;
   /** Steps that failed but did not stop the rest (missing index, etc.). */
   warnings: string[];
 }
@@ -74,8 +83,8 @@ async function deleteRefs(db: FirebaseFirestore.Firestore, refs: FirebaseFiresto
 
 /**
  * Deletes the person's data. Throws if a step that must succeed (matches,
- * ratings, reports, and the swipes/blocks/users/dogs documents) fails, so the
- * caller does not delete the Auth user and strand half a deletion. Steps that
+ * ratings, reports, bookings and a managed business, and the swipes/blocks/users/dogs
+ * documents) fails, so the caller does not delete the Auth user and strand half a deletion. Steps that
  * depend on an index or on third parties (decisions targeting them, other
  * dogs' households, invites, Pack Days, photos) are best effort: they are
  * logged and listed in `warnings`, and the rest carries on.
@@ -102,6 +111,8 @@ export async function deleteUserData(
     lostAlerts: 0,
     packDayMessages: 0,
     traces: 0,
+    bookings: 0,
+    businessesSuspended: 0,
     warnings: [],
   };
   const warn = (step: string, error: unknown) => {
@@ -306,6 +317,33 @@ export async function deleteUserData(
   } catch (error) {
     warn('could not clear lost-dog helping marks', error);
   }
+
+  // Their bookings and the reminders those made, the business they manage (off the list) and their founder record.
+  // A failure here stops the deletion: the account survives, and deleting it again finishes the job.
+  const { notify } = deps;
+  // A notification that fails is logged, not an error: the data change stands either way.
+  const send = async (to: string, notice: Notice) => {
+    try { await notify?.(to, notice); }
+    catch (error) { logError('accountCleanup: could not send a booking notification', { uid, error }); }
+  };
+  const nowMs = (deps.now ?? Date.now)();
+  const mine = await removeUserBookings(db, uid, nowMs, { dryRun });
+  report.bookings = mine.bookings;
+  if (notify && !dryRun) {
+    // Told now: a retry after a later failure would find no bookings left to tell about.
+    try {
+      for (const lost of mine.lostBookings) {
+        await Promise.all((await managersOf(db, lost.businessId)).map((to) => send(to, ownerLeftNotice(lost))));
+      }
+    } catch (error) {
+      logError('accountCleanup: could not tell a business a booking went', { uid, error });
+    }
+  }
+  const business = await removeUserBusiness(db, uid, nowMs, {
+    dryRun,
+    onCancelled: async (cancelled) => { await Promise.all(cancelledNotices(cancelled).map((n) => send(n.uid, n.notice))); },
+  });
+  report.businessesSuspended = business.suspended.length;
 
   if (!dryRun) {
     await db.recursiveDelete(db.doc(`swipes/${uid}`));

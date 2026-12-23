@@ -8,8 +8,11 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import type { DocumentData, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
+import { getUserDogProfile, isProfileComplete } from './auth';
+import { getHouseholdDogsForUser } from './household';
 import type { SpotPick } from './spots';
-import type { Business } from '../../shared/business';
+import { sameClock } from '../../shared/business';
+import type { Booking, BookingStatus, Business, BusinessStatus } from '../../shared/business';
 import type { PlaceCategory } from '../../shared/places';
 
 function callable<Req, Res>(name: string) {
@@ -27,6 +30,18 @@ export const createBusiness = (input: CreateBusinessInput) => callable<CreateBus
 export const updateBusiness = (input: UpdateBusinessInput) => callable<UpdateBusinessInput, { ok: true }>('updateBusiness')(input);
 export const resubmitBusiness = (businessId: string) => callable<{ businessId: string }, { ok: true }>('resubmitBusiness')({ businessId });
 export const sendBusinessTestPush = () => callable<Record<string, never>, { ok: true }>('sendBusinessTestPush')({});
+
+// The founder's page; the server checks admins/{uid} on both calls (firebase/functions/src/business.ts).
+export interface AdminBusiness { business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean }
+export interface WaitingRequest {
+  bookingId: string; businessId: string; businessName: string; businessPhone: string;
+  dogName: string; serviceName: string; localDate: string; localTime: string; createdAtMs: number;
+}
+export interface AdminList { pending: AdminBusiness[]; live: AdminBusiness[]; suspended: AdminBusiness[]; waiting: WaitingRequest[] }
+export type AdminAction = 'approve' | 'reject' | 'suspend' | 'restore';
+export const adminBusinesses = () => callable<Record<string, never>, AdminList>('adminBusinesses')({});
+export const adminBusinessAction = (businessId: string, action: AdminAction, updatedAtMs: number, reason?: string) =>
+  callable<{ businessId: string; action: AdminAction; updatedAtMs: number; reason?: string }, { status: BusinessStatus; spotId: string | null; spotRemoved: boolean }>('adminBusinessAction')({ businessId, action, updatedAtMs, reason });
 
 const withId = (id: string, data: DocumentData) => ({ ...data, id }) as Business;
 
@@ -52,3 +67,41 @@ export function watchBusiness(businessId: string, next: (b: Business | null) => 
     (snap) => next(snap.exists() ? withId(snap.id, snap.data()) : null),
     (e) => { if ((e as { code?: string }).code === 'permission-denied') next(null); else fail(e); });
 }
+
+// Booking. `bookings` can't be read from a client, so everything goes through these (firebase/functions/src/bookings.ts).
+export type DogBooking = Booking & { businessListed: boolean };
+export interface BookingSlots { date: string; firstDate: string; lastDate: string; times: string[] }
+export interface BookingRequestInput {
+  businessId: string; serviceId: string; teamMemberId: string | null; dogId: string;
+  localDate: string; localTime: string; firstName: string; phone: string; note: string; consent: true;
+}
+type SlotsInput = { businessId: string; serviceId: string; teamMemberId: string | null; date: string | null };
+export const bookingSlots = (input: SlotsInput) => callable<SlotsInput, BookingSlots>('bookingSlots')(input);
+export const requestBooking = (input: BookingRequestInput) => callable<BookingRequestInput, { bookingId: string }>('requestBooking')(input);
+export const dogBookings = (dogId: string, businessId?: string) =>
+  callable<{ dogId: string; businessId: string | null }, { bookings: DogBooking[] }>('dogBookings')({ dogId, businessId: businessId ?? null });
+export const ownerBookingAction = (bookingId: string, action: 'accept' | 'cancel') =>
+  callable<{ bookingId: string; action: 'accept' | 'cancel' }, { status: BookingStatus }>('ownerBookingAction')({ bookingId, action });
+
+// The business's side. `teamMemberId` is only read when the booking names nobody who is still on the team.
+export type BusinessBookingAction =
+  | { action: 'confirm'; teamMemberId: string | null }
+  | { action: 'propose'; teamMemberId: string | null; localDate: string; localTime: string; message: string }
+  | { action: 'decline' | 'cancel'; message: string };
+export const businessBookings = (businessId: string) => callable<{ businessId: string }, { bookings: Booking[] }>('businessBookings')({ businessId });
+export const businessBookingAction = (bookingId: string, input: BusinessBookingAction) =>
+  callable<{ bookingId: string } & BusinessBookingAction, { status: BookingStatus }>('businessBookingAction')({ bookingId, ...input });
+
+/** The dog this account books for: its own finished one, else the first dog of a household it is in. */
+export async function bookingDogFor(uid: string, wanted?: string | null): Promise<{ dogId: string; name: string } | 'not-shared' | null> {
+  const own = await getUserDogProfile(uid);
+  const mine = own && isProfileComplete(own) ? { dogId: uid, name: own.name } : null;
+  if (mine && (!wanted || wanted === uid)) return mine;
+  const household = (await getHouseholdDogsForUser(uid)).map((d) => ({ dogId: d.dogId, name: d.profile.name }));
+  // A named dog is never swapped for another one.
+  if (wanted && wanted !== uid) return household.find((d) => d.dogId === wanted) ?? 'not-shared';
+  return household[0] ?? null;
+}
+
+/** Booking times are the business's own clock; screens say so when this device is somewhere else. */
+export const otherZone = (timeZone: string) => !sameClock(Intl.DateTimeFormat().resolvedOptions().timeZone, timeZone);

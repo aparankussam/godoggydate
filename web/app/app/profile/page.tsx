@@ -32,6 +32,7 @@ import { shareOrDownloadCard } from '../../../lib/shareCard';
 import { onEntitlements, getFoundingMemberLink } from '../../../lib/entitlements';
 import { toDogSlug } from '../../../lib/dogSlug';
 import { onReminders } from '../../../lib/reminders';
+import DogBookings from '../../../components/DogBookings';
 import RemindersSection from '../../../components/RemindersSection';
 import HouseholdSection from '../../../components/HouseholdSection';
 import DogtypeSection from '../../../components/DogtypeSection';
@@ -67,6 +68,7 @@ import { loadRevealed, onDiscoveriesChange } from '../../../lib/dogtypeDiscovery
 import { computeDogtype } from '../../../../shared/dogtype';
 import PublicPageSwitch from '../../../components/PublicPageSwitch';
 import BlockedList from '../../../components/BlockedList';
+import AiToolsSwitch from '../../../components/AiToolsSwitch';
 import FirstNameSwitch from '../../../components/FirstNameSwitch';
 import { uniqueTemperament, sentenceCase } from '../../../../shared/temperament';
 
@@ -498,6 +500,8 @@ function Pupfile() {
         trackEvent('profile_completed', {
           context: 'profile_page',
         });
+        // The button on a first set-up says "Save & Start Swiping", so go there.
+        if (!(savedProfile && isProfileComplete(savedProfile))) router.push('/app');
       }
     } catch {
       setSaveError('We could not save your profile. Check your connection and try again.');
@@ -529,7 +533,7 @@ function Pupfile() {
           >
             ←
           </button>
-          <span className="font-display text-xl text-brown">Edit Pupfile</span>
+          <span className="font-display text-xl text-brown">{savedProfile ? 'Edit Pupfile' : 'Create Pupfile'}</span>
         </header>
         {saveError && (
           <div className="mx-auto max-w-md px-5 pt-4">
@@ -616,6 +620,7 @@ function Pupfile() {
         {/* Account, help and sign-out — last. */}
         <div className="flex flex-col gap-3">
           <FirstNameSwitch userId={authUser.uid} />
+          <AiToolsSwitch />
           <BlockedList userId={authUser.uid} />
           <div className="card rounded-[1.8rem] divide-y divide-border">
             {/* Account info */}
@@ -671,7 +676,7 @@ function Pupfile() {
                 )}
                 <p className="text-sm font-semibold text-brown">Delete your account permanently?</p>
                 <p className="mt-1 text-xs leading-relaxed text-brown-mid">
-                  This removes your dog&apos;s profile, all matches, messages, and swipe history.
+                  This removes your dog&apos;s profile, all matches, messages, swipe history and bookings. A business listing you run comes off GoDoggyDate.
                   Past purchases aren&apos;t refunded automatically: email godoggydate@gobotsai.com first if you&apos;re within the 30-day refund window. This cannot be undone.
                 </p>
                 {deleteError && <p className="mt-2 text-xs text-brown">{deleteError}</p>}
@@ -708,6 +713,7 @@ function Pupfile() {
 
           <nav aria-label="Help and legal" className="flex flex-wrap justify-center gap-x-4 text-sm font-extrabold text-brown">
             <Link href="/app/lost" className="py-2.5 hover:text-brown transition-colors">Lost dog kit</Link>
+            <Link href="/business" className="py-2.5 hover:text-brown transition-colors">For businesses</Link>
             <Link href="/support" className="py-2.5 hover:text-brown transition-colors">Support</Link>
             <Link href="/terms" className="py-2.5 hover:text-brown transition-colors">Terms</Link>
             <Link href="/privacy" className="py-2.5 hover:text-brown transition-colors">Privacy</Link>
@@ -804,6 +810,7 @@ function Pupfile() {
                   >
                     <SirenIcon size={18} /> {dog.profile.name || 'This dog'} is lost
                   </Link>
+                  <div className="mb-3 empty:hidden"><DogBookings dogId={dog.dogId} /></div>
                   <RemindersSection
                     dogId={dog.dogId}
                     reminders={householdReminders[dog.dogId] ?? []}
@@ -1031,6 +1038,7 @@ function Pupfile() {
 
             {section === 'dates' && (
               <div className="flex flex-col gap-5">
+                <DogBookings dogId={authUser.uid} />
                 <RemindersSection
                   dogId={authUser.uid}
                   reminders={reminders}

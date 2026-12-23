@@ -13,9 +13,14 @@ import { colors, fonts } from '../constants/theme';
 
 const two = (n: number) => String(n).padStart(2, '0');
 
-export default function DatePickButton({ label, value, max = new Date(), mode = 'date', text, onPick }: {
+// Dates are stored as YYYY-MM-DD; the picker speaks MM/DD/YYYY.
+export const toUsDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8)}/${iso.slice(0, 4)}`;
+export const fromUsDate = (us: string) => `${us.slice(6)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
+
+export default function DatePickButton({ label, value, min = new Date(MIN_BIRTH_YEAR, 0, 1), max = new Date(), mode = 'date', text, onPick }: {
   label: string;
   value: string;
+  min?: Date;
   max?: Date;
   mode?: 'date' | 'time';
   text?: string;
@@ -26,7 +31,7 @@ export default function DatePickButton({ label, value, max = new Date(), mode = 
   const isTime = mode === 'time';
   // Time wheels get the limits too: iOS reuses a closed date picker's native view,
   // and dropping them there sets both to 1970, which shows the wrong hour.
-  const limits = { minimumDate: new Date(MIN_BIRTH_YEAR, 0, 1), maximumDate: max };
+  const limits = { minimumDate: min, maximumDate: max };
   const write = (d: Date) => (isTime ? `${two(d.getHours())}:${two(d.getMinutes())}` : formatUsDate(d));
 
   function startDate(): Date {
@@ -39,7 +44,7 @@ export default function DatePickButton({ label, value, max = new Date(), mode = 
     const typed = parsed.ok
       ? new Date(parsed.value.year, (parsed.value.month ?? 1) - 1, parsed.value.day ?? 1)
       : new Date();
-    return new Date(Math.min(max.getTime(), Math.max(new Date(MIN_BIRTH_YEAR, 0, 1).getTime(), typed.getTime())));
+    return new Date(Math.min(max.getTime(), Math.max(min.getTime(), typed.getTime())));
   }
 
   function open() {

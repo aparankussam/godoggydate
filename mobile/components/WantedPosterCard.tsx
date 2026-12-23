@@ -186,5 +186,5 @@ const styles = StyleSheet.create({
     borderTopColor: INK_SOFT,
     paddingTop: 8,
   },
-  url: { fontFamily: fonts.body, fontSize: 10, color: INK_SOFT },
+  url: { fontFamily: fonts.body, fontSize: 10, color: INK_SOFT, flexShrink: 1, textAlign: 'right', marginLeft: 8 },
 });

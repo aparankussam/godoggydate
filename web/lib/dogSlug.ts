@@ -43,12 +43,14 @@ export function parseDogSlugToUid(slug: string): string | null {
   const trimmed = slug.trim();
   if (!trimmed.includes('-')) return null;
   const uid = trimmed.slice(trimmed.lastIndexOf('-') + 1);
-  // Firebase Auth UIDs are non-empty alphanumeric strings (no hyphens).
+  // Firebase Auth UIDs are non-empty alphanumeric strings (no hyphens). The App
+  // Review demo account's id has an underscore ("appreview_reviewer"); without it
+  // here, the demo dog's "View public page" link opened a "not found" page.
   // The length cap matters, not just the shape: without it, an arbitrarily
   // long "uid-shaped" segment (adversarial or scanner traffic) reaches
   // Firestore as a doc-ID lookup — doc IDs over ~1500 bytes are invalid and
   // the Admin SDK throws rather than returning "not found", which would
   // surface as an uncaught 500 instead of a clean 404.
-  if (!uid || uid.length > MAX_UID_LENGTH || !/^[A-Za-z0-9]+$/.test(uid)) return null;
+  if (!uid || uid.length > MAX_UID_LENGTH || !/^[A-Za-z0-9_]+$/.test(uid)) return null;
   return uid;
 }

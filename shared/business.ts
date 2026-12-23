@@ -60,6 +60,13 @@ export function isLocalDate(v: unknown): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
 }
 
+/** A number someone could dial: 7 to 15 digits with only the usual punctuation between them. */
+export function isPhone(v: unknown): v is string {
+  if (typeof v !== 'string' || !/^[0-9+().\-\s]+$/.test(v)) return false;
+  const digits = v.replace(/\D/g, '').length;
+  return digits >= 7 && digits <= 15;
+}
+
 const toMinutes = (hhmm: string) => Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3));
 const toHHMM = (m: number) => `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -150,8 +157,12 @@ export function isFree(busy: BusySpan[], teamIds: string[], teamMemberId: string
   const end = startsAtMs + minutes * MINUTE_MS;
   const clash = (s: BusySpan) => s.startsAtMs < end && startsAtMs < s.startsAtMs + s.minutes * MINUTE_MS;
   if (teamIds.length === 0) return !busy.some(clash);
-  if (teamMemberId !== null) return !busy.some((s) => s.teamMemberId === teamMemberId && clash(s));
-  return teamIds.some((id) => !busy.some((s) => s.teamMemberId === id && clash(s)));
+  // Nobody named on a booking (made before there was a team): it could be anyone's, so it holds the time for all of them.
+  if (busy.some((s) => s.teamMemberId === null && clash(s))) return false;
+  const free = teamIds.filter((id) => !busy.some((s) => s.teamMemberId === id && clash(s)));
+  if (teamMemberId !== null && teamIds.includes(teamMemberId) && !free.includes(teamMemberId)) return false;
+  // Someone who has left still has bookings to be done: each one takes one of the people who are free.
+  return free.length > busy.filter((s) => s.teamMemberId !== null && !teamIds.includes(s.teamMemberId) && clash(s)).length;
 }
 
 export function slotTimes(o: { hours: WeekHours; timeZone: string; date: string; minutes: number; teamIds: string[]; teamMemberId: string | null; busy: BusySpan[]; nowMs: number }): string[] {
@@ -222,10 +233,41 @@ export function formatFromPrice(cents: number | null): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** 'HH:MM' as people say it: '9:00 am'. */
+export function formatClock(hhmm: string): string {
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
+}
+
+const US_TIME_ZONES: Record<string, string> = {
+  'America/New_York': 'Eastern time', 'America/Chicago': 'Central time', 'America/Denver': 'Mountain time', 'America/Phoenix': 'Arizona time',
+  'America/Los_Angeles': 'Pacific time', 'America/Anchorage': 'Alaska time', 'Pacific/Honolulu': 'Hawaii time',
+};
+
+/** A zone id as people say it: 'Central time', or the city for one off the list, 'Detroit time'. */
+export function timeZoneName(zone: string): string {
+  return US_TIME_ZONES[zone] ?? `${zone.slice(zone.lastIndexOf('/') + 1).replace(/_/g, ' ')} time`;
+}
+
+/** Whether two zones show the same clock all year, as America/Detroit and America/New_York do. */
+export function sameClock(a: string, b: string): boolean {
+  const year = (zone: string) => [0, 6].map((month) => new Intl.DateTimeFormat('en-US', { timeZone: zone, day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+    .format(Date.UTC(2027, month, 15, 12))).join();
+  return a === b || year(a) === year(b);
+}
+
+/** A device's zone as a business would pick it: the US zone with the same clock, if there is one. */
+export function usTimeZone(zone: string): string {
+  return Object.keys(US_TIME_ZONES).find((us) => sameClock(us, zone)) ?? zone;
+}
+
+/** What a business picks from: the US zones, plus `zone` when it is none of them. */
+export function timeZoneChoices(zone: string): string[] {
+  return [...new Set([...Object.keys(US_TIME_ZONES), zone])];
+}
+
 // Built by hand so the text is the same on every machine and time zone.
 export function formatBookingWhen(b: Pick<Booking, 'localDate' | 'localTime'>): string {
   const d = new Date(`${b.localDate}T00:00:00Z`);
-  const h = Number(b.localTime.slice(0, 2));
-  const clock = `${h % 12 === 0 ? 12 : h % 12}:${b.localTime.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
-  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} · ${clock}`;
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} · ${formatClock(b.localTime)}`;
 }

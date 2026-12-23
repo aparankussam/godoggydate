@@ -24,6 +24,7 @@ import { absoluteUrl } from './site';
 import { lostPageUrl, type LostAlert, type LostKit } from '../../shared/lostDog';
 
 import { coarsenPin } from '../../shared/lostDog';
+import { listenWithRetry } from '../../shared/listenRetry';
 export { lostFacts, medicineNeeds, LOST_LIMITS } from '../../shared/lostDog';
 export type { LostAlert, LostKit } from '../../shared/lostDog';
 
@@ -151,11 +152,30 @@ export interface Sighting {
   reporterUid?: string;
 }
 
+/**
+ * Reports one sighting to the team and takes it off the owner's list. For one
+ * sent by someone with no account there is nobody to block, so this is how an
+ * owner gets rid of spam. The server keeps a copy for review, then deletes the
+ * sighting (onReportCreated in firebase/functions).
+ */
+export async function reportSighting(uid: string, alertId: string, sightingId: string): Promise<void> {
+  const { db } = getFirebase();
+  await setDoc(doc(db, 'reports', `${uid}_sighting_${sightingId}_${Date.now()}`), {
+    reporterId: uid,
+    targetUserId: `sighting_${sightingId}`,
+    lostAlertId: alertId,
+    messageId: sightingId,
+    reason: 'spam',
+    source: 'lost',
+    createdAt: serverTimestamp(),
+  });
+}
+
 /** Sightings with the exact pin and the finder's contact: readable by the owner only. */
 export function onSightings(alertId: string, callback: (s: Sighting[]) => void): () => void {
   const { db } = getFirebase();
   const q = query(collection(db, 'lostAlerts', alertId, 'sightings'), orderBy('createdAt', 'desc'), limit(50));
-  return onSnapshot(
+  return listenWithRetry((retry) => onSnapshot(
     q,
     (snap) => callback(snap.docs.map((d) => {
       const x = d.data();
@@ -171,8 +191,11 @@ export function onSightings(alertId: string, callback: (s: Sighting[]) => void):
         reporterUid: typeof x.reporterUid === 'string' ? x.reporterUid : undefined,
       };
     })),
-    () => callback([]),
-  );
+    () => {
+      callback([]);
+      retry();
+    },
+  ));
 }
 
 // ── "I'm helping look" ────────────────────────────────────────────────────────

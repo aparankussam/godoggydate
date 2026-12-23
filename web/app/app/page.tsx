@@ -59,6 +59,7 @@ import ProfileLoadError from '../../components/ProfileLoadError';
 import { isPubliclyDiscoverable } from '../../../shared/profile';
 import { PawIcon } from '../../components/DiscoverBits';
 import TodayPanel from '../../components/TodayPanel';
+import { takePendingBusiness } from '../../lib/businessPending';
 import { takePendingPackDay } from '../../lib/packDayPending';
 import { setTourHold } from '../../lib/tour';
 import BrandLogo from '../../components/BrandLogo';
@@ -251,11 +252,12 @@ export default function AppPage() {
       } else {
         flashSavedToast();
       }
-      // A new member who arrived from a shared Pack Day goes back to it now
-      // that they have a dog to RSVP with.
+      // A new member who arrived from a shared Pack Day or a business's page
+      // goes back to it now that they have a dog to RSVP or book with.
       const pendingPackDay = completed ? takePendingPackDay() : null;
-      if (!dogtype && !pendingPackDay) setTourHold(false);
-      router.replace(pendingPackDay ? `/app/pack/${pendingPackDay}` : '/app');
+      const pendingBusiness = completed && !pendingPackDay ? takePendingBusiness() : null;
+      if (!dogtype && !pendingPackDay && !pendingBusiness) setTourHold(false);
+      router.replace(pendingPackDay ? `/app/pack/${pendingPackDay}` : pendingBusiness ? `/app/business/${pendingBusiness}` : '/app');
     } catch {
       setTourHold(false);
       setProfileSaveError('We could not save your dog profile. Check your connection and try again.');
@@ -874,6 +876,15 @@ export default function AppPage() {
             saving={profileSaving}
             initialProfile={savedProfile ?? undefined}
           />
+          {/* First setup covers the nav, so it needs its own ways out: the wrong
+              account, a business owner with no dog, or someone who wants to delete. */}
+          {!savedProfile && (
+            <nav aria-label="Other options" className="mx-auto flex w-full max-w-md flex-wrap justify-center gap-x-5 px-4 text-[13px] font-extrabold text-brown-mid">
+              <button type="button" onClick={handleSignOut} className="min-h-[44px] underline underline-offset-2">Sign out</button>
+              <Link href="/business" className="inline-flex min-h-[44px] items-center underline underline-offset-2">Here for a business?</Link>
+              <Link href="/app/profile" className="inline-flex min-h-[44px] items-center underline underline-offset-2">Account settings</Link>
+            </nav>
+          )}
         </div>
       )}
 

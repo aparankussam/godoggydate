@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { qrDarkRuns, qrMatrix } from './qr.ts';
+import { qrDarkRuns, qrMatrix, utf8Bytes } from './qr.ts';
 
 // Reference matrices from the Python `qrcode` package (error correction M, no border).
 const REF: Record<string, string[]> = {
@@ -12,6 +12,12 @@ test('qrMatrix is identical to the reference encoder', () => {
   for (const [text, rows] of Object.entries(REF)) {
     const got = qrMatrix(text).map((r) => r.map((b) => (b ? '1' : '0')).join(''));
     assert.deepEqual(got, rows, text);
+  }
+});
+
+test('utf8Bytes matches TextEncoder for one- to four-byte characters and a lone surrogate', () => {
+  for (const text of ['', 'https://godoggydate.com/app/pack/AbC123?checkin=1', 'café ñ', 'Zoë 東京', 'Pepper 🐶🦴', 'bad \ud83d end', '\udc00']) {
+    assert.deepEqual(utf8Bytes(text), Array.from(new TextEncoder().encode(text)), JSON.stringify(text));
   }
 });
 

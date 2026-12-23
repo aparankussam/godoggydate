@@ -20,7 +20,9 @@ export default function LetterScreen() {
         ) : (
           <View style={[card.paper, styles.note]}>
             <Text style={styles.noteText}>
-              A letter from {name} arrives on their Gotcha Day or birthday. Add those dates in Pupfile, under About, and it will be ready the week they come around.
+              {profile.birthMonth || profile.adoptionDate
+                ? `Your dates are saved. A letter from ${name} will be ready the week their birthday or Gotcha Day comes around.`
+                : `A letter from ${name} arrives on their Gotcha Day or birthday. Add those dates in Pupfile, under About, and it will be ready the week they come around.`}
             </Text>
           </View>
         );

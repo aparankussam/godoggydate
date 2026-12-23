@@ -33,6 +33,7 @@ function toSpot(id: string, d: Record<string, unknown>): Spot {
     id, category: d.category as PlaceCategory, placeIds: (d.placeIds as string[]) ?? [], cityKeys: (d.cityKeys as string[]) ?? [],
     wags: Number(d.wags ?? 0), growls: Number(d.growls ?? 0), score: Number(d.score ?? 0),
     howls: typeof d.howls === 'number' ? d.howls : undefined, createdAtMs: Number(d.createdAtMs ?? 0),
+    businessId: typeof d.businessId === 'string' ? d.businessId : null,
   };
 }
 

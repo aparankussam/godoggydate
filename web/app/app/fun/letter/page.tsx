@@ -17,7 +17,9 @@ export default function LetterPage() {
           <LetterSection savedProfile={profile} userId={uid} />
         ) : (
           <p className="card rounded-2xl p-4 text-sm font-bold text-brown">
-            A letter from {name} arrives on their Gotcha Day or birthday. Add those dates in Pupfile, under About, and it will be ready the week they come around.
+            {profile.birthMonth || profile.adoptionDate
+              ? `Your dates are saved. A letter from ${name} will be ready the week their birthday or Gotcha Day comes around.`
+              : `A letter from ${name} arrives on their Gotcha Day or birthday. Add those dates in Pupfile, under About, and it will be ready the week they come around.`}
           </p>
         );
       }}

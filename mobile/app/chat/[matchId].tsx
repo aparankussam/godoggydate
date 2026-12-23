@@ -57,6 +57,7 @@ import {
   parseIsoDate,
   parseIsoTime,
   playdatePhase,
+  resolvePlaydate,
   playdateStartMs,
   toIsoDate,
   toIsoTime,
@@ -883,25 +884,37 @@ export default function ChatScreen() {
   const pinkPlaydateKey =
     !showPlaydateForm && !pinkProposalId && upcomingPlaydate ? playdateKey(upcomingPlaydate) : null;
   const otherName = otherOwnerFirstName ?? dogName;
+  // When they answered a proposal of mine with one of their own, mine is no longer waiting.
+  const theirLastProposalAt = Math.max(0, ...messages
+    .filter((m) => isPlaydateMessage(m, 'playdate_proposal') && m.senderId !== user?.uid)
+    .map((m) => m.createdAt));
 
   // A confirmed playdate that is still ahead: the quick messages and the date.
   const confirmedActions = (p: PlaydateDetails, sentAt: number) => {
     if (playdatePhase(p, now, sentAt) !== 'upcoming') return null;
     const pink = playdateKey(p) === pinkPlaydateKey;
+    // "I'm here" sends at one tap, so it is only offered on the day itself.
+    const today = resolvePlaydate(p, sentAt)?.day.toDateString() === new Date(now).toDateString();
     return (
       <>
-        {pink ? (
+        {today && (pink ? (
           <TicketPink label="I’m here" onPress={() => void handleSend('I’m here! 🐾')} disabled={sending} />
         ) : (
           <TicketCream label="I’m here" icon="paw" onPress={() => void handleSend('I’m here! 🐾')} disabled={sending} />
+        ))}
+        {today && (
+          <TicketCream
+            label="Running late"
+            icon="clock"
+            onPress={() => void handleSend('Running a few minutes late. See you soon! ⏰')}
+            disabled={sending}
+          />
         )}
-        <TicketCream
-          label="Running late"
-          icon="clock"
-          onPress={() => void handleSend('Running a few minutes late. See you soon! ⏰')}
-          disabled={sending}
-        />
-        <TicketCream label="Save the date" icon="calendar" onPress={() => void handleSaveTheDate(p)} />
+        {pink && !today ? (
+          <TicketPink label="Save the date" onPress={() => void handleSaveTheDate(p)} />
+        ) : (
+          <TicketCream label="Save the date" icon="calendar" onPress={() => void handleSaveTheDate(p)} />
+        )}
       </>
     );
   };
@@ -925,7 +938,7 @@ export default function ChatScreen() {
       const status = !isMe && !confirmed && passed
         ? 'That time has passed. Propose a new one.'
         : isMe && !confirmed && !passed
-          ? `Waiting for ${otherName} to reply.`
+          ? (theirLastProposalAt > item.createdAt ? `${otherName} suggested another time.` : `Waiting for ${otherName} to reply.`)
           : !isMe && !confirmed && !passed && response
             ? (response === 'declined' ? 'You declined this one.' : 'You suggested another time.')
             : null;
@@ -1199,7 +1212,7 @@ export default function ChatScreen() {
               data={messages}
               keyExtractor={(item) => item.id}
               renderItem={renderMessage}
-              extraData={[now, responses, confirmDeclineId, pinkProposalId, pinkPlaydateKey, otherOwnerFirstName, sending]}
+              extraData={[now, responses, confirmDeclineId, pinkProposalId, pinkPlaydateKey, otherOwnerFirstName, sending, theirLastProposalAt]}
               onScroll={handleListScroll}
               // The first scrollToEnd runs before every row and the footer have laid
               // out, stopping short with the newest message under the composer.

@@ -39,7 +39,7 @@ export default function BusinessPage() {
       <BusinessGate
         signedOut={
           <>
-            <AuthModal isOpen={signIn} onClose={() => setSignIn(false)} />
+            <AuthModal forBusiness isOpen={signIn} onClose={() => setSignIn(false)} />
             <button type="button" onClick={() => setSignIn(true)} className="btn-primary min-h-[48px] w-full px-8">Sign in to add your business</button>
           </>
         }

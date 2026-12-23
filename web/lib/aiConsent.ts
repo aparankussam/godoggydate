@@ -6,7 +6,7 @@
 // users/{uid}/private/aiConsent, and every /api/ai route refuses to run
 // without it (web/lib/aiGuard.ts).
 
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { getFirebase } from '../shared/utils/firebase';
 
 export const AI_PROVIDER = 'Google Gemini';
@@ -20,7 +20,6 @@ const AI_CONSENT_BODY =
 /** What AI tools show when the owner chose "Not now". */
 export const AI_CONSENT_DECLINED_MESSAGE = `AI tools stay off until you allow ${AI_PROVIDER}.`;
 
-let allowedFor: string | null = null;
 
 /** A modal <dialog> (focus trap and Escape come with it). Resolves true on Allow. */
 function askInDialog(): Promise<boolean> {
@@ -61,25 +60,40 @@ function askInDialog(): Promise<boolean> {
   });
 }
 
-/** True once the signed-in owner has allowed AI; otherwise asks, and saves a yes. */
+/** True once the signed-in owner has allowed AI; otherwise asks, and saves a yes. Read
+ *  from the database each time, so a yes taken back on another device counts here too. */
 export async function ensureAiConsent(): Promise<boolean> {
   const { auth, db } = getFirebase();
   const uid = auth.currentUser?.uid;
   if (!uid) return false;
-  if (allowedFor === uid) return true;
-
   const ref = doc(db, 'users', uid, 'private', 'aiConsent');
   const snap = await getDoc(ref).catch(() => null);
-  if (snap?.get('allowed') === true) {
-    allowedFor = uid;
-    return true;
-  }
+  if (snap?.get('allowed') === true) return true;
   if (!(await askInDialog())) return false;
   await setDoc(ref, { allowed: true, provider: AI_PROVIDER, at: serverTimestamp() }).catch(() => {
     throw new Error('Couldn’t save your answer. Check your connection and try again.');
   });
-  allowedFor = uid;
   return true;
+}
+
+/** Whether the signed-in owner has allowed AI, for the Settings switch. Throws when it can't be read. */
+export async function readAiConsent(): Promise<boolean> {
+  const { auth, db } = getFirebase();
+  const uid = auth.currentUser?.uid;
+  if (!uid) return false;
+  return (await getDoc(doc(db, 'users', uid, 'private', 'aiConsent'))).get('allowed') === true;
+}
+
+/**
+ * Takes the yes back (App Store guideline 5.1.1: consent has to be as easy to
+ * withdraw as to give). The record is deleted, so every /api/ai route refuses
+ * again and the next AI tool asks first.
+ */
+export async function withdrawAiConsent(): Promise<void> {
+  const { auth, db } = getFirebase();
+  const uid = auth.currentUser?.uid;
+  if (!uid) return;
+  await deleteDoc(doc(db, 'users', uid, 'private', 'aiConsent'));
 }
 
 /** Call first in every AI request: throws a friendly error when the owner says "Not now". */

@@ -5,7 +5,7 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { router } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
-import { Glyph, Paper, PaperButton, type } from '../pack/kit';
+import { Glyph, Paper, PaperButton, Tag, type } from '../pack/kit';
 import type { Howl, PlaceDetails } from '../../lib/spots';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 import type { Spot } from '../../../shared/spots';
@@ -48,7 +48,7 @@ export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Pr
         const name = place?.name ?? 'Details unavailable';
         const counts = countsLine(spot, hasBlocks);
         const quote = howl ? `“${howl.howl}” by ${howl.dogName}${howl.upvotes ? `, ${howl.upvotes} ${howl.upvotes === 1 ? 'bone' : 'bones'}` : ''}` : '';
-        const spoken = [rank && `Number ${rank}`, showType && PLACE_CATEGORIES[spot.category]?.label, name, place?.address, scoreLabel(spot), counts, quote]
+        const spoken = [rank && `Number ${rank}`, showType && PLACE_CATEGORIES[spot.category]?.label, name, place?.address, spot.businessId && 'Bookable', scoreLabel(spot), counts, quote]
           .filter(Boolean).join(', ');
         return (
           <Paper key={spot.id} style={styles.card}>
@@ -62,6 +62,7 @@ export default function SpotPoll({ rows, mine, showType, hasBlocks, onVote }: Pr
                   {showType && <Text style={type.small}>{PLACE_CATEGORIES[spot.category]?.label}</Text>}
                   <Text style={type.strong}>{name}</Text>
                   <Text style={type.small}>{place?.address ?? 'Apple Maps has no details for this one right now.'}</Text>
+                  {!!spot.businessId && <Tag kraft label="Bookable" style={styles.tag} />}
                 </View>
                 <Text style={styles.score}>{scoreLabel(spot)}</Text>
               </View>
@@ -98,6 +99,7 @@ const styles = StyleSheet.create({
   rank: { width: 28, height: 28, borderRadius: 14, backgroundColor: colors.ink, alignItems: 'center', justifyContent: 'center' },
   rankText: { fontFamily: fonts.black, fontSize: 14, color: colors.cream },
   grow: { flex: 1 },
+  tag: { marginTop: 4 },
   shrink: { flexShrink: 1 },
   score: { fontFamily: fonts.black, fontSize: 17, color: colors.ink },
   track: { height: 6, borderRadius: 3, overflow: 'hidden', backgroundColor: colors.creamDark },

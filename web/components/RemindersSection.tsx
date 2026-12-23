@@ -12,6 +12,7 @@ import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder, upd
 // can't describe itself two different ways across tabs or platforms.
 import { formatDoseTime, isSameLocalDay, reminderDueLabel } from '../../shared/dates';
 import {
+  businessClockNote,
   createFields,
   draftFromReminder,
   draftProblem,
@@ -386,7 +387,7 @@ export default function RemindersSection({ dogId, reminders, dogName }: Props) {
                   <p className={`text-xs ${due.urgent ? 'text-brown font-semibold' : 'text-brown-mid'}`}>
                     {givenToday
                       ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
-                      : [due.text, clock === null ? '' : formatPlaydateClock(clock), repeatLabel(r)].filter(Boolean).join(' · ')}
+                      : [due.text, clock === null ? '' : formatPlaydateClock(clock), businessClockNote(r), repeatLabel(r)].filter(Boolean).join(' · ')}
                     {hasStreak && (
                       <span className="ml-1.5 font-bold text-amber-600">
                         🔥 {r.currentStreak}{med ? ' days' : ''} in a row

@@ -36,7 +36,7 @@ const EMPTY: PlayroomGlimpses = {
 function letterLineFor(profile: SavedDogProfile): string {
   const name = profile.name?.trim() || 'Your dog';
   const m = pickLetterMilestone(profile);
-  if (!m) return 'Add Gotcha Day or a birthday to get one';
+  if (!m) return profile.birthMonth || profile.adoptionDate ? 'Arrives the week of their birthday or Gotcha Day' : 'Add Gotcha Day or a birthday to get one';
   const kind = m.kind === 'gotcha' ? 'Gotcha Day' : 'birthday';
   const when = m.isActive ? 'today' : m.daysUntil === 1 ? 'tomorrow' : `in ${m.daysUntil} days`;
   return `${name}'s ${kind} letter is ready ${when}`;

@@ -115,18 +115,19 @@ export default function ProUpsellCard({ isPro, isFounding, source }: Props) {
       </View>
 
       <View style={styles.upsellBody}>
-        <Text style={styles.benefit}>{LIVE_BENEFIT}</Text>
+        {canOfferInAppPurchase() && <Text style={styles.benefit}>{LIVE_BENEFIT}</Text>}
 
-        {!configured ? null : !canOfferInAppPurchase() ? (
+        {!canOfferInAppPurchase() ? (
           // iOS: no in-app digital-goods sale (Guideline 3.1.1). Informational,
-          // no purchase button and no mention of buying elsewhere.
+          // no purchase button, no mention of buying elsewhere, and no "Pro":
+          // a paid tier the app can't sell is a question for App Review.
           <View style={styles.comingSoon}>
             <Text style={styles.comingSoonTitle}>Everything is free in the app today</Text>
             <Text style={styles.comingSoonBody}>
               Your dog’s Dogtype, life stage, milestones and the Playroom are all included.
             </Text>
           </View>
-        ) : (
+        ) : !configured ? null : (
           <>
             {/* Monthly / annual toggle */}
             <View style={styles.tierRow}>

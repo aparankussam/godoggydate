@@ -1226,6 +1226,7 @@ export const deleteAccount = functions
           await packDay.cleanupPackDaysForUser(id);
           await packGroups.cleanupPackGroupsForUser(id);
         },
+        notify: sendPushToUser,
       },
       uid,
     );
@@ -1818,6 +1819,12 @@ export const onReportCreated = functions
       }
     }
 
+    // A sighting its alert's owner asked to have removed ("Report and remove"):
+    // deleted below, once its copy is saved. Anyone can send a sighting from the
+    // public page with no account, so there is nobody to block: this is how an
+    // owner gets rid of spam. Only that button names the sighting itself as the
+    // target, so reporting or blocking a member who sent a real sighting keeps it.
+    let reportedSighting: FirebaseFirestore.DocumentReference | null = null;
     if (lostAlertId) {
       try {
         const alertSnap = await db.doc(`lostAlerts/${lostAlertId}`).get();
@@ -1826,6 +1833,11 @@ export const onReportCreated = functions
         if (isSafeDocId(report.messageId)) {
           const sightingSnap = await db.doc(`lostAlerts/${lostAlertId}/sightings/${report.messageId}`).get();
           evidence.lostSighting = sightingSnap.exists ? { id: sightingSnap.id, ...sightingSnap.data() } : null;
+          if (
+            sightingSnap.exists
+            && alertSnap.get('ownerId') === report.reporterId
+            && report.targetUserId === `sighting_${report.messageId}`
+          ) reportedSighting = sightingSnap.ref;
         }
       } catch (error) {
         console.error('onReportCreated: lost alert snapshot failed', { reportId, lostAlertId, error });
@@ -1857,6 +1869,14 @@ export const onReportCreated = functions
         evidenceSaved = true;
       } catch (error) {
         console.error('onReportCreated: evidence write failed', { reportId, error });
+      }
+    }
+    // Only after the copy is safe, so a failed save never loses what was reported.
+    if (evidenceSaved && reportedSighting) {
+      try {
+        await reportedSighting.delete();
+      } catch (error) {
+        console.error('onReportCreated: reported sighting not removed', { reportId, lostAlertId, error });
       }
     }
 
@@ -2035,7 +2055,8 @@ export const sendReminderNotifications = functions.pubsub
         // (mobile/lib/medAlarms.ts). A push at whatever hour this job runs would
         // be a second, mistimed ping, so only mark it notified: that keeps the
         // roll-forward above working for a missed dose.
-        if (data.type === 'medication') {
+        // Nor does an appointment already gone by: the business booking's sweep removes its reminder.
+        if (data.type === 'medication' || (doc.id.startsWith('booking_') && dueMs < now)) {
           await doc.ref.update({ notifiedAt: data.dueDate });
           continue;
         }
@@ -2652,12 +2673,15 @@ const spotFns = (require('./spots') as typeof import('./spots')).makeSpotFunctio
 export const {
   suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl,
 } = spotFns;
-// Businesses sign up and edit their own listing. See ./business.ts
-export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush } =
+// Businesses sign up and edit their own listing; a founder reviews it. See ./business.ts
+export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction } =
   (require('./business') as typeof import('./business')).makeBusinessFunctions({
-    db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert,
-    managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, () => null),
+    db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert, isActiveUser: authUserIsActive,
+    managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, (error) => { console.error('manager email lookup failed', error); return null; }),
     appleSecrets, opsSecrets: [opsAlertWebhookUrl],
   });
+// Owners ask a business for a time and the business answers. See ./bookings.ts
+export const { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction, sweepBookings } =
+  (require('./bookings') as typeof import('./bookings')).makeBookingFunctions({ db, sendPushToUser, sendOpsAlert, opsSecrets: [opsAlertWebhookUrl] });
 
 export const { onLostAlertCreated, onLostAlertUpdated, onLostSightingCreated } = (require('./lostDog') as typeof import('./lostDog')).makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, photoUrlPolicy });

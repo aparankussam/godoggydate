@@ -79,118 +79,91 @@ service cloud.firestore {
     // here would silently refuse every profile save until the rules caught up.
     // Fields that aren't listed are limited only by the key count and by the
     // 1 MiB document cap.
-    // The dog-doc shape check, split into a few group functions with local
-    // variables. A rule may evaluate only 1,000 expressions, and each helper call
-    // (okStr, okNum, ...) costs dozens: the one-helper-per-field version ran out
-    // on a full profile, so every save and sign-up was refused. Same limits as
-    // those helpers. At most 10 `let`s per function is a rules limit.
+    // The dog-doc shape check. A rule may evaluate only 1,000 expressions for one
+    // document write and this check is most of them: an edit that touched every
+    // group at once ran out, and so did any full edit by the App Review account.
+    // So each line is the cheapest form that keeps its limit, measured on the
+    // emulator: about 14 expressions for a text field, 9 for a number and 24 for
+    // a list. The budget tests in firebase/tests fail if the largest profile
+    // these rules accept stops fitting.
+    //   text    null, or a string of at most N characters (an emoji counts as
+    //           one). matches() covers the whole string, (?s) lets "." match a
+    //           line break, and it fails on anything that isn't a string, which
+    //           refuses the write.
+    //   number  a number, or null (the same form for a bool).
+    //   list    null, or at most 12 entries and 720 characters in all. join()
+    //           exists only on a list, so any other type is refused.
+    // bio and healthNotes keep size(): a 1,000-repeat pattern is the largest the
+    // pattern engine accepts.
     function dogStrsA(d) {
-      let name = d.get('name', null);
-      let breed = d.get('breed', null);
-      let bio = d.get('bio', null);
-      let healthNotes = d.get('healthNotes', null);
-      let city = d.get('city', null);
-      let state = d.get('state', null);
-      let location = d.get('location', null);
-      let age = d.get('age', null);
-      let sex = d.get('sex', null);
-      let size = d.get('size', null);
-      return (name == null || (name is string && name.size() <= 60))
-          && (breed == null || (breed is string && breed.size() <= 80))
-          && (bio == null || (bio is string && bio.size() <= 1000))
-          && (healthNotes == null || (healthNotes is string && healthNotes.size() <= 1000))
-          && (city == null || (city is string && city.size() <= 80))
-          && (state == null || (state is string && state.size() <= 40))
-          && (location == null || (location is string && location.size() <= 160))
-          && (age == null || (age is string && age.size() <= 20))
-          && (sex == null || (sex is string && sex.size() <= 20))
-          && (size == null || (size is string && size.size() <= 20));
+      return (d.get('name', null) == null || d.name.matches('(?s).{0,60}'))
+          && (d.get('breed', null) == null || d.breed.matches('(?s).{0,80}'))
+          && (d.get('bio', null) == null || (d.bio is string && d.bio.size() <= 1000))
+          && (d.get('healthNotes', null) == null || (d.healthNotes is string && d.healthNotes.size() <= 1000))
+          && (d.get('city', null) == null || d.city.matches('(?s).{0,80}'))
+          && (d.get('state', null) == null || d.state.matches('(?s).{0,40}'))
+          && (d.get('location', null) == null || d.location.matches('(?s).{0,160}'))
+          && (d.get('age', null) == null || d.age.matches('(?s).{0,20}'))
+          && (d.get('sex', null) == null || d.sex.matches('(?s).{0,20}'))
+          && (d.get('size', null) == null || d['size'].matches('(?s).{0,20}'));
     }
 
     function dogStrsB(d) {
-      let ownerId = d.get('ownerId', null);
-      let rabiesExpiry = d.get('rabiesExpiry', null);
-      let adoptionDate = d.get('adoptionDate', null);
-      let bestFriendMatchId = d.get('bestFriendMatchId', null);
-      let vaccinated = d.get('vaccinated', null);
-      let publicPage = d.get('publicPage', null);
-      let memorialSince = d.get('memorialSince', null);
-      return (ownerId == null || (ownerId is string && ownerId.size() <= 128))
-          && (rabiesExpiry == null || (rabiesExpiry is string && rabiesExpiry.size() <= 32))
-          && (adoptionDate == null || (adoptionDate is string && adoptionDate.size() <= 32))
-          && (bestFriendMatchId == null || (bestFriendMatchId is string && bestFriendMatchId.size() <= 200))
-          && (vaccinated == null || vaccinated is bool)
-          && (publicPage == null || publicPage is bool)
-          && (memorialSince == null || (memorialSince is string && memorialSince.size() <= 32));
+      return (d.get('ownerId', null) == null || d.ownerId.matches('(?s).{0,128}'))
+          && (d.get('rabiesExpiry', null) == null || d.rabiesExpiry.matches('(?s).{0,32}'))
+          && (d.get('adoptionDate', null) == null || d.adoptionDate.matches('(?s).{0,32}'))
+          && (d.get('bestFriendMatchId', null) == null || d.bestFriendMatchId.matches('(?s).{0,200}'))
+          && (d.get('vaccinated', false) is bool || d.vaccinated == null)
+          && (d.get('publicPage', false) is bool || d.publicPage == null)
+          && (d.get('memorialSince', null) == null || d.memorialSince.matches('(?s).{0,32}'));
     }
 
     function dogNums(d) {
-      let energyLevel = d.get('energyLevel', null);
-      let lat = d.get('lat', null);
-      let lng = d.get('lng', null);
-      let birthYear = d.get('birthYear', null);
-      let birthMonth = d.get('birthMonth', null);
-      let birthDay = d.get('birthDay', null);
-      let coverPhotoIndex = d.get('coverPhotoIndex', null);
-      let coverFocusX = d.get('coverFocusX', null);
-      let coverFocusY = d.get('coverFocusY', null);
-      return (energyLevel == null || energyLevel is number)
-          && (lat == null || lat is number)
-          && (lng == null || lng is number)
-          && (birthYear == null || birthYear is number)
-          && (birthMonth == null || birthMonth is number)
-          && (birthDay == null || birthDay is number)
-          && (coverPhotoIndex == null || coverPhotoIndex is number)
-          && (coverFocusX == null || coverFocusX is number)
-          && (coverFocusY == null || coverFocusY is number);
+      return (d.get('energyLevel', 0) is number || d.energyLevel == null)
+          && (d.get('lat', 0) is number || d.lat == null)
+          && (d.get('lng', 0) is number || d.lng == null)
+          && (d.get('birthYear', 0) is number || d.birthYear == null)
+          && (d.get('birthMonth', 0) is number || d.birthMonth == null)
+          && (d.get('birthDay', 0) is number || d.birthDay == null)
+          && (d.get('coverPhotoIndex', 0) is number || d.coverPhotoIndex == null)
+          && (d.get('coverFocusX', 0) is number || d.coverFocusX == null)
+          && (d.get('coverFocusY', 0) is number || d.coverFocusY == null);
     }
 
     function dogLists(d) {
-      let temperament = d.get('temperament', null);
-      let playStyles = d.get('playStyles', null);
-      let notGoodWith = d.get('notGoodWith', null);
-      let behaviorFlags = d.get('behaviorFlags', null);
-      let goodWith = d.get('goodWith', null);
-      let boundaries = d.get('boundaries', null);
-      let allergies = d.get('allergies', null);
-      let specialNeeds = d.get('specialNeeds', null);
-      return (temperament == null || (temperament is list && temperament.size() <= 12 && temperament.join('').size() <= 720))
-          && (playStyles == null || (playStyles is list && playStyles.size() <= 12 && playStyles.join('').size() <= 720))
-          && (notGoodWith == null || (notGoodWith is list && notGoodWith.size() <= 12 && notGoodWith.join('').size() <= 720))
-          && (behaviorFlags == null || (behaviorFlags is list && behaviorFlags.size() <= 12 && behaviorFlags.join('').size() <= 720))
-          && (goodWith == null || (goodWith is list && goodWith.size() <= 12 && goodWith.join('').size() <= 720))
-          && (boundaries == null || (boundaries is list && boundaries.size() <= 12 && boundaries.join('').size() <= 720))
-          && (allergies == null || (allergies is list && allergies.size() <= 12 && allergies.join('').size() <= 720))
-          && (specialNeeds == null || (specialNeeds is list && specialNeeds.size() <= 12 && specialNeeds.join('').size() <= 720));
+      return (d.get('temperament', null) == null || (d.temperament.size() <= 12 && d.temperament.join('').size() <= 720))
+          && (d.get('playStyles', null) == null || (d.playStyles.size() <= 12 && d.playStyles.join('').size() <= 720))
+          && (d.get('notGoodWith', null) == null || (d.notGoodWith.size() <= 12 && d.notGoodWith.join('').size() <= 720))
+          && (d.get('behaviorFlags', null) == null || (d.behaviorFlags.size() <= 12 && d.behaviorFlags.join('').size() <= 720))
+          && (d.get('goodWith', null) == null || (d.goodWith.size() <= 12 && d.goodWith.join('').size() <= 720))
+          && (d.get('boundaries', null) == null || (d.boundaries.size() <= 12 && d.boundaries.join('').size() <= 720))
+          && (d.get('allergies', null) == null || (d.allergies.size() <= 12 && d.allergies.join('').size() <= 720))
+          && (d.get('specialNeeds', null) == null || (d.specialNeeds.size() <= 12 && d.specialNeeds.join('').size() <= 720));
     }
 
-    // Up to 6 photo URLs, 6,000 characters in all (join fails on a non-string,
-    // which refuses the write). The per-URL 1,000 cap is enforced by the
-    // onDogProfileWriteModerate function, which drops longer or foreign URLs.
+    // Up to 6 photo URLs, 6,000 characters in all. The per-URL 1,000 cap is
+    // enforced by the onDogProfileWriteModerate function, which drops longer or
+    // foreign URLs.
     function dogPhotos(d) {
-      let p = d.get('photos', null);
-      return p == null || (p is list && p.size() <= 6 && p.join('').size() <= 6000);
+      return d.get('photos', null) == null || (d.photos.size() <= 6 && d.photos.join('').size() <= 6000);
     }
 
-    // Each entry is read once into a variable: indexing the list again for every
-    // check cost so much that long answers ran out the expression budget. A
-    // missing prompt or answer reads as ''; a non-map entry, or a value with no
-    // size(), makes the check fail, which refuses the write.
+    // One prompt entry. A missing prompt or answer reads as ''; an entry that is
+    // not a map, or a value with no size(), fails the check, which refuses the write.
+    function dogPromptOk(q) {
+      return q.get('prompt', '').size() <= 200 && q.get('answer', '').size() <= 300;
+    }
+
+    // Only the entries that exist are checked: three answers cost half of six.
     function dogPromptItems(p) {
       let n = p.size();
-      let q0 = n > 0 ? p[0] : {};
-      let q1 = n > 1 ? p[1] : {};
-      let q2 = n > 2 ? p[2] : {};
-      let q3 = n > 3 ? p[3] : {};
-      let q4 = n > 4 ? p[4] : {};
-      let q5 = n > 5 ? p[5] : {};
       return n <= 6
-          && q0.get('prompt', '').size() <= 200 && q0.get('answer', '').size() <= 300
-          && q1.get('prompt', '').size() <= 200 && q1.get('answer', '').size() <= 300
-          && q2.get('prompt', '').size() <= 200 && q2.get('answer', '').size() <= 300
-          && q3.get('prompt', '').size() <= 200 && q3.get('answer', '').size() <= 300
-          && q4.get('prompt', '').size() <= 200 && q4.get('answer', '').size() <= 300
-          && q5.get('prompt', '').size() <= 200 && q5.get('answer', '').size() <= 300;
+          && (n < 1 || dogPromptOk(p[0]))
+          && (n < 2 || dogPromptOk(p[1]))
+          && (n < 3 || dogPromptOk(p[2]))
+          && (n < 4 || dogPromptOk(p[3]))
+          && (n < 5 || dogPromptOk(p[4]))
+          && (n < 6 || dogPromptOk(p[5]));
     }
 
     function dogPrompts(d) {
@@ -199,7 +172,9 @@ service cloud.firestore {
     }
 
     // On an update only the groups whose fields changed are re-checked, so a
-    // small edit (the cover crop) stays well inside the expression budget.
+    // small edit (the cover crop) stays well inside the expression budget. The
+    // server-only fields and the demo dog's place are compared the same way: only
+    // when one of them is in the change (unchanged, each comparison is true).
     function validDogUpdate() {
       let d = request.resource.data;
       let changed = d.diff(resource.data).affectedKeys();
@@ -209,7 +184,9 @@ service cloud.firestore {
           && (!changed.hasAny(['energyLevel', 'lat', 'lng', 'birthYear', 'birthMonth', 'birthDay', 'coverPhotoIndex', 'coverFocusX', 'coverFocusY']) || dogNums(d))
           && (!changed.hasAny(['temperament', 'playStyles', 'notGoodWith', 'behaviorFlags', 'goodWith', 'boundaries', 'allergies', 'specialNeeds']) || dogLists(d))
           && (!changed.hasAny(['photos']) || dogPhotos(d))
-          && (!changed.hasAny(['prompts']) || dogPrompts(d));
+          && (!changed.hasAny(['prompts']) || dogPrompts(d))
+          && (!changed.hasAny(['foundingPackNumber', 'trustScore', 'ratingCount', 'meetAgainRate', 'ai', 'householdMemberIds', 'householdMemberNames']) || preservesServerOnlyDogFields())
+          && (!changed.hasAny(['city', 'state', 'location', 'lat', 'lng']) || !isAppReviewAccount() || keepsDogLocation());
     }
 
     function validDogShape(d) {
@@ -353,13 +330,7 @@ service cloud.firestore {
     // their dog's very first write, before any Cloud Function ever touches
     // it, defeating the entire point of these being server-computed.
     function hasNoServerOnlyDogFields() {
-      return !('foundingPackNumber' in request.resource.data)
-          && !('trustScore' in request.resource.data)
-          && !('ratingCount' in request.resource.data)
-          && !('meetAgainRate' in request.resource.data)
-          && !('ai' in request.resource.data)
-          && !('householdMemberIds' in request.resource.data)
-          && !('householdMemberNames' in request.resource.data);
+      return !request.resource.data.keys().hasAny(['foundingPackNumber', 'trustScore', 'ratingCount', 'meetAgainRate', 'ai', 'householdMemberIds', 'householdMemberNames']);
     }
 
     // True if the caller is either the dog's owner or has been granted
@@ -414,12 +385,11 @@ service cloud.firestore {
                     && hasNoServerOnlyDogFields()
                     && validDogShape(request.resource.data)
                     && avoidsDemoTown();
+      // validDogUpdate also keeps the server-only fields and the demo dog's place.
       allow update: if isSignedIn()
                     && request.auth.uid == dogId
-                    && preservesServerOnlyDogFields()
                     && validDogUpdate()
-                    && avoidsDemoTown()
-                    && (!isAppReviewAccount() || keepsDogLocation());
+                    && avoidsDemoTown();
       // Never from an app: deleting and re-creating the profile reset its
       // server-written trust score and left its subcollections behind. Account
       // deletion goes through the deleteAccount function, which uses admin access.

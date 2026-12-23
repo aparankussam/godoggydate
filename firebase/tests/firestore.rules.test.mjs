@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { after, before, beforeEach, describe, it } from 'node:test';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, setLogLevel, writeBatch, serverTimestamp, query, where, collectionGroup, orderBy, limit, getCountFromServer } from 'firebase/firestore';
+import { doc, getDoc, getDocs, collection, setDoc, updateDoc, deleteDoc, deleteField, setLogLevel, writeBatch, serverTimestamp, query, where, collectionGroup, orderBy, limit, getCountFromServer } from 'firebase/firestore';
 
 setLogLevel('error');
 
@@ -88,6 +88,20 @@ function dogDoc(uid, overrides = {}) {
 }
 
 const text = (n) => 'x'.repeat(n);
+
+/** The largest profile the rules accept: every field they check, each at its cap. */
+function largestDog(uid, place = {}) {
+  const chips = () => Array(12).fill(text(60));
+  return dogDoc(uid, {
+    name: text(60), breed: text(80), bio: text(1000), healthNotes: text(1000), age: text(20), sex: text(20), size: text(20),
+    rabiesExpiry: '2027-06-01', adoptionDate: '2021-08-01', bestFriendMatchId: text(200), vaccinated: false, publicPage: true, memorialSince: '2026-01-01',
+    energyLevel: 90, birthYear: 2021, birthMonth: 5, birthDay: 14, coverPhotoIndex: 2, coverFocusX: 40, coverFocusY: 60,
+    temperament: chips(), playStyles: chips(), notGoodWith: chips(), behaviorFlags: chips(),
+    goodWith: chips(), boundaries: chips(), allergies: chips(), specialNeeds: chips(),
+    photos: Array(6).fill(PHOTO), prompts: Array(6).fill({ prompt: text(200), answer: text(300) }),
+    ...place,
+  });
+}
 
 // ── dogs: who may create one ──────────────────────────────────────────────────
 describe('dogs/{uid} create', () => {
@@ -170,6 +184,43 @@ describe('App Review demo accounts', () => {
     await assertFails(setDoc(doc(google('u2'), 'dogs/u2'), dogDoc('u2', { city: 'Barkhaven', state: 'NV' })));
     await assertSucceeds(setDoc(doc(google('u2'), 'dogs/u2'), dogDoc('u2', { city: 'Barkhavenville', state: 'NV' })));
   });
+
+  // Regression: the profile editor writes every field of its form. Over the
+  // sparse dog the demo sign-in seeds, that changes every group of the shape
+  // check, and with the demo-only checks on top it ran past the rules'
+  // 1,000-expression budget, so the reviewer could not save a profile edit.
+  it('the demo account can save the whole profile editor, place kept', async () => {
+    const town = { city: 'Barkhaven', state: 'NV', location: 'Barkhaven, NV', lat: 39.55, lng: -116.75 };
+    const seeded = { name: 'Pretzel', breed: 'Dachshund mix', age: 'adult', sex: 'M', size: 'M', energyLevel: 60, temperament: ['Playful', 'Gentle'], playStyles: ['Chaser'],
+      photos: [PHOTO, PHOTO, PHOTO], bio: 'Demo profile for App Review.', coverFocusX: 50, coverFocusY: 50, coverFocusAutoUrl: PHOTO, publicPage: false, ...town, ownerId: R, createdAt: 1, updatedAt: 2 };
+    await seed(async (db) => {
+      await setDoc(doc(db, `dogs/${R}`), seeded);
+      await setDoc(doc(db, `users/${R}/private/dogProfile`), town);
+    });
+    const save = (dog) => {
+      const db = custom(R);
+      const batch = writeBatch(db);
+      batch.set(doc(db, `dogs/${R}`), dog, { merge: true });
+      batch.set(doc(db, `users/${R}/private/dogProfile`), town, { merge: true });
+      return batch.commit();
+    };
+    // A big save is still held to the demo town and away from the server-only fields.
+    await assertFails(save(largestDog(R, { ...town, city: 'Austin' })));
+    await assertFails(save(largestDog(R, { ...town, lng: -97.74 })));
+    await assertFails(save({ ...largestDog(R, town), trustScore: 1 }));
+    await assertSucceeds(save(largestDog(R, town)));
+  });
+
+  it('the demo account can blank a location key it never had, on a full save', async () => {
+    const town = { city: 'Barkhaven', state: 'NV' };
+    await seed((db) => setDoc(doc(db, `dogs/${R}`), { name: 'Pretzel', ownerId: R, ...town }));
+    await assertSucceeds(setDoc(doc(custom(R), `dogs/${R}`), largestDog(R, { ...town, location: null, lat: null, lng: null }), { merge: true }));
+  });
+
+  it('the demo account can create the largest profile the rules accept', async () => {
+    const town = { city: 'Barkhaven', state: 'NV', location: 'Barkhaven, NV', lat: 39.55, lng: -116.75 };
+    await assertSucceeds(setDoc(doc(custom(R), `dogs/${R}`), largestDog(R, town)));
+  });
 });
 
 describe('dogs/{uid} size and shape', () => {
@@ -235,6 +286,67 @@ describe('dogs/{uid} size and shape', () => {
     }));
   });
 
+  // The same budget for the largest profile the rules accept, and for one edit
+  // that changes every group of it (the costliest check there is: every group
+  // is asked about, then run).
+  it('the largest profile the rules accept can be created, and saved over a small one', async () => {
+    await assertSucceeds(setDoc(doc(google('u1'), 'dogs/u1'), largestDog('u1')));
+    await seed(async (db) => {
+      await setDoc(doc(db, 'dogs/u2'), { ...dogDoc('u2'), foundingPackNumber: 7, trustScore: 0.9 });
+      await setDoc(doc(db, 'users/u2/private/dogProfile'), { city: 'Ann Arbor', state: 'MI', location: 'Ann Arbor, MI' });
+    });
+    const dallas = { city: 'Dallas', state: 'TX', location: 'Dallas, TX', lat: 32.78, lng: -96.8 };
+    const save = (dog) => {
+      const db = google('u2');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'dogs/u2'), dog, { merge: true });
+      batch.set(doc(db, 'users/u2/private/dogProfile'), { city: 'Dallas', state: 'TX', location: 'Dallas, TX' }, { merge: true });
+      return batch.commit();
+    };
+    await assertFails(save({ ...largestDog('u2', dallas), trustScore: 1 }));
+    await assertFails(save({ ...largestDog('u2', dallas), name: text(61) }));
+    await assertSucceeds(save(largestDog('u2', dallas)));
+  });
+
+  it('the short text fields stop at their caps (age, sex and size 20, dates 32, best friend 200, owner 128)', async () => {
+    for (const over of [{ age: text(21) }, { sex: text(21) }, { size: text(21) }, { rabiesExpiry: text(33) }, { adoptionDate: text(33) },
+      { memorialSince: text(33) }, { bestFriendMatchId: text(201) }, { ownerId: text(129) }]) {
+      await assertFails(create(over));
+    }
+    await assertSucceeds(create({ age: text(20), sex: text(20), size: text(20), rabiesExpiry: text(32), adoptionDate: text(32),
+      memorialSince: text(32), bestFriendMatchId: text(200), ownerId: text(128) }));
+  });
+
+  it('every text field must be text, every number a number, every list a list', async () => {
+    for (const wrong of [{ breed: 7 }, { bio: ['a'] }, { healthNotes: { a: 'b' } }, { city: 5 }, { state: true }, { location: 3 }, { age: 3 }, { sex: ['F'] }, { size: { s: 1 } },
+      { ownerId: 1 }, { rabiesExpiry: 20270601 }, { adoptionDate: 2021 }, { bestFriendMatchId: ['m'] }, { memorialSince: 2026 },
+      { birthYear: '2021' }, { birthMonth: [5] }, { birthDay: true }, { coverPhotoIndex: '0' }, { coverFocusX: true }, { coverFocusY: '50' }, { lng: '-83' }, { energyLevel: true },
+      { goodWith: 'Kids' }, { boundaries: { a: 'b' } }, { allergies: 5 }, { specialNeeds: true }, { notGoodWith: 'Cats' }, { playStyles: { a: 1 } }, { behaviorFlags: 3 },
+      { photos: { 0: PHOTO } }, { prompts: { prompt: 'Q', answer: 'a' } }, { prompts: 'Q' }]) {
+      await assertFails(create(wrong));
+    }
+  });
+
+  it('a field the form leaves empty saves as null', async () => {
+    await assertSucceeds(create({ bio: null, healthNotes: null, bestFriendMatchId: null, memorialSince: null, publicPage: null, vaccinated: null, energyLevel: null,
+      lat: null, lng: null, city: null, state: null, location: null, temperament: null, playStyles: null, notGoodWith: null, behaviorFlags: null,
+      goodWith: null, boundaries: null, allergies: null, specialNeeds: null, photos: null, prompts: null }));
+  });
+
+  it('text may hold line breaks and emoji', async () => {
+    await assertSucceeds(create({ name: 'Sir Waffles\nthe Third', location: 'Ann Arbor,\nMI', breed: '🐶'.repeat(30), bio: 'Line one.\n\nLine two. 🦴' }));
+  });
+
+  it('the older chip lists follow the same caps (goodWith, boundaries, allergies, specialNeeds)', async () => {
+    const twelve = Array.from({ length: 12 }, (_, i) => `chip ${i}`);
+    await assertSucceeds(create({ goodWith: twelve, boundaries: twelve, allergies: twelve, specialNeeds: twelve }));
+    await testEnv.clearFirestore();
+    for (const field of ['goodWith', 'boundaries', 'allergies', 'specialNeeds']) {
+      await assertFails(create({ [field]: [...twelve, 'one more'] }));
+      await assertFails(create({ [field]: [text(721)] }));
+    }
+  });
+
   it('chip lists: at most 12 entries (temperament, playStyles, notGoodWith, behaviorFlags)', async () => {
     const twelve = Array.from({ length: 12 }, (_, i) => `chip ${i}`);
     await assertSucceeds(create({ temperament: twelve, playStyles: twelve, notGoodWith: twelve, behaviorFlags: twelve }));
@@ -285,9 +397,17 @@ describe('dogs/{uid} update, read, delete', () => {
     await assertSucceeds(updateDoc(doc(db, 'dogs/u1'), { bestFriendMatchId: null }));
   });
 
+  it('an edit cannot slip a wrong type into any part of the profile', async () => {
+    const db = google('u1');
+    for (const bad of [{ breed: 7 }, { age: 7 }, { energyLevel: 'high' }, { vaccinated: 'yes' }, { temperament: 'Calm' }, { photos: PHOTO }, { prompts: 'hi' }]) {
+      await assertFails(updateDoc(doc(db, 'dogs/u1'), bad));
+    }
+  });
+
   it('server-only fields cannot be changed, removed or forged by the owner', async () => {
     const db = google('u1');
     await assertFails(updateDoc(doc(db, 'dogs/u1'), { foundingPackNumber: 1 }));
+    await assertFails(updateDoc(doc(db, 'dogs/u1'), { trustScore: deleteField() }));
     await assertFails(updateDoc(doc(db, 'dogs/u1'), { trustScore: 1 }));
     await assertFails(updateDoc(doc(db, 'dogs/u1'), { ratingCount: 100 }));
     await assertFails(updateDoc(doc(db, 'dogs/u1'), { ai: { x: 1 } }));

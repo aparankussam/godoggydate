@@ -107,7 +107,7 @@ export async function ensureAppReviewWorld(origin: string): Promise<void> {
   await Promise.all(DOGS.map(async ({ uid, owner: _owner, photoFrom, ...fields }) => {
     const profile: SavedDogProfile = {
       ...fields,
-      // No public page: /d/ links take letters and digits only (web/lib/dogSlug.ts), and demo dogs stay off the web.
+      // Demo dogs stay off the web; the reviewer can still turn the Public page switch on and follow its link.
       publicPage: false,
       city: APP_REVIEW_TOWN.city,
       state: APP_REVIEW_TOWN.state,

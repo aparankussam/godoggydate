@@ -11,7 +11,7 @@ import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { createBusiness } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
 import type { SpotPick } from '../../lib/spots';
-import { BUSINESS_CATEGORIES, BUSINESS_TEXT } from '../../../shared/business';
+import { BUSINESS_CATEGORIES, BUSINESS_TEXT, timeZoneChoices, timeZoneName, usTimeZone } from '../../../shared/business';
 import { PLACE_CATEGORIES, type PlaceCategory } from '../../../shared/places';
 import { US_STATE_CODES } from '../../../shared/profileInput';
 
@@ -22,6 +22,8 @@ export default function BusinessSignup() {
   const [name, setName] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
+  const deviceZone = usTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
+  const [timeZone, setTimeZone] = useState(deviceZone);
   const [phone, setPhone] = useState('');
   const [yourName, setYourName] = useState('');
   const [role, setRole] = useState('');
@@ -41,7 +43,7 @@ export default function BusinessSignup() {
     try {
       await createBusiness({
         ...picked.pick, category, name: name.trim(), city: city.trim(), state, phone: phone.trim(),
-        yourName: yourName.trim(), role: role.trim(), timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone, agree: true,
+        yourName: yourName.trim(), role: role.trim(), timeZone, agree: true,
       });
       router.replace('/business/manage');
     } catch (failure) {
@@ -82,6 +84,12 @@ export default function BusinessSignup() {
         <select id="biz-state" value={state} onChange={(e) => setState(e.target.value)} required className={`${INPUT} min-h-[44px]`}>
           <option value="">Pick your state</option>
           {US_STATE_CODES.map((s) => <option key={s} value={s}>{s}</option>)}
+        </select>
+      </div>
+      <div>
+        <label className={LABEL} htmlFor="biz-zone">Time zone</label>
+        <select id="biz-zone" value={timeZone} onChange={(e) => setTimeZone(e.target.value)} className={`${INPUT} min-h-[44px]`}>
+          {timeZoneChoices(deviceZone).map((z) => <option key={z} value={z}>{timeZoneName(z)}</option>)}
         </select>
       </div>
       {field('biz-phone', 'Business phone', phone, setPhone, BUSINESS_TEXT.phone, { type: 'tel', autoComplete: 'tel' })}

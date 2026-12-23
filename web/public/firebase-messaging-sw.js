@@ -25,7 +25,7 @@ const ua = navigator.userAgent;
 // A home-screen web app on an iPhone has no "Safari" in its user agent, so look for WebKit that is not Chromium.
 const APPLE = /AppleWebKit/.test(ua) && !/Chrome|Chromium|CriOS|Edg|Android/.test(ua);
 // shortcut: other types stay quiet in front on Chrome and Firefox, as before; add a type here when its page needs the notification shown while open
-const IN_FRONT_TYPES = ['businessBooking', 'admin'];
+const IN_FRONT_TYPES = ['booking', 'businessBooking', 'admin'];
 
 self.addEventListener('push', (event) => {
   let payload;

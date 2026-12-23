@@ -5,19 +5,18 @@
 // from the stored business again, so new rows carry the ids the server gave them.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { updateBusiness, type UpdateBusinessInput } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, validateHours, validateServices, validateTeam } from '../../../shared/business';
+import { BUSINESS_TEXT, formatClock, timeZoneChoices, timeZoneName, validateHours, validateServices, validateTeam } from '../../../shared/business';
 import type { Business, BusinessService, BusinessTeamMember, DayHours, WeekHours } from '../../../shared/business';
 import { US_STATE_CODES } from '../../../shared/profileInput';
 
 const FIELD = `${INPUT} min-h-[44px]`;
 const MINUTES = [15, 30, 45, 60, 90, 120, 180, 240];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
-const clock = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? 'am' : 'pm'}`; };
 const dollars = (c: number | null) => (c === null ? '' : c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
 interface ServiceRow { id: string; name: string; minutes: number; price: string; bookable: boolean; active: boolean }
@@ -58,7 +57,7 @@ const value = <T,>(c: { ok: boolean }): T => {
 
 const REMOVE = 'btn-secondary min-h-[44px] px-4 text-sm';
 
-export default function BusinessSetup({ business }: { business: Business }) {
+export default function BusinessSetup({ business, onUnsaved }: { business: Business; onUnsaved?: (unsaved: boolean) => void }) {
   const id = business.id;
   const locked = business.status === 'live' || business.status === 'suspended';
   const [services, setServices] = useState(() => serviceRows(business));
@@ -76,6 +75,11 @@ export default function BusinessSetup({ business }: { business: Business }) {
   useEffect(() => setHours(JSON.parse(storedHours)), [storedHours]);
   useEffect(() => setDetails(JSON.parse(storedDetails)), [storedDetails]);
   useEffect(() => setZone(business.timeZone), [business.timeZone]);
+
+  // "Send again" must not go out while a fix is typed but not saved.
+  const unsaved = JSON.stringify(services) !== storedServices || JSON.stringify(team) !== storedTeam
+    || JSON.stringify(hours) !== storedHours || JSON.stringify(details) !== storedDetails || zone !== business.timeZone;
+  useEffect(() => { onUnsaved?.(unsaved); return () => onUnsaved?.(false); }, [unsaved, onUnsaved]);
 
   const send = async (fields: Omit<UpdateBusinessInput, 'businessId'>) => { await updateBusiness({ businessId: id, ...fields }); };
 
@@ -98,12 +102,11 @@ export default function BusinessSetup({ business }: { business: Business }) {
       <label className={LABEL} htmlFor={`d-${key}`}>{label}</label>
       {opts?.area
         ? <textarea id={`d-${key}`} rows={3} value={details[key]} maxLength={max} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={INPUT} />
-        : <input id={`d-${key}`} type={opts?.type} value={details[key]} maxLength={max} readOnly={opts?.readOnly} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={FIELD} />}
+        : <input id={`d-${key}`} type={opts?.type} value={details[key]} maxLength={max} readOnly={opts?.readOnly} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={`${FIELD} read-only:opacity-60`} />}
     </div>
   );
   const patchService = (i: number, p: Partial<ServiceRow>) => setServices(services.map((s, j) => (j === i ? { ...s, ...p } : s)));
   const setDay = (i: number, d: DayHours) => setHours(hours.map((h, j) => (j === i ? d : h)));
-  const zones = ZONES.includes(business.timeZone) ? ZONES : [business.timeZone, ...ZONES];
 
   return (
     <div className="space-y-5">
@@ -169,10 +172,10 @@ export default function BusinessSetup({ business }: { business: Business }) {
               {d && (
                 <div className="grid grid-cols-2 gap-2">
                   <select aria-label={`${day} opens`} value={d.open} onChange={(e) => setDay(i, { ...d, open: e.target.value })} className={FIELD}>
-                    {TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+                    {TIMES.map((t) => <option key={t} value={t}>{formatClock(t)}</option>)}
                   </select>
                   <select aria-label={`${day} closes`} value={d.close} onChange={(e) => setDay(i, { ...d, close: e.target.value })} className={FIELD}>
-                    {TIMES.slice(1).map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+                    {TIMES.slice(1).map((t) => <option key={t} value={t}>{formatClock(t)}</option>)}
                   </select>
                 </div>
               )}
@@ -200,16 +203,16 @@ export default function BusinessSetup({ business }: { business: Business }) {
             {US_STATE_CODES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        {locked && <p className="text-[14px] font-extrabold text-brown-mid">Ask GoDoggyDate to change these.</p>}
+        {locked && <p className="text-[14px] font-extrabold text-brown-mid"><Link href="/support" className="underline underline-offset-2">Ask GoDoggyDate</Link> to change your business name, city or state.</p>}
       </Section>
 
       <Section title="Time zone" dirty={zone !== business.timeZone} save={async () => { await send({ timeZone: zone }); setChangingZone(false); }}>
-        <p className="text-[15px] font-bold text-brown">Times are in {business.timeZone}</p>
+        <p className="text-[15px] font-bold text-brown">Times are in {timeZoneName(business.timeZone)}</p>
         {changingZone ? (
           <div>
             <label className={LABEL} htmlFor="d-zone">Time zone</label>
             <select id="d-zone" value={zone} onChange={(e) => setZone(e.target.value)} className={FIELD}>
-              {zones.map((z) => <option key={z} value={z}>{z.replace('_', ' ')}</option>)}
+              {timeZoneChoices(business.timeZone).map((z) => <option key={z} value={z}>{timeZoneName(z)}</option>)}
             </select>
           </div>
         ) : (

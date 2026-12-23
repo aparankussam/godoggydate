@@ -193,7 +193,7 @@ export default function MatchModal({ dog, matchId, reveal = null, onKeepSwiping,
         ? `${dog.name}'s owner entered a rabies date (${vaccination.label.replace(/^Rabies: /, '')})`
         : dog.vaccinated === true
           ? `${dog.name}'s owner marked them vaccinated`
-          : `${dog.name}'s owner didn't say about vaccination`;
+          : `${dog.name}'s owner didn't say if ${dog.name} is vaccinated`;
   const vaccCaution = dog.vaccinated === false || vaccination.tone === 'expired';
 
   const bullet = (key: string, node: ReactNode, amber = false) => (

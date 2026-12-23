@@ -85,7 +85,7 @@ export default function PlayroomTab() {
           <ZoomieCard
             label="Snoot Boop"
             glyph="gesture-tap"
-            glimpse={g.boops > 0 ? `${g.boops} boops${g.nextStickerAt ? ` · next sticker at ${g.nextStickerAt}` : ''}` : `Boop ${name}'s snoot to earn stickers`}
+            glimpse={g.boops > 0 ? `${g.boops} ${g.boops === 1 ? 'boop' : 'boops'}${g.nextStickerAt ? ` · next sticker at ${g.nextStickerAt}` : ''}` : `Boop ${name}'s snoot to earn stickers`}
             isNew={!earned.includes('snoot')}
             onPress={open('snoot', '/fun/snoot')}
           />

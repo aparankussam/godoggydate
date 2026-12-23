@@ -40,7 +40,7 @@ async function shownFor(userAgent: string, windows: object[], data: { json(): un
 }
 
 test('a business or founder notification shows even with GoDoggyDate open in front', async () => {
-  for (const ua of [CHROME, ANDROID, FIREFOX, SAFARI, IPHONE_HOME_SCREEN]) for (const type of ['businessBooking', 'admin']) {
+  for (const ua of [CHROME, ANDROID, FIREFOX, SAFARI, IPHONE_HOME_SCREEN]) for (const type of ['booking', 'businessBooking', 'admin']) {
     const payload = push(type);
     const shown = await shownFor(ua, [hidden, visible], json(payload));
     assert.equal(shown.length, 1, `${type} on ${ua}`);

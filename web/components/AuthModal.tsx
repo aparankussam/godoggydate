@@ -90,9 +90,11 @@ interface Props {
   onClose: () => void;
   /** Called after successful sign-in. Defaults to no-op; parent handles routing. */
   onSuccess?: () => void;
+  /** On /business: a heading and words for a business instead of a dog owner. */
+  forBusiness?: boolean;
 }
 
-export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
+export default function AuthModal({ isOpen, onClose, onSuccess, forBusiness }: Props) {
   const [error, setError] = useState('');
   const [oneTapReady, setOneTapReady] = useState(false);
   const [agreed, setAgreed] = useState(false);
@@ -420,9 +422,13 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
         <div className="-mt-2 w-full max-w-[240px]"><AnimatedLogo /></div>
 
         <div className="text-center">
-          <h2 id="auth-modal-title" className="sr-only">GoDoggyDate</h2>
+          <h2 id="auth-modal-title" className={forBusiness ? 'font-display text-xl text-brown' : 'sr-only'}>
+            {forBusiness ? 'GoDoggyDate for business' : 'GoDoggyDate'}
+          </h2>
           <p className="text-brown-light text-sm leading-relaxed">
-            Local dog playdates with compatible dogs, plus your dog&apos;s whole life in one place.
+            {forBusiness
+              ? 'Sign in to list your business and answer booking requests from dog owners.'
+              : 'Local dog playdates with compatible dogs, plus your dog’s whole life in one place.'}
           </p>
         </div>
 
@@ -567,7 +573,7 @@ export default function AuthModal({ isOpen, onClose, onSuccess }: Props) {
 
         <ul className="w-full space-y-1.5 text-xs leading-relaxed text-brown-light">
           <li><Icon name="lock" /> We use your {APPLE_SIGN_IN_ENABLED ? 'Google or Apple' : 'Google'} account only to sign you in. We never post to your accounts.</li>
-          <li><Icon name="map-marker" /> Your dog&apos;s location is never exact — other owners only see your general area.</li>
+          {!forBusiness && <li><Icon name="map-marker" /> Your dog&apos;s location is never exact — other owners only see your general area.</li>}
         </ul>
 
         <p className="text-xs text-brown-light">Free to join · No subscription needed</p>

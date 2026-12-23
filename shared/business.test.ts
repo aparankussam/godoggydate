@@ -13,8 +13,8 @@ registerHooks({
   },
 });
 const {
-  bookingWindow, BUSINESS_CATEGORIES, isLocalDate, expiryMs, formatBookingWhen, formatFromPrice, isBusinessCategory, nextBookingStatus,
-  reminderTypeFor, slotTimes, startMs, sweepAction, validateHours, validateServices, validateTeam,
+  bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
+  isFree, reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
 
@@ -39,6 +39,13 @@ test('a team: only the busy member is blocked, and Anyone stays open while one i
   assert.ok(slotTimes({ ...team, teamMemberId: 'luis' }).includes('10:00'));
   assert.ok(slotTimes(team).includes('10:00'));
   assert.ok(!slotTimes({ ...team, busy: [dana, { ...dana, teamMemberId: 'luis' }] }).includes('10:00'));
+});
+test('a team: a booking with nobody named holds its time for everyone', () => {
+  const nobody = { startsAtMs: at('10:00'), minutes: 120, teamMemberId: null };
+  for (const teamMemberId of ['dana', 'luis', null]) {
+    const t = slotTimes({ ...base, teamIds: ['dana', 'luis'], teamMemberId, busy: [nobody] });
+    assert.ok(!t.includes('09:00') && !t.includes('11:30') && t.includes('12:00'), String(teamMemberId));
+  }
 });
 test('spring forward: the missing hour is never offered', () => {
   const sunday = [{ open: '01:00', close: '05:00' }, null, null, null, null, null, null];
@@ -109,6 +116,13 @@ test('a local date must be a real calendar date', () => {
   for (const ok of ['2027-03-02', '2028-02-29']) assert.equal(isLocalDate(ok), true);
   for (const bad of ['2027-02-30', '2027-02-29', '2027-3-2', '2027-13-01', '', 20270302]) assert.equal(isLocalDate(bad), false);
 });
+test('a phone number must be one that can be dialled', () => {
+  for (const ok of ['512-555-0142', '(512) 555-0142', '+1 512 555 0142', '5550142', '+44 20 7946 0958']) assert.equal(isPhone(ok), true, ok);
+  for (const bad of ['abcdefg', '12', '', '555-CALL-NOW', '1234567890123456', 5125550142, null]) assert.equal(isPhone(bad), false, String(bad));
+});
+test('a stored time reads as people say it', () => {
+  assert.deepEqual(['00:00', '09:05', '12:30', '23:30'].map(formatClock), ['12:00 am', '9:05 am', '12:30 pm', '11:30 pm']);
+});
 test('midnight and noon read as 12', () => {
   const when = (t: string) => formatBookingWhen({ localDate: '2027-03-02', localTime: t });
   assert.ok(when('00:05').endsWith('12:05 am')); assert.ok(when('12:30').endsWith('12:30 pm')); assert.ok(when('09:30').endsWith('9:30 am'));
@@ -143,4 +157,28 @@ test('opening hours are checked', () => {
   for (const v of [week.slice(1), [{ open: '09:00', close: '09:00' }, ...week.slice(1)], [{ open: '10:00', close: '09:00' }, ...week.slice(1)], [{ open: '9:00', close: '17:00' }, ...week.slice(1)]])
     assert.equal(validateHours(v).ok, false);
   assert.equal(validateHours([null, ...week.slice(1)]).ok, true);
+});
+
+test('a time zone reads as a plain name, and the choices keep one that is off the list', () => {
+  assert.deepEqual([timeZoneName('America/Chicago'), timeZoneName('America/Phoenix'), timeZoneName('America/Detroit'), timeZoneName('America/North_Dakota/New_Salem')],
+    ['Central time', 'Arizona time', 'Detroit time', 'New Salem time']);
+  assert.equal(timeZoneChoices('America/Chicago').length, 7);
+  assert.equal(timeZoneChoices('America/Detroit').at(-1), 'America/Detroit');
+});
+
+test('zones that keep the same clock all year are one zone to people', () => {
+  assert.equal(sameClock('America/Detroit', 'America/New_York'), true);
+  assert.equal(sameClock('America/Phoenix', 'America/Denver'), false);
+  assert.equal(usTimeZone('America/Indiana/Indianapolis'), 'America/New_York');
+  assert.equal(usTimeZone('Europe/London'), 'Europe/London');
+});
+
+test('a booking of someone who has left still takes one of the people who are free', () => {
+  const at = Date.parse('2027-03-01T15:00:00Z');
+  const of = (teamMemberId: string) => ({ teamMemberId, startsAtMs: at, minutes: 60 });
+  assert.equal(isFree([of('gone')], ['a'], null, at, 30), false);
+  assert.equal(isFree([of('gone')], ['a'], 'a', at, 30), false);
+  assert.equal(isFree([of('gone')], ['a', 'b'], 'b', at, 30), true);
+  assert.equal(isFree([of('gone'), of('a')], ['a', 'b'], 'b', at, 30), false);
+  assert.equal(isFree([of('gone')], ['a', 'b'], 'gone', at, 30), true);   // accepting a time suggested before they left
 });

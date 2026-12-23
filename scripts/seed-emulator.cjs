@@ -217,6 +217,9 @@ async function main() {
   }]);
   if (newbie.failureCount) throw newbie.errors[0].error;
   await admin.auth().updateUser(NEWBIE.uid, { password: NEWBIE.password });
+  // The same fake Google login the members get: firestore.rules let only a
+  // Google or Apple sign-in create a dog, which is this account's whole job.
+  await admin.auth().updateUser(NEWBIE.uid, { providerToLink: { providerId: 'google.com', uid: `google_${NEWBIE.uid}`, email: NEWBIE.email, displayName: 'Newbie human' } });
 
   const batch = db.batch();
   batch.set(db.doc(`users/${NEWBIE.uid}`), { termsAcceptedAt: Timestamp.fromMillis(now - 10 * DAY_MS), termsVersion: TERMS_VERSION, ageConfirmed18: true });

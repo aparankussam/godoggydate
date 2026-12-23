@@ -11,6 +11,7 @@ import { trackEvent } from '../lib/analytics';
 import { onAuthStateChanged } from '../lib/auth';
 import { getFirebase } from '../shared/utils/firebase';
 import { getEntitlements, getFoundingMemberLink, isProActive } from '../lib/entitlements';
+import { takePendingBusiness } from '../lib/businessPending';
 import { takePendingPackDay } from '../lib/packDayPending';
 import { Tape, StickerDog, Chevron } from '../components/StickerBits';
 
@@ -49,9 +50,10 @@ export default function HomePage() {
         return;
       }
     }
-    // A visitor who came from a shared Pack Day goes back to that event.
+    // A visitor who came from a shared Pack Day or a business's page goes back to it.
     const pendingPackDay = takePendingPackDay();
-    router.push(pendingPackDay ? `/app/pack/${pendingPackDay}` : '/app');
+    const pendingBusiness = pendingPackDay ? null : takePendingBusiness();
+    router.push(pendingPackDay ? `/app/pack/${pendingPackDay}` : pendingBusiness ? `/app/business/${pendingBusiness}` : '/app');
   }
 
   // If already signed in, CTAs go straight to /app
@@ -347,6 +349,7 @@ export default function HomePage() {
             <Link href="/playdate-safety" className="py-2.5 hover:text-brown transition-colors">Play or Fight?</Link>
             <Link href="/dog-playdates" className="py-2.5 hover:text-brown transition-colors">Dog Playdates</Link>
             <Link href="/dog-socialization-tips" className="py-2.5 hover:text-brown transition-colors">Socialization Tips</Link>
+            <Link href="/business" className="py-2.5 hover:text-brown transition-colors">For businesses</Link>
             <Link href="/support" className="py-2.5 hover:text-brown transition-colors">Support</Link>
             <Link href="/privacy" className="py-2.5 hover:text-brown transition-colors">Privacy</Link>
             <Link href="/terms" className="py-2.5 hover:text-brown transition-colors">Terms</Link>

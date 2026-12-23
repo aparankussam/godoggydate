@@ -8,7 +8,7 @@ import { FOUNDING_PACK_SIZE } from '../../shared/utils/stripe';
 import type { SavedDogProfile } from '../lib/profile';
 import { resolveHeroIndex } from '../lib/coverPhoto';
 import { temperamentLabel } from '../../shared/temperament';
-import { dogSizeLabel } from '../../shared/dogLabels';
+import { dogAgeLabel, dogSizeLabel } from '../../shared/dogLabels';
 import BrandLogo from './BrandLogo';
 
 interface Props {
@@ -91,7 +91,7 @@ const DogTradingCard = forwardRef<View, Props>(({ profile }, ref) => {
         )}
         <Text style={styles.name}>{profile.name}</Text>
         <Text style={styles.meta}>
-          {[profile.breed, profile.age, dogSizeLabel(profile.size)].filter(Boolean).join(' · ')}
+          {[profile.breed, dogAgeLabel(profile.age), dogSizeLabel(profile.size)].filter(Boolean).join(' · ')}
         </Text>
         <Text style={styles.location}>{locationLabel(profile)}</Text>
         {/* Mutt Meter — the breed guess Vibe Check already makes, framed

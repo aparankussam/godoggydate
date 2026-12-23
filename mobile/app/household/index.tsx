@@ -24,6 +24,8 @@ import { onReminders } from '../../lib/reminders';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
 import type { HouseholdDog } from '../../lib/household';
 import RemindersSection from '../../components/RemindersSection';
+import DogBookings from '../../components/DogBookings';
+import { reloadBookings } from '../../lib/useDogBookings';
 import { HouseholdJoinForm } from '../../components/HouseholdSection';
 import type { Reminder } from '../../../shared/types';
 import SirenIcon from '../../components/SirenIcon';
@@ -88,7 +90,7 @@ export default function HouseholdScreen() {
   const handleRefresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      await refreshSession();
+      await Promise.all([refreshSession(), reloadBookings()]);
     } catch {
       // Keep showing what we have.
     } finally {
@@ -145,6 +147,7 @@ export default function HouseholdScreen() {
                   <SirenIcon size={22} />
                   <Text style={styles.lostBtnText}>{dog.profile.name || 'This dog'} is lost</Text>
                 </Pressable>
+                <DogBookings dogId={dog.dogId} />
                 <RemindersSection
                   dogId={dog.dogId}
                   dogName={dog.profile.name}

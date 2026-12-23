@@ -24,6 +24,7 @@ import { webUrl } from './webLinks';
 import { lostPageUrl, type LostAlert, type LostKit } from '../../shared/lostDog';
 
 import { coarsenPin } from '../../shared/lostDog';
+import { listenWithRetry } from '../../shared/listenRetry';
 export { lostFacts, medicineNeeds, LOST_LIMITS } from '../../shared/lostDog';
 export type { LostAlert, LostKit } from '../../shared/lostDog';
 
@@ -161,7 +162,7 @@ export interface Sighting {
 export function onSightings(alertId: string, callback: (s: Sighting[]) => void): () => void {
   const { db } = getFirebase();
   const q = query(collection(db, 'lostAlerts', alertId, 'sightings'), orderBy('createdAt', 'desc'), limit(50));
-  return onSnapshot(
+  return listenWithRetry((retry) => onSnapshot(
     q,
     (snap) => callback(snap.docs.map((d) => {
       const x = d.data();
@@ -177,8 +178,11 @@ export function onSightings(alertId: string, callback: (s: Sighting[]) => void):
         reporterUid: typeof x.reporterUid === 'string' ? x.reporterUid : undefined,
       };
     })),
-    () => callback([]),
-  );
+    () => {
+      callback([]);
+      retry();
+    },
+  ));
 }
 
 export interface SightingReport {

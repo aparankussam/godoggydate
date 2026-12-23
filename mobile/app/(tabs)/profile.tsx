@@ -1,4 +1,4 @@
-import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
@@ -31,6 +31,8 @@ import { getFirebase } from '../../lib/firebase';
 import { replayTour } from '../../lib/tour';
 import { useTourScroll, useTourTarget } from '../../lib/tourTargets';
 import RemindersSection from '../../components/RemindersSection';
+import DogBookings from '../../components/DogBookings';
+import { reloadBookings } from '../../lib/useDogBookings';
 import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
 import PushPermissionCard from '../../components/PushPermissionCard';
@@ -43,9 +45,10 @@ import ProUpsellCard from '../../components/ProUpsellCard';
 import { captureAndShare } from '../../lib/shareCard';
 import { playdateSafetyUrl, webUrl } from '../../lib/webLinks';
 import type { Reminder } from '../../../shared/types';
-import { foundingBadgeLabel } from '../../../shared/founding';
+import { FOUNDING_FREE_SPOTS, foundingBadgeLabel } from '../../../shared/founding';
 import { computeDogtype } from '../../../shared/dogtype';
-import { dogAboutText, dogSummaryLine, showsMeetAgain } from '../../../shared/dogLabels';
+import { dogAboutText, dogAgeLabel, dogSummaryLine, showsMeetAgain } from '../../../shared/dogLabels';
+import { isAppReviewId } from '../../../shared/appReview';
 import LostDogButton, { LostSirenHint } from '../../components/LostDogButton';
 import EmergencyCard from '../../components/EmergencyCard';
 import { setMemorial } from '../../lib/profile';
@@ -132,6 +135,7 @@ export default function ProfileTab() {
   // each render so the focus-effect teardown can read it without unstable deps.
   const coverResetRef = useRef(0);
   const handoffRef = useRef<View>(null);
+  const [refreshing, setRefreshing] = useState(false);
   // Lets an upsell nudge scroll straight to the Pro card.
   const scrollRef = useRef<ScrollView>(null);
   const tourScroll = useTourScroll('profile', scrollRef);
@@ -267,6 +271,13 @@ export default function ProfileTab() {
     return () => { cancelled = true; };
   }, [user, bestFriendMatchId]);
 
+  /** Pull to refresh: a business may have answered since this screen was read. */
+  async function refresh() {
+    setRefreshing(true);
+    await Promise.all([reloadBookings(), refreshProfile()]).catch(() => {});
+    setRefreshing(false);
+  }
+
   function openEditor(section?: ProfileEditorSection) {
     setEditSection(section);
     setEditing(true);
@@ -375,9 +386,17 @@ export default function ProfileTab() {
   function confirmDeleteAccount() {
     // Same wording as web (web/app/app/profile/page.tsx). The Terms allow
     // refunds within 30 days, so this must not say purchases aren't refunded.
+    // The app sells nothing (Guideline 3.1.1), so only a member who bought on
+    // the website is told about refunds: a subscriber, or a Founding Member
+    // past the free spots. The first 50 paid nothing.
+    const paid = pro.source === 'subscription'
+      || (pro.isFounding && typeof profile?.foundingPackNumber === 'number' && profile.foundingPackNumber > FOUNDING_FREE_SPOTS);
+    const refundNote = paid
+      ? ' Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 30-day refund window.'
+      : '';
     Alert.alert(
       'Delete your account permanently?',
-      'This removes your dog’s profile, all matches, messages, and swipe history. Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 30-day refund window. This cannot be undone.',
+      `This removes your dog’s profile, all matches, messages, swipe history and bookings. A business listing you run comes off GoDoggyDate.${refundNote} This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -443,6 +462,12 @@ export default function ProfileTab() {
               setSaving(true);
               await saveProfile(nextProfile);
               closeEditor();
+              // Open on the cover the form just saved, not the photo shown before the edit.
+              photoInit.current = false;
+              // session.tsx keeps the demo dog in its demo town; say so instead of dropping the change quietly.
+              if (profile && isAppReviewId(user.uid) && (nextProfile.city ?? '') !== (profile.city ?? '')) {
+                Alert.alert('Demo account', `The demo dog stays in ${profile.city}, so the city wasn’t changed.`);
+              }
               // The form wrote its own cover pick and crop; drop any older
               // optimistic value so the saved one shows.
               setOptimisticCover(null);
@@ -492,6 +517,8 @@ export default function ProfileTab() {
         // keep the focused box above the keyboard on iOS.
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        // Always there: adding it for one section only would remount the page on iOS.
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />}
       >
         <View style={[styles.titleRow, styles.headerRow]}>
           <Text style={styles.title}>Pupfile</Text>
@@ -723,6 +750,7 @@ export default function ProfileTab() {
         {section === 'dates' && (
           <>
             <PushPermissionCard />
+            <DogBookings dogId={user.uid} />
             <RemindersSection
               dogId={user.uid}
               reminders={reminders}
@@ -862,6 +890,11 @@ export default function ProfileTab() {
           <Pressable accessibilityRole="link" accessibilityLabel="Terms of Service" onPress={() => openLegalLink('/terms')}>
             <Text style={styles.legalLink}>Terms of Service</Text>
           </Pressable>
+          {/* Guidelines 1.2 and 1.5: an easy way to reach us from inside the app. */}
+          <Text style={styles.legalDivider}>·</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel="Support" onPress={() => openLegalLink('/support')}>
+            <Text style={styles.legalLink}>Support</Text>
+          </Pressable>
         </View>
               </View>
             )}
@@ -876,7 +909,7 @@ export default function ProfileTab() {
           coverIndex={sheetCoverIndex}
           focus={savedCoverFocus}
           dogName={profile.name?.trim() || 'your dog'}
-          caption={[profile.breed, profile.age].filter(Boolean).join(' · ')}
+          caption={[profile.breed, dogAgeLabel(profile.age)].filter(Boolean).join(' · ')}
           saving={savingCover}
           onCancel={() => setCoverSheetOpen(false)}
           onSave={handleSaveCoverCrop}
@@ -1227,6 +1260,7 @@ const styles = StyleSheet.create({
   },
   legalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 4,

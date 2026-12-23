@@ -480,6 +480,64 @@ describe('city feed endings and cleanup', () => {
   });
 });
 
+describe('lost dog sighting reports', () => {
+  /** An alert with two sightings; a found one, so no notification is sent. */
+  async function alertWithSightings() {
+    const [owner, alertId, spam, real] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+    await seed(`lostAlerts/${alertId}`, { ownerId: owner, dogName: 'Pepper', status: 'found' });
+    await seed(`lostAlerts/${alertId}/sightings/${spam}`, { message: 'Cheap watches here', createdAt: new Date() });
+    await seed(`lostAlerts/${alertId}/sightings/${real}`, { message: 'By the creek at noon', createdAt: new Date() });
+    return { owner, alertId, spam, real };
+  }
+  async function evidenceFor(reportId) {
+    let evidence;
+    for (let i = 0; i < 100 && !evidence; i += 1) {
+      await new Promise((r) => setTimeout(r, 200));
+      evidence = await read(`safetyEvidence/${reportId}`);
+    }
+    return evidence;
+  }
+
+  test('the owner reporting a sighting keeps a copy and takes it off their list', async () => {
+    const a = await alertWithSightings();
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, {
+      reporterId: a.owner, targetUserId: `sighting_${a.spam}`, reason: 'spam', source: 'lost', lostAlertId: a.alertId, messageId: a.spam,
+    });
+    const evidence = await evidenceFor(reportId);
+    assert.equal(evidence?.lostSighting?.message, 'Cheap watches here');
+    let left = await read(`lostAlerts/${a.alertId}/sightings/${a.spam}`);
+    for (let i = 0; i < 50 && left; i += 1) {
+      await new Promise((r) => setTimeout(r, 200));
+      left = await read(`lostAlerts/${a.alertId}/sightings/${a.spam}`);
+    }
+    assert.equal(left, undefined);
+    assert.equal((await read(`lostAlerts/${a.alertId}/sightings/${a.real}`)).message, 'By the creek at noon');
+  });
+
+  test('the owner reporting the member who sent a sighting keeps the sighting', async () => {
+    const a = await alertWithSightings();
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, {
+      reporterId: a.owner, targetUserId: randomUUID(), reason: 'harassment', source: 'lost', lostAlertId: a.alertId, messageId: a.real,
+    });
+    assert.equal((await evidenceFor(reportId))?.lostSighting?.message, 'By the creek at noon');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal((await read(`lostAlerts/${a.alertId}/sightings/${a.real}`)).message, 'By the creek at noon');
+  });
+
+  test('anyone else reporting a sighting removes nothing', async () => {
+    const a = await alertWithSightings();
+    const reportId = randomUUID();
+    await seed(`reports/${reportId}`, {
+      reporterId: randomUUID(), targetUserId: `sighting_${a.spam}`, reason: 'spam', source: 'lost', lostAlertId: a.alertId, messageId: a.spam,
+    });
+    assert.equal((await evidenceFor(reportId))?.lostSighting?.message, 'Cheap watches here');
+    await new Promise((r) => setTimeout(r, 1500));
+    assert.equal((await read(`lostAlerts/${a.alertId}/sightings/${a.spam}`)).message, 'Cheap watches here');
+  });
+});
+
 describe('place reports', () => {
   const longId = `austin-tx__park__${'a'.repeat(180)}`;
   for (const [shape, fields] of [

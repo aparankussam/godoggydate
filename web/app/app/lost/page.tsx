@@ -26,6 +26,7 @@ import {
   onMyActiveAlert,
   onSightings,
   onHelpers,
+  reportSighting,
   saveLostKit,
   type LostAlert,
   type Sighting,
@@ -53,7 +54,10 @@ export default function LostDogPage() {
   const [vetPhone, setVetPhone] = useState('');
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [active, setActive] = useState<LostAlert | null | undefined>(undefined);
-  const [sightings, setSightings] = useState<Sighting[]>([]);
+  const [allSightings, setSightings] = useState<Sighting[]>([]);
+  // Reported ones leave the list at once; the server deletes them a moment later.
+  const [reported, setReported] = useState<string[]>([]);
+  const sightings = useMemo(() => allSightings.filter((s) => !reported.includes(s.id)), [allSightings, reported]);
   const [busy, setBusy] = useState<'' | 'kit' | 'lost' | 'found' | 'photo'>('');
   const [note, setNote] = useState('');
   const [error, setError] = useState('');
@@ -143,6 +147,19 @@ export default function LostDogPage() {
     }
   }
 
+  async function removeSighting(sightingId: string) {
+    if (!uid || !active) return;
+    if (!window.confirm('Report this sighting?\n\nIt comes off your list and goes to our team to review.')) return;
+    setError('');
+    try {
+      await reportSighting(uid, active.id, sightingId);
+      setReported((ids) => [...ids, sightingId]);
+      trackEvent('report_submitted', { reason: 'spam', source: 'lost' });
+    } catch {
+      setError('That didn’t go through. Check your connection and try again.');
+    }
+  }
+
   async function copyLink() {
     if (!active) return;
     try {
@@ -214,7 +231,7 @@ export default function LostDogPage() {
           <h2 className="font-display text-[26px] text-brown">Sightings ({sightings.length})</h2>
           {sightings.length === 0 && <p className="text-[14px] font-extrabold text-brown-mid">No reports yet. They appear here as soon as someone sends one.</p>}
           {sightings.map((s) => (
-            <div key={s.id} className="card space-y-1.5 px-4 py-3 text-[15px] font-extrabold text-brown">
+            <div key={s.id} className="card space-y-1.5 px-4 py-3 text-[15px] font-extrabold text-brown [overflow-wrap:anywhere]">
               <p className="text-[13px] font-black text-rose">{timeAgo(s.createdAtMs, Date.now())}{s.finderName ? ` · ${s.finderName}` : ''}</p>
               <p>{s.message}</p>
               {s.contact && <p>Contact: {s.contact}</p>}
@@ -227,8 +244,12 @@ export default function LostDogPage() {
                   Open the exact spot on a map
                 </a>
               )}
-              {s.reporterUid && (
+              {s.reporterUid ? (
                 <ReportProfileMenu targetUserId={s.reporterUid} lostAlertId={active.id} messageId={s.id} />
+              ) : (
+                <button type="button" onClick={() => removeSighting(s.id)} className="min-h-[44px] text-[14px] font-black text-brown-mid underline underline-offset-2">
+                  Report and remove
+                </button>
               )}
             </div>
           ))}
