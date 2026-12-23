@@ -15,6 +15,7 @@ import { FormError } from '../neighbarkhood/formParts';
 import AdminBusiness, { BackToList, Flags, TEXT } from './AdminBusiness';
 import { adminBusinessAction, adminBusinesses, type AdminAction, type AdminBusiness as Row, type AdminList } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
+import { absoluteUrl } from '../../lib/site';
 import { lateRequests, type Business, type BusinessStatus } from '../../../shared/business';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
@@ -40,6 +41,24 @@ function Listing({ row }: { row: Row }) {
         <Icon name="chevron-right" size={24} className="shrink-0 text-brown" />
       </Link>
     </li>
+  );
+}
+
+/** The founder does not add businesses: each signs itself up, so this is what they send one. */
+function SignupLink() {
+  const [copied, setCopied] = useState(false);
+
+  async function copy() {
+    const url = absoluteUrl('/business');
+    try { await navigator.clipboard.writeText(url); setCopied(true); }
+    catch { window.prompt('Copy this link:', url); }
+  }
+
+  return (
+    <section className="space-y-3">
+      <p className={TEXT}>Send a business your sign-up link.</p>
+      <button type="button" onClick={() => void copy()} className="btn-secondary min-h-[48px] w-full">{copied ? 'Copied' : 'Copy sign-up link'}</button>
+    </section>
   );
 }
 
@@ -112,6 +131,7 @@ function Review() {
           <ul className="space-y-3">{[...list[status]].sort((a, b) => lateBy(b) - lateBy(a)).map((row) => <Listing key={row.business.id} row={row} />)}</ul>
         </section>
       ))}
+      {list && !openId && <SignupLink />}
     </main>
   );
 }
