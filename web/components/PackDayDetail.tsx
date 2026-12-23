@@ -523,7 +523,7 @@ export default function PackDayDetail({ eventId, publicSummary }: Props) {
           </section>
         )}
 
-        {event.foundingHost && !cancelled && <p className={NOTICE}>⭐ Founding Host: their first Pack Day</p>}
+        {event.foundingHost && !cancelled && <p className={NOTICE}>⭐ Founding Host: {isHost ? 'your' : 'their'} first Pack Day</p>}
 
         {event.groupId && (
           <Link href={`/app/pack/group/${event.groupId}`} className="inline-flex min-h-[44px] items-center text-[15px] font-black text-brown underline decoration-2 underline-offset-4">

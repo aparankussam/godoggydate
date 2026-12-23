@@ -14,7 +14,7 @@ import { resubmitBusiness, watchMyBusiness } from '../../../lib/business';
 import { placeErrorMessage } from '../../../lib/places';
 import type { Business } from '../../../../shared/business';
 
-function Status({ business }: { business: Business }) {
+function Status({ business, unsaved }: { business: Business; unsaved: boolean }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const line = 'text-[15px] font-black text-brown';
@@ -33,7 +33,8 @@ function Status({ business }: { business: Business }) {
       {business.status === 'rejected' && (
         <>
           <p className={`${line} break-words`}>GoDoggyDate sent this back: {business.rejectReason}</p>
-          <button type="button" disabled={busy} onClick={() => void again()} className="btn-primary min-h-[48px] w-full disabled:opacity-50">Send again</button>
+          <button type="button" disabled={busy || unsaved} onClick={() => void again()} className="btn-primary min-h-[48px] w-full disabled:opacity-50">Send again</button>
+          {unsaved && <p role="status" className="text-[14px] font-extrabold text-brown-mid">Save your changes first, then send it again.</p>}
         </>
       )}
       {business.status === 'suspended' && (
@@ -51,6 +52,7 @@ function Manage({ uid }: { uid: string }) {
   const tab = useSearchParams().get('tab') === 'bookings' ? 'bookings' : 'setup';
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  const [unsaved, setUnsaved] = useState(false);
   useEffect(() => watchMyBusiness(uid, setBusiness, () => setFailed(true)), [uid]);
   useEffect(() => { if (business === null) router.replace('/business'); }, [business, router]);
 
@@ -59,7 +61,7 @@ function Manage({ uid }: { uid: string }) {
   const tabs = [['setup', 'Set up'], ['bookings', 'Bookings']] as const;
   return (
     <div className="space-y-5 pt-2">
-      <Status business={business} />
+      <Status business={business} unsaved={unsaved} />
       <NotificationsCard userId={uid} />
       <nav aria-label="Business sections" className="flex gap-2">
         {tabs.map(([key, label]) => (
@@ -73,7 +75,7 @@ function Manage({ uid }: { uid: string }) {
       </nav>
       {tab === 'bookings'
         ? <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>
-        : <BusinessSetup business={business} />}
+        : <BusinessSetup business={business} onUnsaved={setUnsaved} />}
     </div>
   );
 }

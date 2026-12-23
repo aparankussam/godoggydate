@@ -61,6 +61,14 @@ export default function SupportPage() {
               </p>
             </section>
 
+            <section aria-labelledby="support-business">
+              <h2 id="support-business" className="font-display text-xl text-brown">Pet businesses</h2>
+              <p className="mt-1">
+                <Link href="/business" className={link}>List your business</Link> on GoDoggyDate. Once it&apos;s listed,
+                email us to change its name, city or state.
+              </p>
+            </section>
+
             <section aria-labelledby="support-delete">
               <h2 id="support-delete" className="font-display text-xl text-brown">Delete your account</h2>
               <p className="mt-1">

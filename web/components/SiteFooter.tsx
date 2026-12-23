@@ -25,6 +25,7 @@ export default function SiteFooter({ note }: Props) {
           </a>
         </p>
         <nav aria-label="Footer" className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-sm text-brown-mid">
+          <Link href="/business" className="py-2.5 hover:text-brown transition-colors">For businesses</Link>
           <Link href="/support" className="py-2.5 hover:text-brown transition-colors">Support</Link>
           <Link href="/terms" className="py-2.5 hover:text-brown transition-colors">Terms</Link>
           <Link href="/privacy" className="py-2.5 hover:text-brown transition-colors">Privacy</Link>

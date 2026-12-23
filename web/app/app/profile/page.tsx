@@ -499,6 +499,8 @@ function Pupfile() {
         trackEvent('profile_completed', {
           context: 'profile_page',
         });
+        // The button on a first set-up says "Save & Start Swiping", so go there.
+        if (!(savedProfile && isProfileComplete(savedProfile))) router.push('/app');
       }
     } catch {
       setSaveError('We could not save your profile. Check your connection and try again.');
@@ -530,7 +532,7 @@ function Pupfile() {
           >
             ←
           </button>
-          <span className="font-display text-xl text-brown">Edit Pupfile</span>
+          <span className="font-display text-xl text-brown">{savedProfile ? 'Edit Pupfile' : 'Create Pupfile'}</span>
         </header>
         {saveError && (
           <div className="mx-auto max-w-md px-5 pt-4">
@@ -710,6 +712,7 @@ function Pupfile() {
 
           <nav aria-label="Help and legal" className="flex flex-wrap justify-center gap-x-4 text-sm font-extrabold text-brown">
             <Link href="/app/lost" className="py-2.5 hover:text-brown transition-colors">Lost dog kit</Link>
+            <Link href="/business" className="py-2.5 hover:text-brown transition-colors">For businesses</Link>
             <Link href="/support" className="py-2.5 hover:text-brown transition-colors">Support</Link>
             <Link href="/terms" className="py-2.5 hover:text-brown transition-colors">Terms</Link>
             <Link href="/privacy" className="py-2.5 hover:text-brown transition-colors">Privacy</Link>

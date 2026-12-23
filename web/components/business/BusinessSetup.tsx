@@ -59,7 +59,7 @@ const value = <T,>(c: { ok: boolean }): T => {
 
 const REMOVE = 'btn-secondary min-h-[44px] px-4 text-sm';
 
-export default function BusinessSetup({ business }: { business: Business }) {
+export default function BusinessSetup({ business, onUnsaved }: { business: Business; onUnsaved?: (unsaved: boolean) => void }) {
   const id = business.id;
   const locked = business.status === 'live' || business.status === 'suspended';
   const [services, setServices] = useState(() => serviceRows(business));
@@ -77,6 +77,11 @@ export default function BusinessSetup({ business }: { business: Business }) {
   useEffect(() => setHours(JSON.parse(storedHours)), [storedHours]);
   useEffect(() => setDetails(JSON.parse(storedDetails)), [storedDetails]);
   useEffect(() => setZone(business.timeZone), [business.timeZone]);
+
+  // "Send again" must not go out while a fix is typed but not saved.
+  const unsaved = JSON.stringify(services) !== storedServices || JSON.stringify(team) !== storedTeam
+    || JSON.stringify(hours) !== storedHours || JSON.stringify(details) !== storedDetails || zone !== business.timeZone;
+  useEffect(() => { onUnsaved?.(unsaved); return () => onUnsaved?.(false); }, [unsaved, onUnsaved]);
 
   const send = async (fields: Omit<UpdateBusinessInput, 'businessId'>) => { await updateBusiness({ businessId: id, ...fields }); };
 
@@ -99,7 +104,7 @@ export default function BusinessSetup({ business }: { business: Business }) {
       <label className={LABEL} htmlFor={`d-${key}`}>{label}</label>
       {opts?.area
         ? <textarea id={`d-${key}`} rows={3} value={details[key]} maxLength={max} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={INPUT} />
-        : <input id={`d-${key}`} type={opts?.type} value={details[key]} maxLength={max} readOnly={opts?.readOnly} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={FIELD} />}
+        : <input id={`d-${key}`} type={opts?.type} value={details[key]} maxLength={max} readOnly={opts?.readOnly} onChange={(e) => setDetails({ ...details, [key]: e.target.value })} className={`${FIELD} read-only:opacity-60`} />}
     </div>
   );
   const patchService = (i: number, p: Partial<ServiceRow>) => setServices(services.map((s, j) => (j === i ? { ...s, ...p } : s)));
@@ -201,7 +206,7 @@ export default function BusinessSetup({ business }: { business: Business }) {
             {US_STATE_CODES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        {locked && <p className="text-[14px] font-extrabold text-brown-mid"><Link href="/support" className="underline underline-offset-2">Ask GoDoggyDate</Link> to change these.</p>}
+        {locked && <p className="text-[14px] font-extrabold text-brown-mid"><Link href="/support" className="underline underline-offset-2">Ask GoDoggyDate</Link> to change your business name, city or state.</p>}
       </Section>
 
       <Section title="Time zone" dirty={zone !== business.timeZone} save={async () => { await send({ timeZone: zone }); setChangingZone(false); }}>

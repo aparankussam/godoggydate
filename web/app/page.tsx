@@ -347,6 +347,7 @@ export default function HomePage() {
             <Link href="/playdate-safety" className="py-2.5 hover:text-brown transition-colors">Play or Fight?</Link>
             <Link href="/dog-playdates" className="py-2.5 hover:text-brown transition-colors">Dog Playdates</Link>
             <Link href="/dog-socialization-tips" className="py-2.5 hover:text-brown transition-colors">Socialization Tips</Link>
+            <Link href="/business" className="py-2.5 hover:text-brown transition-colors">For businesses</Link>
             <Link href="/support" className="py-2.5 hover:text-brown transition-colors">Support</Link>
             <Link href="/privacy" className="py-2.5 hover:text-brown transition-colors">Privacy</Link>
             <Link href="/terms" className="py-2.5 hover:text-brown transition-colors">Terms</Link>

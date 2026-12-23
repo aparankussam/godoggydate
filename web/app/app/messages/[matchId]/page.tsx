@@ -1033,29 +1033,36 @@ export default function ChatPage() {
   const confirmedActions = (p: PlaydateDetails): ReactNode => {
     const upcoming = hasIsoDate(p) && p.date >= todayIso;
     if (!upcoming) return null;
+    // "I'm here" sends at one tap, so it is only offered on the day itself.
+    const today = p.date === todayIso;
+    const pink = playdateKey(p) === pinkPlaydateKey;
     return (
       <>
-        <button
-          type="button"
-          onClick={() => void sendMessage('I’m here! 🐾')}
-          disabled={sending}
-          className={playdateKey(p) === pinkPlaydateKey ? TICKET_PINK : TICKET_CREAM}
-        >
-          <PawIcon />
-          I’m here
-        </button>
-        <button
-          type="button"
-          onClick={() => void sendMessage('Running a few minutes late. See you soon! ⏰')}
-          disabled={sending}
-          className={TICKET_CREAM}
-        >
-          Running late
-        </button>
+        {today && (
+          <>
+            <button
+              type="button"
+              onClick={() => void sendMessage('I’m here! 🐾')}
+              disabled={sending}
+              className={pink ? TICKET_PINK : TICKET_CREAM}
+            >
+              <PawIcon />
+              I’m here
+            </button>
+            <button
+              type="button"
+              onClick={() => void sendMessage('Running a few minutes late. See you soon! ⏰')}
+              disabled={sending}
+              className={TICKET_CREAM}
+            >
+              Running late
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => handleAddToCalendar(p)}
-          className={TICKET_CREAM}
+          className={pink && !today ? TICKET_PINK : TICKET_CREAM}
         >
           Add to calendar
         </button>
