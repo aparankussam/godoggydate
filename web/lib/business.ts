@@ -86,8 +86,7 @@ export const ownerBookingAction = (bookingId: string, action: 'accept' | 'cancel
 export type BusinessBookingAction =
   | { action: 'confirm'; teamMemberId: string | null }
   | { action: 'propose'; teamMemberId: string | null; localDate: string; localTime: string; message: string }
-  | { action: 'decline'; message: string }
-  | { action: 'cancel' };
+  | { action: 'decline' | 'cancel'; message: string };
 export const businessBookings = (businessId: string) => callable<{ businessId: string }, { bookings: Booking[] }>('businessBookings')({ businessId });
 export const businessBookingAction = (bookingId: string, input: BusinessBookingAction) =>
   callable<{ bookingId: string } & BusinessBookingAction, { status: BookingStatus }>('businessBookingAction')({ bookingId, ...input });

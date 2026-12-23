@@ -262,7 +262,7 @@ test('a half-typed year in the edit form neither throws nor saves', () => {
 
 test('a booking reminder also gives the business clock when this device is in another zone', () => {
   const booking = { id: 'booking_b1', time: '10:00', timeZone: 'America/Chicago' };
-  assert.equal(form.businessClockNote(booking, 'America/New_York'), '10:00 am at the business');
+  assert.equal(form.businessClockNote(booking, 'America/New_York'), '10:00 AM at the business');
   assert.equal(form.businessClockNote(booking, 'America/Chicago'), '');
   assert.equal(form.businessClockNote({ ...booking, id: 'r1' }, 'America/New_York'), '');
 });

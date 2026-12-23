@@ -368,6 +368,19 @@ describe('booking requests', () => {
     assert.equal(got.times[0], '09:00'); assert.equal(got.times.at(-1), '15:00'); assert.equal(got.times.length, 13); assert.equal(got.firstDate, '2027-03-01'); assert.equal(got.lastDate, '2027-05-30');
     assert.equal(await spent(o, 'slotLookups'), 1);
   });
+  test('with no day asked for, the slots start at the first day with an open time', async () => {
+    const x = await live(); const o = await owner(); let looked = 0;
+    const counting = new Proxy(serverDb, { get: (t, p) => (p === 'collection' ? (name) => { if (name === 'bookings') looked += 1; return t.collection(name); } : typeof t[p] === 'function' ? t[p].bind(t) : t[p]) });
+    const slots = (over) => makeBookingFunctions({ ...shared, db: counting }).bookingSlots.run({ businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null, ...over }, as(o));
+    // The clock is a Monday, a day this business is closed: it isn't even queried.
+    let got = await slots(); assert.deepEqual([got.date, got.times[0], got.firstDate, looked], ['2027-03-02', '09:00', '2027-03-01', 1]);
+    got = await slots({ date: '2027-03-01' }); assert.deepEqual([got.date, got.times], ['2027-03-01', []]);      // a day asked for stays that day
+    await later(31 * HOUR, async () => assert.equal((await slots()).date, '2027-03-03'));                       // Tuesday, after closing
+    await booking(`${x.id}-full`, x.id, { status: 'confirmed', teamMemberId: who(x, 'Dana'), startsAtMs: Date.parse('2027-03-02T15:00:00Z'), minutes: 480 });
+    assert.equal((await slots({ teamMemberId: who(x, 'Dana') })).date, '2027-03-03'); assert.equal((await slots()).date, '2027-03-02');
+    await run(x.m, 'updateBusiness', { businessId: x.id, hours: Array(7).fill(null) }); looked = 0;
+    got = await slots(); assert.deepEqual([got.date, got.times, looked], ['2027-03-01', [], 0]);                  // nothing open in two weeks
+  });
   test('two hundred time lookups a day', async () => {
     const x = await live(); const o = await owner(); await seed(`cityQuotas/${o}_${pushDayKey(clock.now)}`, { uid: o, day: pushDayKey(clock.now), slotLookups: 200 });
     await refuses(run(o, 'bookingSlots', { businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null }), 'resource-exhausted');
@@ -444,9 +457,12 @@ describe('booking requests', () => {
     await booking(`${o}-recent`, x.id, of({ status: 'declined', startsAtMs: clock.now - 23 * HOUR }));
     await booking(`${o}-waiting`, x.id, of({ startsAtMs: clock.now - 30 * HOUR }));
     await booking(`${o}-elsewhere`, 'gone', of({ startsAtMs: clock.now + HOUR }));
+    await booking(`${o}-booked`, x.id, of({ status: 'confirmed', startsAtMs: clock.now + 2 * HOUR }));
+    await booking(`${o}-called`, x.id, of({ status: 'cancelled', cancelledBy: 'business', startsAtMs: clock.now + HOUR / 2 }));
     const got = async (more) => (await run(o, 'dogBookings', { dogId: o, ...more })).bookings.map((b) => [b.id, b.businessListed]);
-    assert.deepEqual(await got(), [[`${o}-waiting`, true], [`${o}-recent`, true], [`${o}-elsewhere`, false]]);
-    assert.deepEqual(await got({ businessId: x.id }), [[`${o}-waiting`, true], [`${o}-recent`, true]]);
+    // What is still coming first, then the declined, cancelled and finished, each soonest first.
+    assert.deepEqual(await got(), [[`${o}-elsewhere`, false], [`${o}-booked`, true], [`${o}-waiting`, true], [`${o}-recent`, true], [`${o}-called`, true]]);
+    assert.deepEqual(await got({ businessId: x.id }), [[`${o}-booked`, true], [`${o}-waiting`, true], [`${o}-recent`, true], [`${o}-called`, true]]);
   });
 });
 
@@ -518,6 +534,13 @@ describe('booking answers', () => {
     const t = clock.now; clock.now = Date.parse('2027-03-02T19:00:00Z');                    // the start itself
     try { await refuses(act(x.m, bookingId, 'confirm'), 'failed-precondition', /That time has passed/); } finally { clock.now = t; }
     assert.equal((await read(`bookings/${bookingId}`)).status, 'requested');
+  });
+  test('a suggestion has to differ from the time asked for', async () => {
+    const { x, o, bookingId } = await requested('Dana'); const same = () => act(x.m, bookingId, 'propose', { localDate: DAY, localTime: '13:00' });
+    pushes.length = 0; await refuses(same(), 'invalid-argument', 'That’s the same time. Pick a different day or time.');
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'requested'); assert.deepEqual(titles(o), []);
+    await act(x.m, bookingId, 'confirm'); await refuses(same(), 'invalid-argument', /same time/);                  // nor can a booked one be "moved" to where it is
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'confirmed'); assert.ok(await read(`dogs/${o}/reminders/booking_${bookingId}`));
   });
   test('a suggested time waits for the owner, who can accept it', async () => {
     const { x, o, bookingId } = await requested('Dana'); pushes.length = 0; await act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' });

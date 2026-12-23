@@ -10,7 +10,7 @@ import { formStyles } from '../neighbarkhood/templates';
 import { CallLine } from './ListingBits';
 import { bookingSlots, otherZone, requestBooking, type BookingSlots } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, type Business } from '../../../shared/business';
+import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, timeZoneName, type Business } from '../../../shared/business';
 
 /** The picker's limit for one of the business's days, as a day on this phone's calendar. */
 const onCalendar = (iso: string, hour: number) => new Date(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8)), hour);
@@ -53,6 +53,12 @@ export default function BookingRequest({ business, dog, onSent }: {
       .catch((failure) => { if (!stale) setSlotError(placeErrorMessage(failure, 'Couldn’t load open times. Check your connection and try again.')); });
     return () => { stale = true; };
   }, [business.id, serviceId, member, date, key, bookable]);
+  // "Request sent." is for the moment; the booking's card says where it stands from then on.
+  useEffect(() => {
+    if (!sent) return undefined;
+    const timer = setTimeout(() => setSent(false), 6000);
+    return () => clearTimeout(timer);
+  }, [sent]);
 
   async function send() {
     if (busy.current || !current || !picked || !consent || !firstName.trim()) return;
@@ -68,7 +74,7 @@ export default function BookingRequest({ business, dog, onSent }: {
       onSent();
     } catch (failure) {
       setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.'));
-      if ((failure as { code?: string }).code === 'functions/failed-precondition') setAgain((n) => n + 1);   // the times may have changed
+      if ((failure as { code?: string }).code === 'functions/failed-precondition') { setTime(''); setAgain((n) => n + 1); }   // the times may have changed
     }
     busy.current = false; setSending(false);
   }
@@ -105,8 +111,9 @@ export default function BookingRequest({ business, dog, onSent }: {
             <>
               <Label>Who with?</Label>
               <View style={formStyles.chips}>
+                {/* With no day chosen, another person's first open day can differ: the time is picked again. */}
                 {[{ id: '', name: 'Anyone' }, ...team].map((m) => (
-                  <PaperButton key={m.id} small label={m.name} selected={member === m.id} onPress={() => setMember(m.id)} />
+                  <PaperButton key={m.id} small label={m.name} selected={member === m.id} onPress={() => { setMember(m.id); if (!date) setTime(''); }} />
                 ))}
               </View>
             </>
@@ -122,7 +129,7 @@ export default function BookingRequest({ business, dog, onSent }: {
               />
             </>
           )}
-          {otherZone(business.timeZone) && <Text style={type.soft}>Times are {business.name}’s local time ({business.timeZone}).</Text>}
+          {otherZone(business.timeZone) && <Text style={type.soft}>Times are {business.name}’s local time ({timeZoneName(business.timeZone)}).</Text>}
 
           <Label>Time</Label>
           {!current && !slotError && <Text style={type.soft} accessibilityLiveRegion="polite">Looking for open times…</Text>}

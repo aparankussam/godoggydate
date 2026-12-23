@@ -9,7 +9,7 @@ import BusinessBookCta from '../../../components/business/BusinessBookCta';
 import { HoursList, PhoneLink } from '../../../components/business/ListingBits';
 import SiteFooter from '../../../components/SiteFooter';
 import { loadPublicBusiness } from '../../../lib/businessPublic';
-import { formatFromPrice } from '../../../../shared/business';
+import { formatFromPrice, timeZoneName } from '../../../../shared/business';
 import { PLACE_CATEGORIES } from '../../../../shared/places';
 
 export const dynamic = 'force-dynamic';
@@ -71,7 +71,7 @@ export default async function PublicBusinessPage({ params }: PageProps) {
         <section className="card space-y-2 p-5">
           <h2 className={HEADING}>Opening hours</h2>
           <HoursList hours={business.hours} />
-          {business.timeZone && <p className="text-[13px] font-semibold text-brown-mid">Local time ({business.timeZone}).</p>}
+          {business.timeZone && <p className="text-[13px] font-semibold text-brown-mid">Local time ({timeZoneName(business.timeZone)}).</p>}
         </section>
 
         <section className="card space-y-1 p-5">

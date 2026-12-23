@@ -9,14 +9,13 @@ import Link from 'next/link';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { updateBusiness, type UpdateBusinessInput } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatClock, validateHours, validateServices, validateTeam } from '../../../shared/business';
+import { BUSINESS_TEXT, formatClock, timeZoneChoices, timeZoneName, validateHours, validateServices, validateTeam } from '../../../shared/business';
 import type { Business, BusinessService, BusinessTeamMember, DayHours, WeekHours } from '../../../shared/business';
 import { US_STATE_CODES } from '../../../shared/profileInput';
 
 const FIELD = `${INPUT} min-h-[44px]`;
 const MINUTES = [15, 30, 45, 60, 90, 120, 180, 240];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
 const dollars = (c: number | null) => (c === null ? '' : c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
@@ -108,7 +107,6 @@ export default function BusinessSetup({ business, onUnsaved }: { business: Busin
   );
   const patchService = (i: number, p: Partial<ServiceRow>) => setServices(services.map((s, j) => (j === i ? { ...s, ...p } : s)));
   const setDay = (i: number, d: DayHours) => setHours(hours.map((h, j) => (j === i ? d : h)));
-  const zones = ZONES.includes(business.timeZone) ? ZONES : [business.timeZone, ...ZONES];
 
   return (
     <div className="space-y-5">
@@ -209,12 +207,12 @@ export default function BusinessSetup({ business, onUnsaved }: { business: Busin
       </Section>
 
       <Section title="Time zone" dirty={zone !== business.timeZone} save={async () => { await send({ timeZone: zone }); setChangingZone(false); }}>
-        <p className="text-[15px] font-bold text-brown">Times are in {business.timeZone}</p>
+        <p className="text-[15px] font-bold text-brown">Times are in {timeZoneName(business.timeZone)}</p>
         {changingZone ? (
           <div>
             <label className={LABEL} htmlFor="d-zone">Time zone</label>
             <select id="d-zone" value={zone} onChange={(e) => setZone(e.target.value)} className={FIELD}>
-              {zones.map((z) => <option key={z} value={z}>{z.replace('_', ' ')}</option>)}
+              {timeZoneChoices(business.timeZone).map((z) => <option key={z} value={z}>{timeZoneName(z)}</option>)}
             </select>
           </div>
         ) : (

@@ -1,5 +1,6 @@
 // A dog's upcoming bookings with any business, above its reminders. Shows nothing
 // when there are none; a confirmed one also appears in the reminders as usual.
+// One the business turned down or called off says so here until its time passes.
 // Mirrors web/components/DogBookings.tsx.
 
 import { Pressable, StyleSheet, Text, View } from 'react-native';
@@ -10,11 +11,14 @@ import { otherZone, type DogBooking } from '../lib/business';
 import { useDogBookings } from '../lib/useDogBookings';
 import { formatBookingWhen } from '../../shared/business';
 
-const STATUS: Partial<Record<DogBooking['status'], string>> = { requested: 'Waiting', proposed: 'New time', confirmed: 'Confirmed' };
+const STATUS: Record<DogBooking['status'], string> = {
+  requested: 'Waiting', proposed: 'New time', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled', expired: 'No answer',
+};
 
 export default function DogBookings({ dogId }: { dogId: string }) {
   const { bookings, failed } = useDogBookings(dogId);
-  const upcoming = (bookings ?? []).filter((b) => STATUS[b.status] && b.startsAtMs > Date.now());
+  // Declined, cancelled and unanswered ones stay until their time; the owner already knows about one they cancelled.
+  const upcoming = (bookings ?? []).filter((b) => b.cancelledBy !== 'owner' && b.startsAtMs > Date.now());
   if (failed && !bookings) return <Slip tone="error" style={styles.failed}>Couldn’t load bookings. Check your connection and pull to refresh.</Slip>;
   if (upcoming.length === 0) return null;
   return (
@@ -34,7 +38,7 @@ export default function DogBookings({ dogId }: { dogId: string }) {
             <Text style={styles.name}>{b.serviceName} · {b.businessName}</Text>
             <Text style={styles.small}>{formatBookingWhen(b)}</Text>
           </View>
-          <Tag kraft label={STATUS[b.status]!} />
+          <Tag kraft label={STATUS[b.status]} />
         </Pressable>
       ))}
     </View>

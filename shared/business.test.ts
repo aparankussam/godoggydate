@@ -14,7 +14,7 @@ registerHooks({
 });
 const {
   bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
-  reminderTypeFor, slotTimes, startMs, sweepAction, validateHours, validateServices, validateTeam,
+  reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
 
@@ -157,4 +157,11 @@ test('opening hours are checked', () => {
   for (const v of [week.slice(1), [{ open: '09:00', close: '09:00' }, ...week.slice(1)], [{ open: '10:00', close: '09:00' }, ...week.slice(1)], [{ open: '9:00', close: '17:00' }, ...week.slice(1)]])
     assert.equal(validateHours(v).ok, false);
   assert.equal(validateHours([null, ...week.slice(1)]).ok, true);
+});
+
+test('a time zone reads as a plain name, and the choices keep one that is off the list', () => {
+  assert.deepEqual([timeZoneName('America/Chicago'), timeZoneName('America/Phoenix'), timeZoneName('America/Detroit'), timeZoneName('America/North_Dakota/New_Salem')],
+    ['Central time', 'Arizona time', 'Detroit time', 'New Salem time']);
+  assert.equal(timeZoneChoices('America/Chicago').length, 7);
+  assert.equal(timeZoneChoices('America/Detroit').at(-1), 'America/Detroit');
 });

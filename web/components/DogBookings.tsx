@@ -2,13 +2,16 @@
 // web/components/DogBookings.tsx
 // A dog's upcoming bookings with any business, above its reminders. Shows nothing
 // when there are none; a confirmed one also appears in the reminders as usual.
+// One the business turned down or called off says so here until its time passes.
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { dogBookings, otherZone, type DogBooking } from '../lib/business';
 import { formatBookingWhen } from '../../shared/business';
 
-const STATUS: Partial<Record<DogBooking['status'], string>> = { requested: 'Waiting', proposed: 'New time', confirmed: 'Confirmed' };
+const STATUS: Record<DogBooking['status'], string> = {
+  requested: 'Waiting', proposed: 'New time', confirmed: 'Confirmed', declined: 'Declined', cancelled: 'Cancelled', expired: 'No answer',
+};
 
 export default function DogBookings({ dogId }: { dogId: string }) {
   const [bookings, setBookings] = useState<DogBooking[] | null>(null);
@@ -26,7 +29,8 @@ export default function DogBookings({ dogId }: { dogId: string }) {
     return () => { stale = true; window.removeEventListener('focus', load); };
   }, [dogId]);
 
-  const upcoming = (bookings ?? []).filter((b) => STATUS[b.status] && b.startsAtMs > Date.now());
+  // Declined, cancelled and unanswered ones stay until their time; the owner already knows about one they cancelled.
+  const upcoming = (bookings ?? []).filter((b) => b.cancelledBy !== 'owner' && b.startsAtMs > Date.now());
   if (failed && !bookings) return <p role="alert" className="card rounded-[1.8rem] px-4 py-3 text-sm font-bold text-brown">Couldn’t load bookings. Check your connection and reload.</p>;
   if (upcoming.length === 0) return null;
   return (

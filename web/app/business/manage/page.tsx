@@ -105,7 +105,7 @@ export default function ManagePage() {
       <BusinessGate
         signedOut={
           <div className="card mt-4 flex flex-col items-center gap-4 px-6 py-8 text-center">
-            <AuthModal isOpen={signIn} onClose={() => setSignIn(false)} />
+            <AuthModal forBusiness isOpen={signIn} onClose={() => setSignIn(false)} />
             <h1 className="font-display text-2xl text-brown">Sign in to manage your business</h1>
             <button type="button" onClick={() => setSignIn(true)} className="btn-primary px-8 py-3">Sign in</button>
           </div>

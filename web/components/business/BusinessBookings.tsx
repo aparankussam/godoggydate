@@ -1,12 +1,11 @@
 'use client';
 // web/components/business/BusinessBookings.tsx
 // The Bookings tab: new requests first, then suggestions waiting on the owner,
-// then confirmed bookings by day. Re-read on open, on focus, after each action
+// confirmed bookings by day, and what owners have called off. Re-read on open, on focus, after each action
 // and every minute while the page is visible. Times are the business's own.
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { doc, getDoc } from 'firebase/firestore';
-import ConfirmDialog from '../neighbarkhood/ConfirmDialog';
 import { PhoneLink } from './ListingBits';
 import { FormError, INPUT, LABEL, RadioChips } from '../neighbarkhood/formParts';
 import { Icon } from '../icons';
@@ -14,7 +13,7 @@ import { businessBookingAction, businessBookings, otherZone, type BusinessBookin
 import { getPrimaryRenderablePhoto } from '../../lib/photos';
 import { placeErrorMessage } from '../../lib/places';
 import { getFirebase } from '../../shared/utils/firebase';
-import { bookingWindow, BUSINESS_TEXT, formatBookingWhen, formatClock } from '../../../shared/business';
+import { bookingWindow, BUSINESS_TEXT, formatBookingWhen, formatClock, timeZoneName } from '../../../shared/business';
 import type { Booking, Business } from '../../../shared/business';
 import { dogSummaryLine } from '../../../shared/dogLabels';
 import { uniqueTemperament } from '../../../shared/temperament';
@@ -51,14 +50,13 @@ function useDogGlance(dogId: string) {
 
 function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: Kind; business: Business; onDone: () => Promise<void> }) {
   const glance = useDogGlance(b.dogId);
-  const [form, setForm] = useState<'propose' | 'decline' | null>(null);
+  const [form, setForm] = useState<'propose' | 'decline' | 'cancel' | null>(null);
   const [pick, setPick] = useState('');
   const [date, setDate] = useState(b.localDate);
   const [time, setTime] = useState(b.localTime);
   const [message, setMessage] = useState('');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [asking, setAsking] = useState(false);
   const busy = useRef(false);
 
   const team = business.team.filter((m) => m.active);
@@ -67,6 +65,8 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
   const teamMemberId = needsPick ? pick || null : null;
   const expired = kind !== 'confirmed' && b.expiresAtMs !== null && b.expiresAtMs <= Date.now();
   const done = kind === 'confirmed' && b.startsAtMs <= Date.now();
+  // The same day and time is no suggestion; the server refuses it too.
+  const unchanged = date === b.localDate && time === b.localTime && business.timeZone === b.timeZone;
   const canMove = business.status === 'live';
   const owner = b.ownerFirstName;
   const picker = needsPick && (
@@ -90,7 +90,7 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
       <textarea id={`m-${b.id}`} rows={2} value={message} maxLength={BUSINESS_TEXT.message} onChange={(e) => setMessage(e.target.value)} className={INPUT} />
     </div>
   );
-  const open = (next: 'propose' | 'decline' | null) => { setForm(next); setMessage(''); setError(null); };
+  const open = (next: 'propose' | 'decline' | 'cancel' | null) => { setForm(next); setMessage(''); setError(null); };
 
   return (
     <li className="card space-y-2 p-4">
@@ -137,7 +137,7 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
       {!form && (kind === 'waiting' || (kind === 'confirmed' && !done)) && (
         <div className="flex flex-wrap gap-2">
           {kind === 'confirmed' && canMove && <button type="button" disabled={sending} onClick={() => open('propose')} className={BUTTON}>Suggest another time</button>}
-          <button type="button" disabled={sending} onClick={() => setAsking(true)} className={BUTTON}>Cancel</button>
+          <button type="button" disabled={sending} onClick={() => open('cancel')} className={BUTTON}>Cancel</button>
         </div>
       )}
 
@@ -162,30 +162,26 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
           {kind === 'confirmed' && picker}
           {note}
           <p className={HINT}>
+            {unchanged && 'Change the day or time to send. '}
             {kind === 'confirmed' && 'Their booked time is given up when you send this. '}If {owner} turns it down, the booking is cancelled.
           </p>
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={sending || !date || (needsPick && !pick)} className={PRIMARY}>Send suggestion</button>
+            <button type="submit" disabled={sending || !date || unchanged || (needsPick && !pick)} className={PRIMARY}>Send suggestion</button>
             <button type="button" onClick={() => open(null)} className={BUTTON}>Never mind</button>
           </div>
         </form>
       )}
-      {form === 'decline' && (
-        <form onSubmit={(e) => { e.preventDefault(); void act({ action: 'decline', message: message.trim() }); }} className="space-y-2 rounded-2xl border-2 border-brown p-3">
+      {(form === 'decline' || form === 'cancel') && (
+        <form onSubmit={(e) => { e.preventDefault(); void act({ action: form, message: message.trim() }); }} className="space-y-2 rounded-2xl border-2 border-brown p-3">
+          {form === 'cancel' && <p className="text-[15px] font-black text-brown">Cancel this booking? {owner} will be told.</p>}
           {note}
           <div className="flex flex-wrap gap-2">
-            <button type="submit" disabled={sending} className={PRIMARY}>Decline request</button>
+            <button type="submit" disabled={sending} className={PRIMARY}>{form === 'cancel' ? 'Cancel booking' : 'Decline request'}</button>
             <button type="button" onClick={() => open(null)} className={BUTTON}>Never mind</button>
           </div>
         </form>
       )}
       <FormError>{error}</FormError>
-      {asking && (
-        <ConfirmDialog
-          title="Cancel this booking?" body={`${owner} will be told.`} confirm="Cancel booking" destructive
-          onConfirm={() => void act({ action: 'cancel' })} onClose={() => setAsking(false)}
-        />
-      )}
     </li>
   );
 }
@@ -227,6 +223,8 @@ export default function BusinessBookings({ business, onCount }: { business: Busi
     const day = formatBookingWhen(b).split(' · ')[0];
     days.set(day, [...(days.get(day) ?? []), b]);
   }
+  // Without a line here an owner's cancellation just takes the card away, and the free time goes unnoticed.
+  const calledOff = all.filter((b) => b.status === 'cancelled' && b.cancelledBy === 'owner' && b.startsAtMs > Date.now());
   useEffect(() => { onCount(requests.length); }, [requests.length, onCount]);
 
   if (!bookings) {
@@ -241,7 +239,7 @@ export default function BusinessBookings({ business, onCount }: { business: Busi
     <div className="space-y-5">
       {failed && <FormError>Couldn’t refresh your bookings. Check your connection.</FormError>}
       {business.status === 'suspended' && <p className="card p-4 text-[15px] font-black text-brown">Your listing is paused. Bookings you confirmed are still on.</p>}
-      {otherZone(business.timeZone) && <p className={HINT}>Times are your business’s local time ({business.timeZone}).</p>}
+      {otherZone(business.timeZone) && <p className={HINT}>Times are your business’s local time ({timeZoneName(business.timeZone)}).</p>}
       {requests.length > 0 && (
         <section className="space-y-3">
           <h2 className={HEADING}>New requests ({requests.length})</h2>
@@ -265,7 +263,20 @@ export default function BusinessBookings({ business, onCount }: { business: Busi
           ))}
         </section>
       )}
-      {requests.length === 0 && waiting.length === 0 && days.size === 0 && <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>}
+      {calledOff.length > 0 && (
+        <section className="space-y-3">
+          <h2 className={HEADING}>Cancelled by the owner</h2>
+          <ul className="space-y-3">
+            {calledOff.map((b) => (
+              <li key={b.id} className="card p-4">
+                <p className="break-words text-[15px] font-black text-brown">{b.ownerFirstName} cancelled {b.dog.name}’s {b.serviceName}</p>
+                <p className="text-[14px] font-bold text-brown">{formatBookingWhen(b)}{b.teamMemberName ? ` · with ${b.teamMemberName}` : ''}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {requests.length === 0 && waiting.length === 0 && days.size === 0 && calledOff.length === 0 && <p className="text-[15px] font-bold text-brown-mid">No bookings yet.</p>}
     </div>
   );
 }

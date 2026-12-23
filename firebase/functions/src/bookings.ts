@@ -29,6 +29,7 @@ const HttpsError = functions.https.HttpsError;
 const MINUTE_MS = 60_000;
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
+const LOOK_AHEAD_DAYS = 14;
 
 const CLOSED = 'This business isn’t taking bookings right now.';
 const NO_BOOKING = 'We couldn’t find that booking.';
@@ -160,8 +161,17 @@ export function makeBookingFunctions(deps: BookingDeps) {
     const b = openListing(await db.doc(`businesses/${businessId}`).get());
     const { service } = onOffer(b, serviceId, teamMemberId);
     const { firstDate, lastDate } = bookingWindow(now(), b.timeZone);
-    const date = isLocalDate(d.date) ? d.date : firstDate;
-    return { date, firstDate, lastDate, times: await openTimes(businessId, b, service.minutes, teamMemberId, date) };
+    const on = (date: string) => openTimes(businessId, b, service.minutes, teamMemberId, date);
+    if (isLocalDate(d.date)) return { date: d.date, firstDate, lastDate, times: await on(d.date) };
+    // No day asked for: the first with a time open, up to two weeks ahead. A closed weekday isn't queried.
+    for (let ahead = 0; ahead <= LOOK_AHEAD_DAYS; ahead++) {
+      const day = new Date(Date.parse(`${firstDate}T00:00:00Z`) + ahead * DAY_MS);
+      if (!b.hours[day.getUTCDay()]) continue;
+      const date = day.toISOString().slice(0, 10);
+      const times = await on(date);
+      if (times.length) return { date, firstDate, lastDate, times };
+    }
+    return { date: firstDate, firstDate, lastDate, times: [] };
   });
 
   const requestBooking = functions.https.onCall(async (data, context) => {
@@ -237,10 +247,12 @@ export function makeBookingFunctions(deps: BookingDeps) {
     const [dog, all] = await Promise.all([db.doc(`dogs/${dogId}`).get(), db.collection('bookings').where('dogId', '==', dogId).get()]);
     const family = isFamily(dog.data(), dogId, uid);
     const since = now() - DAY_MS;
+    // What is still coming is listed first; declined, cancelled and finished ones after it.
+    const over = (b: Booking) => b.startsAtMs <= now() || !(isOpenStatus(b.status) || b.status === 'confirmed');
     const shown = all.docs.map((x) => ({ ...(x.data() as Omit<Booking, 'id'>), id: x.id }))
       .filter((b) => (family || b.ownerUid === uid) && (businessId === null || b.businessId === businessId)
         && (isOpenStatus(b.status) || b.startsAtMs >= since))
-      .sort((a, b) => a.startsAtMs - b.startsAtMs);
+      .sort((a, b) => Number(over(a)) - Number(over(b)) || a.startsAtMs - b.startsAtMs);
     const ids = [...new Set(shown.map((b) => b.businessId))];
     const listings = ids.length ? await db.getAll(...ids.map((id) => db.doc(`businesses/${id}`))) : [];
     const listed = new Set(listings.filter((s) => s.get('status') === 'live').map((s) => s.id));
@@ -297,6 +309,7 @@ export function makeBookingFunctions(deps: BookingDeps) {
         if (wanted) {
           const ms = startMs(wanted.localDate, wanted.localTime, listing.timeZone);
           if (ms === null) throw new HttpsError('invalid-argument', 'That time doesn’t exist that day, because the clocks change. Pick another.');
+          if (ms === b.startsAtMs) throw new HttpsError('invalid-argument', 'That’s the same time. Pick a different day or time.');
           if (ms <= at || ms > at + BUSINESS_LIMITS.maxLeadDays * DAY_MS) {
             throw new HttpsError('invalid-argument', `Pick a time in the next ${BUSINESS_LIMITS.maxLeadDays} days.`);
           }

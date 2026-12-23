@@ -237,6 +237,21 @@ export function formatClock(hhmm: string): string {
   return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
 }
 
+const US_TIME_ZONES: Record<string, string> = {
+  'America/New_York': 'Eastern time', 'America/Chicago': 'Central time', 'America/Denver': 'Mountain time', 'America/Phoenix': 'Arizona time',
+  'America/Los_Angeles': 'Pacific time', 'America/Anchorage': 'Alaska time', 'Pacific/Honolulu': 'Hawaii time',
+};
+
+/** A zone id as people say it: 'Central time', or the city for one off the list, 'Detroit time'. */
+export function timeZoneName(zone: string): string {
+  return US_TIME_ZONES[zone] ?? `${zone.slice(zone.lastIndexOf('/') + 1).replace(/_/g, ' ')} time`;
+}
+
+/** What a business picks from: the US zones, plus `zone` when it is none of them. */
+export function timeZoneChoices(zone: string): string[] {
+  return [...new Set([...Object.keys(US_TIME_ZONES), zone])];
+}
+
 // Built by hand so the text is the same on every machine and time zone.
 export function formatBookingWhen(b: Pick<Booking, 'localDate' | 'localTime'>): string {
   const d = new Date(`${b.localDate}T00:00:00Z`);

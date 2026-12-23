@@ -9,7 +9,7 @@ import { CallLine } from './ListingBits';
 import { otherZone, ownerBookingAction, type DogBooking } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
 import { useDogBookings } from '../../lib/useDogBookings';
-import { formatBookingWhen, isOpenStatus } from '../../../shared/business';
+import { formatBookingWhen, isOpenStatus, timeZoneName } from '../../../shared/business';
 
 function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promise<void> }) {
   const [sending, setSending] = useState(false);
@@ -30,10 +30,10 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
     busy.current = false; setSending(false);
   }
 
-  function askThenCancel(title: string, message: string) {
+  function askThenCancel(title: string, message: string, confirm = 'Cancel booking') {
     Alert.alert(title, message, [
       { text: 'Not now', style: 'cancel' },
-      { text: 'Cancel booking', style: 'destructive', onPress: () => void act('cancel') },
+      { text: confirm, style: 'destructive', onPress: () => void act('cancel') },
     ]);
   }
 
@@ -52,7 +52,9 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
       )}
       {status === 'proposed' && <Text style={type.soft}>“No thanks” cancels the whole booking.</Text>}
       {error && <Slip tone="error">{error}</Slip>}
-      {status === 'requested' && <PaperButton small label="Cancel request" busy={sending} onPress={() => void act('cancel')} />}
+      {status === 'requested' && (
+        <PaperButton small label="Cancel request" busy={sending} onPress={() => askThenCancel('Cancel this request?', `${b.businessName} will be told.`, 'Cancel request')} />
+      )}
       {status === 'proposed' && (
         <View style={styles.answers}>
           <PinkButton small label="Accept" busy={sending} onPress={() => void act('accept')} style={styles.answer} />
@@ -80,8 +82,10 @@ export default function MyBookings({ dogId, businessId }: { dogId: string; busin
     <View style={styles.list}>
       <Heading size={22}>Your bookings</Heading>
       {failed && <Slip tone="error">Couldn’t refresh your bookings. Pull down to try again.</Slip>}
-      {!first.businessListed && <Text style={type.strong}>{first.businessName} is no longer listed here.</Text>}
-      {otherZone(first.timeZone) && <Text style={type.body}>Times are {first.businessName}’s local time ({first.timeZone}).</Text>}
+      {!first.businessListed && (
+        <CallLine style={type.strong} before={`${first.businessName} is no longer listed here. Call them on `} phone={first.businessPhone} after="." />
+      )}
+      {otherZone(first.timeZone) && <Text style={type.body}>Times are {first.businessName}’s local time ({timeZoneName(first.timeZone)}).</Text>}
       {shown.map((b) => <Card key={b.id} booking={b} onDone={reload} />)}
     </View>
   );

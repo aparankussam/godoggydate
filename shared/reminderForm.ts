@@ -89,7 +89,7 @@ export function reminderClock(r: Reminder): string | undefined {
 
 /** A booking is kept on the business's own clock: say that time too when this device is in another zone. */
 export function businessClockNote(r: Pick<Reminder, 'id' | 'time' | 'timeZone'>, here: string = Intl.DateTimeFormat().resolvedOptions().timeZone): string {
-  return r.id.startsWith('booking_') && r.time && r.timeZone && r.timeZone !== here ? `${formatClock(r.time)} at the business` : '';
+  return r.id.startsWith('booking_') && r.time && r.timeZone && r.timeZone !== here ? `${formatClock(r.time).toUpperCase()} at the business` : '';
 }
 
 function storedRepeat(r: Pick<Reminder, 'repeat' | 'recurrenceDays'>): ReminderRepeat | null {

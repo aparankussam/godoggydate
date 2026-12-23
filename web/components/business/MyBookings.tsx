@@ -9,7 +9,7 @@ import { PhoneLink } from './ListingBits';
 import { FormError } from '../neighbarkhood/formParts';
 import { dogBookings, otherZone, ownerBookingAction, type DogBooking } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { formatBookingWhen, isOpenStatus } from '../../../shared/business';
+import { formatBookingWhen, isOpenStatus, timeZoneName } from '../../../shared/business';
 
 const BUTTON = 'chip min-h-[44px] px-4';
 const LINE = 'text-[15px] font-black text-brown';
@@ -17,7 +17,7 @@ const LINE = 'text-[15px] font-black text-brown';
 function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promise<void> }) {
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [asking, setAsking] = useState<'cancel' | 'turndown' | null>(null);
+  const [asking, setAsking] = useState<'cancel' | 'turndown' | 'withdraw' | null>(null);
   const busy = useRef(false);
   const past = b.startsAtMs <= Date.now();
   // Nothing can be done about a request whose time has gone by; the sweep will mark it expired.
@@ -49,7 +49,7 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
       )}
       {status === 'proposed' && <p className="text-[14px] font-extrabold text-brown-mid">“No thanks” cancels the whole booking.</p>}
       <FormError>{error}</FormError>
-      {status === 'requested' && <button type="button" disabled={sending} onClick={() => void act('cancel')} className={BUTTON}>Cancel request</button>}
+      {status === 'requested' && <button type="button" disabled={sending} onClick={() => setAsking('withdraw')} className={BUTTON}>Cancel request</button>}
       {status === 'proposed' && (
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={sending} onClick={() => void act('accept')} className="btn-primary min-h-[44px] px-6 py-1.5 text-[18px]">Accept</button>
@@ -59,11 +59,11 @@ function Card({ booking: b, onDone }: { booking: DogBooking; onDone: () => Promi
       {upcoming && <button type="button" disabled={sending} onClick={() => setAsking('cancel')} className={BUTTON}>Cancel booking</button>}
       {asking && (
         <ConfirmDialog
-          title={asking === 'turndown' ? 'Turn down this time?' : 'Cancel this booking?'}
+          title={asking === 'turndown' ? 'Turn down this time?' : asking === 'withdraw' ? 'Cancel this request?' : 'Cancel this booking?'}
           body={asking === 'turndown'
             ? 'This cancels the whole booking. To get a different time, send a new request.'
             : `${b.businessName} will be told.`}
-          confirm="Cancel booking" destructive
+          confirm={asking === 'withdraw' ? 'Cancel request' : 'Cancel booking'} destructive
           onConfirm={() => void act('cancel')} onClose={() => setAsking(null)}
         />
       )}
@@ -112,8 +112,10 @@ export default function MyBookings({ dogId, businessId, version }: { dogId: stri
     <section ref={section} tabIndex={-1} aria-label="Your bookings" className="space-y-3 outline-none">
       <h2 className="font-display text-[22px] leading-none text-brown">Your bookings</h2>
       {failed && <FormError>Couldn’t refresh your bookings. Check your connection.</FormError>}
-      {!first.businessListed && <p className={LINE}>{first.businessName} is no longer listed here.</p>}
-      {otherZone(first.timeZone) && <p className="text-[14px] font-extrabold text-brown-mid">Times are {first.businessName}’s local time ({first.timeZone}).</p>}
+      {!first.businessListed && (
+        <p className={LINE}>{first.businessName} is no longer listed here. Call them on <PhoneLink phone={first.businessPhone} className="inline-flex min-h-[44px] items-center underline underline-offset-2" />.</p>
+      )}
+      {otherZone(first.timeZone) && <p className="text-[14px] font-extrabold text-brown-mid">Times are {first.businessName}’s local time ({timeZoneName(first.timeZone)}).</p>}
       <ul className="space-y-3">
         {shown.map((b) => <Card key={b.id} booking={b} onDone={load} />)}
       </ul>

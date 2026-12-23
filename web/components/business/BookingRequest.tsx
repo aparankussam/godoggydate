@@ -8,7 +8,7 @@ import { PhoneLink } from './ListingBits';
 import { FormError, INPUT, LABEL, RadioChips } from '../neighbarkhood/formParts';
 import { bookingSlots, otherZone, requestBooking, type BookingSlots } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice } from '../../../shared/business';
+import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, timeZoneName } from '../../../shared/business';
 import type { Business } from '../../../shared/business';
 
 const FIELD = `${INPUT} min-h-[44px]`;
@@ -55,6 +55,12 @@ export default function BookingRequest({ business, dog, onSent }: {
       .catch((failure) => { if (!stale) setSlotError(placeErrorMessage(failure, 'Couldn’t load open times. Check your connection and try again.')); });
     return () => { stale = true; };
   }, [business.id, serviceId, member, wanted, key, bookable, outside]);
+  // "Request sent." is for the moment; the booking's card says where it stands from then on.
+  useEffect(() => {
+    if (!sent) return undefined;
+    const timer = window.setTimeout(() => setSent(false), 6000);
+    return () => window.clearTimeout(timer);
+  }, [sent]);
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
@@ -69,7 +75,7 @@ export default function BookingRequest({ business, dog, onSent }: {
       onSent();
     } catch (failure) {
       setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.'));
-      if ((failure as { code?: string }).code === 'functions/failed-precondition') setAgain((n) => n + 1);   // the times may have changed
+      if ((failure as { code?: string }).code === 'functions/failed-precondition') { setTime(''); setAgain((n) => n + 1); }   // the times may have changed
     }
     busy.current = false; setSending(false);
   }
@@ -104,7 +110,8 @@ export default function BookingRequest({ business, dog, onSent }: {
           {team.length > 0 && (
             <div>
               <p className={LABEL}>Who with?</p>
-              <RadioChips label="Team member" options={[{ value: '', label: 'Anyone' }, ...team.map((m) => ({ value: m.id, label: m.name }))]} value={member} onChange={setMember} />
+              {/* With no day chosen, another person's first open day can differ: the time is picked again. */}
+              <RadioChips label="Team member" options={[{ value: '', label: 'Anyone' }, ...team.map((m) => ({ value: m.id, label: m.name }))]} value={member} onChange={(v) => { setMember(v); if (!dateText) setTime(''); }} />
             </div>
           )}
           <div>
@@ -114,7 +121,7 @@ export default function BookingRequest({ business, dog, onSent }: {
               onChange={(e) => setDateText(e.target.value)} className={FIELD}
             />
           </div>
-          {otherZone(business.timeZone) && <p className={HINT}>Times are {business.name}’s local time ({business.timeZone}).</p>}
+          {otherZone(business.timeZone) && <p className={HINT}>Times are {business.name}’s local time ({timeZoneName(business.timeZone)}).</p>}
           <div>
             <p className={LABEL}>Time</p>
             {outside && <p className={HINT}>Pick a day in the next few months.</p>}

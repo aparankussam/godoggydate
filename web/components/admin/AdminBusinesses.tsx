@@ -11,7 +11,7 @@ import BusinessGate from '../business/BusinessGate';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { adminBusinessAction, adminBusinesses, type AdminAction, type AdminBusiness, type AdminList } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, type Business } from '../../../shared/business';
+import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, timeZoneName, type Business } from '../../../shared/business';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -34,7 +34,7 @@ function Listing({ row, full, sameAs, children }: { row: AdminBusiness; full?: b
   return (
     <li className="card space-y-2 p-4">
       <h3 className="break-words font-display text-[20px] leading-tight text-brown">{b.name}</h3>
-      <p className={TEXT}>{PLACE_CATEGORIES[b.category].label} · {b.city}, {b.state} · {b.timeZone}</p>
+      <p className={TEXT}>{PLACE_CATEGORIES[b.category].label} · {b.city}, {b.state} · {timeZoneName(b.timeZone)}</p>
       <Phone number={b.phone} />
       {full && (
         <>
