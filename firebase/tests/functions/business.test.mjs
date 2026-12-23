@@ -346,11 +346,11 @@ async function owner(profile = dog()) {
 const DAY = '2027-03-02';                                       // the Tuesday after the clock's Monday
 const request = (uid, x, over = {}) => ({ businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null, localDate: DAY, localTime: '10:00', dogId: uid, firstName: 'Sam', consent: true, ...over });
 const ask = (uid, x, over) => run(uid, 'requestBooking', request(uid, x, over));
-/** The booking functions, with `before` run just ahead of their next transaction and each document that reads noted in `reads`. */
+/** The booking functions, with `before` run just ahead of their next transaction and what that reads noted in `reads`: a document's path, or 'query'. */
 function interrupted(before, reads) {
   const db = new Proxy(serverDb, { get: (t, p) => {
     if (p !== 'runTransaction') return typeof t[p] === 'function' ? t[p].bind(t) : t[p];
-    const noting = (tx) => new Proxy(tx, { get: (x, q) => (q === 'get' ? (ref) => { reads.push(ref.path); return x.get(ref); } : x[q].bind(x)) });
+    const noting = (tx) => new Proxy(tx, { get: (x, q) => (q === 'get' ? (ref) => { reads.push(ref.path ?? 'query'); return x.get(ref); } : x[q].bind(x)) });
     return async (fn) => { await before(); return t.runTransaction((tx) => fn(noting(tx))); };
   } });
   return makeBookingFunctions({ ...shared, db });
@@ -379,6 +379,7 @@ describe('booking requests', () => {
     const fns = interrupted(() => run(x.f, 'adminBusinessAction', { businessId: x.id, action: 'suspend' }), reads);
     await refuses(fns.requestBooking.run(request(o, x), as(o)), 'failed-precondition', /isn’t taking bookings right now/);
     assert.ok(reads.includes(`businesses/${x.id}`), 'the create transaction reads the status itself');
+    assert.equal(reads[0], 'query', 'the query comes before any document: the other order hangs overlapping calls');
     assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 0);
   });
   test('a request is saved as requested, with consent, and the manager is told', async () => {
@@ -429,5 +430,147 @@ describe('booking requests', () => {
     const got = async (more) => (await run(o, 'dogBookings', { dogId: o, ...more })).bookings.map((b) => [b.id, b.businessListed]);
     assert.deepEqual(await got(), [[`${o}-waiting`, true], [`${o}-recent`, true], [`${o}-elsewhere`, false]]);
     assert.deepEqual(await got({ businessId: x.id }), [[`${o}-waiting`, true], [`${o}-recent`, true]]);
+  });
+});
+
+const act = (m, bookingId, action, over = {}) => run(m, 'businessBookingAction', { bookingId, action, ...over });
+const mine = (o, bookingId, action) => run(o, 'ownerBookingAction', { bookingId, action });
+const who = (x, name) => x.b.team.find((t) => t.name === name).id;
+/** A live business, an owner and one request for 13:00 with that team member (or Anyone). */
+async function requested(teamName, time = '13:00') { const x = await live(); const o = await owner(); const { bookingId } = await ask(o, x, { localTime: time, teamMemberId: teamName ? who(x, teamName) : null }); return { x, o, bookingId }; }
+/** What `uid` was told since `pushes` was last emptied. */
+const titles = (uid) => pushes.filter((p) => p.uid === uid).map((p) => p.title);
+
+describe('booking answers', () => {
+  test('only the manager sees a business’s requests, with the owner’s details', async () => {
+    const { x, o, bookingId } = await requested('Dana'); const got = await run(x.m, 'businessBookings', { businessId: x.id });
+    assert.deepEqual(got.bookings.map((b) => [b.id, b.ownerFirstName]), [[bookingId, 'Sam']]);
+    await refuses(run(o, 'businessBookings', { businessId: x.id }), 'not-found'); await refuses(act(o, bookingId, 'confirm'), 'not-found');
+    const other = await live(); await refuses(act(other.m, bookingId, 'confirm'), 'not-found');
+  });
+  test('the business list starts 12 hours back, soonest first', async () => {
+    const x = await live(); const HOUR = 3_600_000; const at = (name, hours) => booking(`${x.id}-${name}`, x.id, { startsAtMs: clock.now + hours * HOUR });
+    await at('later', 48); await at('gone', -13); await at('just', -11); await at('soon', 1);
+    assert.deepEqual((await run(x.m, 'businessBookings', { businessId: x.id })).bookings.map((b) => b.id), [`${x.id}-just`, `${x.id}-soon`, `${x.id}-later`]);
+  });
+  test('confirming adds the appointment to the dog’s reminders and tells the owner', async () => {
+    const { x, o, bookingId } = await requested('Dana'); pushes.length = 0; assert.deepEqual(await act(x.m, bookingId, 'confirm'), { status: 'confirmed' });
+    const r = await read(`dogs/${o}/reminders/booking_${bookingId}`);
+    assert.equal(r.type, 'grooming'); assert.equal(r.label, 'Full groom at Paws Test Grooming'); assert.equal(r.time, '13:00'); assert.equal(r.timeZone, 'America/Chicago'); assert.equal(r.location, 'Paws Test Grooming');
+    assert.equal(r.dueDate.toMillis(), Date.parse('2027-03-02T19:00:00Z')); assert.equal((await read(`bookings/${bookingId}`)).reminderId, `booking_${bookingId}`);
+    assert.deepEqual(pushes.map((p) => [p.uid, p.data.link]), [[o, `https://godoggydate.com/app/business/${x.id}`]]);
+    assert.deepEqual(pushes[0].data, { type: 'booking', businessId: x.id, bookingId, link: `https://godoggydate.com/app/business/${x.id}` });
+    assert.equal((await read(`businesses/${x.id}/private/diary`)).updatedAtMs, clock.now);
+  });
+  test('Anyone: the business must pick who, and the pick is saved', async () => {
+    const { x, bookingId } = await requested(null); await refuses(act(x.m, bookingId, 'confirm'), 'invalid-argument', /Pick who/);
+    await refuses(act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' }), 'invalid-argument', /Pick who/);
+    await act(x.m, bookingId, 'confirm', { teamMemberId: who(x, 'Luis') }); assert.equal((await read(`bookings/${bookingId}`)).teamMemberName, 'Luis');
+  });
+  test('two overlapping confirms at once for one team member: exactly one wins', async () => {
+    const x = await live(); const a = await ask(await owner(), x, { localTime: '13:00', teamMemberId: who(x, 'Dana') }), b = await ask(await owner(), x, { localTime: '14:00', teamMemberId: who(x, 'Dana') });
+    const got = await Promise.allSettled([act(x.m, a.bookingId, 'confirm'), act(x.m, b.bookingId, 'confirm')]);
+    assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1);
+    const lost = got.find((r) => r.status === 'rejected'); assert.equal(lost.reason.code, 'failed-precondition', lost.reason.message); assert.equal(lost.reason.message, 'Dana already has a booking then. Suggest another time.');
+    const c = await ask(await owner(), x, { localTime: '13:00', teamMemberId: who(x, 'Luis') }); await act(x.m, c.bookingId, 'confirm');   // another member is free
+  });
+  test('a business with no team counts as one person', async () => {
+    const x = await live(); await run(x.m, 'updateBusiness', { businessId: x.id, team: [] });
+    const a = await ask(await owner(), x, { localTime: '13:00' }), b = await ask(await owner(), x, { localTime: '14:00' }); await act(x.m, a.bookingId, 'confirm');
+    await refuses(act(x.m, b.bookingId, 'confirm'), 'failed-precondition', 'You already have a booking then. Suggest another time.');
+  });
+  test('a confirmed time is no longer offered for that member', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'confirm'); const q = { businessId: x.id, serviceId: x.b.services[0].id, date: DAY };
+    assert.ok(!(await run(o, 'bookingSlots', { ...q, teamMemberId: who(x, 'Dana') })).times.includes('13:00')); assert.ok((await run(o, 'bookingSlots', { ...q, teamMemberId: null })).times.includes('13:00'));
+  });
+  test('decline, and nothing more can happen to it', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await refuses(act(x.m, bookingId, 'decline', { message: BAD_WORD }), 'invalid-argument', CONTENT_FILTER_MESSAGE);
+    await act(x.m, bookingId, 'decline', { message: 'Fully booked that week.' });
+    const b = await read(`bookings/${bookingId}`); assert.equal(b.status, 'declined'); assert.equal(b.businessMessage, 'Fully booked that week.');
+    await refuses(act(x.m, bookingId, 'confirm'), 'failed-precondition'); await refuses(mine(o, bookingId, 'cancel'), 'failed-precondition');
+  });
+  test('each side has only its own actions, and no suggestion can be for the past or too far ahead', async () => {
+    const { x, o, bookingId } = await requested('Dana');
+    for (const bad of ['accept', 'expire', 'constructor', undefined]) await refuses(act(x.m, bookingId, bad), 'invalid-argument');
+    for (const bad of ['confirm', 'decline', 'expire', undefined]) await refuses(mine(o, bookingId, bad), 'invalid-argument');
+    await refuses(act(x.m, bookingId, 'propose'), 'invalid-argument');
+    for (const localDate of ['2027-02-28', '2027-06-15']) await refuses(act(x.m, bookingId, 'propose', { localDate, localTime: '09:00' }), 'invalid-argument', 'Pick a time in the next 90 days.');
+    const t = clock.now; clock.now = Date.parse('2027-03-02T19:00:00Z');                    // the start itself
+    try { await refuses(act(x.m, bookingId, 'confirm'), 'failed-precondition', /That time has passed/); } finally { clock.now = t; }
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'requested');
+  });
+  test('a suggested time waits for the owner, who can accept it', async () => {
+    const { x, o, bookingId } = await requested('Dana'); pushes.length = 0; await act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' });
+    let b = await read(`bookings/${bookingId}`); assert.equal(b.status, 'proposed'); assert.equal(b.localTime, '09:00'); assert.equal(b.expiresAtMs, Date.parse('2027-03-03T15:00:00Z'));
+    assert.equal((await list(`dogs/${o}/reminders`)).length, 0); await refuses(act(x.m, bookingId, 'confirm'), 'failed-precondition');
+    await mine(o, bookingId, 'accept'); b = await read(`bookings/${bookingId}`); assert.equal(b.status, 'confirmed');
+    assert.equal((await read(`dogs/${o}/reminders/booking_${bookingId}`)).time, '09:00'); assert.deepEqual([...new Set(pushes.map((p) => p.uid))].sort(), [o, x.m].sort());
+    assert.deepEqual(titles(o), ['New time suggested']); assert.deepEqual(titles(x.m), ['New time accepted']);
+  });
+  test('a suggested time taken in the meantime can’t be accepted', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' });
+    const other = await ask(await owner(), x, { localDate: '2027-03-03', localTime: '09:00', teamMemberId: who(x, 'Dana') }); await act(x.m, other.bookingId, 'confirm');
+    await refuses(mine(o, bookingId, 'accept'), 'failed-precondition', 'That time was just taken. Cancel this one and pick another, or call Paws Test Grooming on 555-0100.');
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'proposed'); assert.equal((await list(`dogs/${o}/reminders`)).length, 0);
+  });
+  test('a double tap on Confirm or Accept: one goes through, the other is told it changed', async () => {
+    const twice = async (tap) => {
+      const got = await Promise.allSettled([tap(), tap()]); assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1);
+      const lost = got.find((r) => r.status === 'rejected'); assert.equal(lost.reason.message, 'That booking has changed. Refresh and try again.', lost.reason.code);
+    };
+    const a = await requested('Dana'); await twice(() => act(a.x.m, a.bookingId, 'confirm'));
+    const b = await requested('Dana'); await act(b.x.m, b.bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' }); await twice(() => mine(b.o, b.bookingId, 'accept'));
+  });
+  test('confirm, propose and accept read the clash query before the booking', async () => {
+    const { x, o, bookingId } = await requested('Dana'); const reads = []; const fns = interrupted(async () => {}, reads);
+    const queryFirst = async (name, data, uid) => { reads.length = 0; await fns[name].run({ bookingId, ...data }, as(uid)); assert.equal(reads[0], 'query', data.action); };
+    await queryFirst('businessBookingAction', { action: 'confirm' }, x.m);
+    await queryFirst('businessBookingAction', { action: 'propose', localDate: '2027-03-03', localTime: '09:00' }, x.m);
+    await queryFirst('ownerBookingAction', { action: 'accept' }, o);
+  });
+  test('a suggestion that moved while it was being accepted is not accepted unchecked', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' });
+    const moved = async () => seed(`bookings/${bookingId}`, { ...(await read(`bookings/${bookingId}`)), localDate: '2027-03-10', startsAtMs: Date.parse('2027-03-10T15:00:00Z') });
+    await refuses(interrupted(moved, []).ownerBookingAction.run({ bookingId, action: 'accept' }, as(o)), 'failed-precondition', /has changed/);
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'proposed');
+  });
+  test('moving a confirmed booking removes the reminder until the owner accepts', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'confirm'); await act(x.m, bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' });
+    assert.equal((await list(`dogs/${o}/reminders`)).length, 0); pushes.length = 0; await mine(o, bookingId, 'cancel');
+    const b = await read(`bookings/${bookingId}`); assert.equal(b.status, 'cancelled'); assert.equal(b.cancelledBy, 'owner');
+    assert.deepEqual(pushes.map((p) => [p.uid, p.title, p.data.type, p.data.link]), [[x.m, 'New time turned down', 'businessBooking', 'https://godoggydate.com/business/manage?tab=bookings']]);
+  });
+  test('either side cancels a confirmed booking, which removes the reminder; not after it starts', async () => {
+    const a = await requested('Dana'); await act(a.x.m, a.bookingId, 'confirm'); pushes.length = 0; await mine(a.o, a.bookingId, 'cancel');
+    assert.equal((await list(`dogs/${a.o}/reminders`)).length, 0); assert.deepEqual(pushes.map((p) => p.uid), [a.x.m]); assert.equal((await read(`bookings/${a.bookingId}`)).reminderId, null);
+    const b = await requested('Dana'); await act(b.x.m, b.bookingId, 'confirm'); pushes.length = 0; await act(b.x.m, b.bookingId, 'cancel'); assert.equal((await read(`bookings/${b.bookingId}`)).cancelledBy, 'business');
+    assert.equal((await list(`dogs/${b.o}/reminders`)).length, 0); assert.deepEqual(titles(b.o), ['Booking cancelled']);
+    const c = await requested('Dana'); await act(c.x.m, c.bookingId, 'confirm'); const t = clock.now; clock.now = Date.parse('2027-03-02T19:30:00Z');
+    try { await refuses(mine(c.o, c.bookingId, 'cancel'), 'failed-precondition'); } finally { clock.now = t; }
+  });
+  test('a business that is off the list can’t confirm or move bookings, but can still call them off', async () => {
+    const { x, o, bookingId } = await requested('Dana'); const kept = await ask(await owner(), x, { localTime: '10:00' }); await act(x.m, kept.bookingId, 'confirm', { teamMemberId: who(x, 'Luis') });
+    await seed(`businesses/${x.id}`, { ...(await read(`businesses/${x.id}`)), status: 'suspended' });
+    await refuses(act(x.m, bookingId, 'confirm'), 'failed-precondition', /isn’t listed/);
+    await refuses(act(x.m, kept.bookingId, 'propose', { localDate: '2027-03-03', localTime: '09:00' }), 'failed-precondition', /isn’t listed/);
+    await act(x.m, bookingId, 'decline'); await act(x.m, kept.bookingId, 'cancel');
+    assert.equal((await read(`bookings/${bookingId}`)).status, 'declined'); assert.equal((await read(`bookings/${kept.bookingId}`)).status, 'cancelled');
+    assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings[0].businessListed, false);
+  });
+  test('the listing changes under an open request', async () => {
+    const { x, bookingId } = await requested('Dana');
+    await run(x.m, 'updateBusiness', { businessId: x.id, services: [], team: x.b.team.filter((t) => t.name === 'Luis'), hours: [null, null, null, null, null, null, null] });
+    await refuses(act(x.m, bookingId, 'confirm'), 'invalid-argument', /Pick who/); await act(x.m, bookingId, 'confirm', { teamMemberId: who(x, 'Luis') });
+    const b = await read(`bookings/${bookingId}`); assert.equal(b.serviceName, 'Full groom'); assert.equal(b.localTime, '13:00'); assert.equal(b.status, 'confirmed');
+  });
+  test('a member removed from the household keeps only what they booked', async () => {
+    const x = await live(); const o = await owner(); const h = `h_${randomUUID()}`; const dogDoc = await read(`dogs/${o}`); await seed(`dogs/${o}`, { ...dogDoc, householdMemberIds: [h] });
+    const theirs = await ask(h, x, { dogId: o, localTime: '13:00' }), owners = await ask(o, x, { localTime: '14:00' }); await seed(`dogs/${o}`, { ...dogDoc, householdMemberIds: [] });
+    assert.deepEqual((await run(h, 'dogBookings', { dogId: o })).bookings.map((b) => b.id), [theirs.bookingId]); await refuses(mine(h, owners.bookingId, 'cancel'), 'not-found');
+    await mine(h, theirs.bookingId, 'cancel'); await mine(o, owners.bookingId, 'cancel');
+  });
+  test('a failed notification does not fail an answer', async () => {
+    const { x, bookingId } = await requested('Dana'); failNextPush.on = true;
+    assert.deepEqual(await act(x.m, bookingId, 'confirm'), { status: 'confirmed' });
   });
 });

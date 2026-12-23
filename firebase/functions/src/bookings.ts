@@ -1,8 +1,10 @@
-// Bookings: an owner asks a business for a time. Every write is a callable here
-// or in ./businessStore; firestore.rules lets clients neither read nor write
-// bookings.
+// Bookings: an owner asks a business for a time, the business answers, and either
+// side can call it off. Every write is a callable here or in ./businessStore;
+// firestore.rules lets clients neither read nor write bookings.
 //
-//   bookings/{id}   a Booking (./businessRules) without its id
+//   bookings/{id}                       a Booking (./businessRules) without its id
+//   businesses/{id}/private/diary       { updatedAtMs }: written by every change that adds or moves a confirmed time
+//   dogs/{dogId}/reminders/booking_{id} the appointment, while the booking is confirmed
 //
 // Daily limits are counted in cityQuotas/{uid}_{day}, as in ./business.
 
@@ -10,7 +12,8 @@ import * as functions from 'firebase-functions';
 import { asRecord, bestEffort, claimDaily, cleanLine, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
 import type { BusinessDeps } from './business';
 import {
-  BUSINESS_LIMITS, BUSINESS_TEXT, bookingWindow, expiryMs, formatBookingWhen, isHHMM, isLocalDate, isOpenStatus, slotTimes, startMs,
+  BUSINESS_LIMITS, BUSINESS_TEXT, bookingWindow, expiryMs, formatBookingWhen, isFree, isHHMM, isLocalDate, isOpenStatus, nextBookingStatus,
+  reminderTypeFor, slotTimes, startMs,
 } from './businessRules';
 import type { Booking, Business } from './businessRules';
 import { managersOf } from './businessStore';
@@ -26,6 +29,8 @@ const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 
 const CLOSED = 'This business isn’t taking bookings right now.';
+const NO_BOOKING = 'We couldn’t find that booking.';
+const changed = () => new HttpsError('failed-precondition', 'That booking has changed. Refresh and try again.');
 
 export interface BookingDeps {
   db: FirebaseFirestore.Firestore;
@@ -75,8 +80,8 @@ export function makeBookingFunctions(deps: BookingDeps) {
     .where('startsAtMs', '>=', fromMs - BUSINESS_LIMITS.maxServiceMinutes * MINUTE_MS)
     .where('startsAtMs', '<', toMs);
 
-  const confirmed = (snap: FirebaseFirestore.QuerySnapshot) =>
-    snap.docs.filter((d) => d.get('status') === 'confirmed').map((d) => d.data() as Booking);
+  const confirmed = (snap: FirebaseFirestore.QuerySnapshot, except?: string) =>
+    snap.docs.filter((d) => d.id !== except && d.get('status') === 'confirmed').map((d) => d.data() as Booking);
 
   /** The times that can be asked for on one of the business's days. */
   async function openTimes(businessId: string, b: Business, minutes: number, teamMemberId: string | null, date: string): Promise<string[]> {
@@ -85,6 +90,52 @@ export function makeBookingFunctions(deps: BookingDeps) {
     const busy = confirmed(await near(businessId, midnight, midnight + 25 * HOUR_MS).get());   // 25 h: the day the clocks go back
     return slotTimes({ hours: b.hours, timeZone: b.timeZone, date, minutes, teamIds: activeIds(b), teamMemberId, busy, nowMs: now() });
   }
+
+  const diary = (businessId: string) => db.doc(`businesses/${businessId}/private/diary`);
+  const reminder = (b: Booking) => db.doc(`dogs/${b.dogId}/reminders/booking_${b.id}`);
+
+  async function bookingIn(tx: FirebaseFirestore.Transaction, bookingId: string): Promise<Booking | null> {
+    const snap = await tx.get(db.doc(`bookings/${bookingId}`));
+    return snap.exists ? { ...(snap.data() as Omit<Booking, 'id'>), id: snap.id } : null;
+  }
+
+  /** Every booking that could overlap a time on that local date, whatever the business's time zone. A transaction that
+   *  confirms or moves a booking reads this BEFORE the booking itself: holding the booking while this query waits on
+   *  another write of it hangs the emulator for 9 s (a double tap on Confirm), then fails with an error nothing retries. */
+  const around = (businessId: string, localDate: string) => {
+    const day = Date.parse(`${localDate}T00:00:00Z`);
+    return near(businessId, day - DAY_MS, day + 2 * DAY_MS);
+  };
+
+  /** Whether a confirmed booking already has that time. The transaction that asks must go on to write the diary:
+   *  that makes two of them run one after the other, so the second sees the first's booking. */
+  async function taken(
+    tx: FirebaseFirestore.Transaction, others: FirebaseFirestore.QuerySnapshot, b: Booking, listing: Business,
+    teamMemberId: string | null, startsAtMs: number,
+  ) {
+    await tx.get(diary(b.businessId));
+    return !isFree(confirmed(others, b.id), activeIds(listing), teamMemberId, startsAtMs, b.minutes);
+  }
+
+  /** Puts a confirmed booking on the dog's calendar, where the reminder push picks it up. Returns the reminder's id. */
+  function addReminder(tx: FirebaseFirestore.Transaction, b: Booking, listing: Business): string {
+    const ref = reminder(b);
+    tx.set(ref, {
+      label: `${b.serviceName} at ${listing.name}`, type: reminderTypeFor(listing.category), dueDate: new Date(b.startsAtMs),
+      time: b.localTime, location: listing.addressLine || listing.name, timeZone: b.timeZone, createdAt: new Date(),
+    });
+    return ref.id;
+  }
+
+  /** Takes it off again when the booking stops being confirmed. Returns the new reminder id, which is none. */
+  function dropReminder(tx: FirebaseFirestore.Transaction, b: Booking): null {
+    if (b.reminderId) tx.delete(reminder(b));
+    return null;
+  }
+
+  const tellOwner = (b: Booking, title: string, body: string) => bestEffort('booking push to the owner', () => sendPushToUser(b.ownerUid, {
+    title, body, data: { type: 'booking', businessId: b.businessId, bookingId: b.id, link: `${SITE}/app/business/${b.businessId}` },
+  }));
 
   async function tellManagers(bookingId: string, b: Omit<Booking, 'id'>, title: string) {
     let managers: string[] = [];
@@ -189,5 +240,131 @@ export function makeBookingFunctions(deps: BookingDeps) {
     return { bookings: shown.map((b) => ({ ...b, businessListed: listed.has(b.businessId) })) };
   });
 
-  return { bookingSlots, requestBooking, dogBookings };
+  const businessBookings = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const businessId = requireId(asRecord(data).businessId);
+    if ((await db.doc(`businessManagers/${uid}`).get()).get('businessId') !== businessId) throw new HttpsError('not-found', NOT_FOUND);
+    // shortcut: 300 rows, declined and cancelled ones included, so the furthest ahead drop off first; page when a business nears that.
+    const snap = await db.collection('bookings').where('businessId', '==', businessId)
+      .where('startsAtMs', '>=', now() - 12 * HOUR_MS).orderBy('startsAtMs').limit(300).get();
+    return { bookings: snap.docs.map((x) => ({ ...(x.data() as Omit<Booking, 'id'>), id: x.id })) };
+  });
+
+  const businessBookingAction = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const d = asRecord(data);
+    const bookingId = requireId(d.bookingId);
+    const action = d.action;
+    if (action !== 'confirm' && action !== 'decline' && action !== 'propose' && action !== 'cancel') throw invalid();
+    const picked = d.teamMemberId == null ? null : requireId(d.teamMemberId);
+    const message = action === 'confirm' ? '' : cleanLine(d.message, 'your message', BUSINESS_TEXT.message, false);
+    const { localDate, localTime } = d;
+    // The new time, which only `propose` carries.
+    const wanted = action === 'propose' && isLocalDate(localDate) && isHHMM(localTime) ? { localDate, localTime } : null;
+    if (action === 'propose' && !wanted) throw invalid();
+    // A look ahead, only to know which day to query first (see `around`); the booking is read again in the transaction.
+    const ahead = (await db.doc(`bookings/${bookingId}`).get()).data() as Booking | undefined;
+
+    const after = await db.runTransaction(async (tx) => {
+      const at = now();
+      const day = wanted?.localDate ?? (action === 'confirm' ? ahead?.localDate : undefined);
+      const others = ahead && day ? await tx.get(around(ahead.businessId, day)) : null;
+      const b = await bookingIn(tx, bookingId);
+      const pointer = await tx.get(db.doc(`businessManagers/${uid}`));
+      if (!b || pointer.get('businessId') !== b.businessId) throw new HttpsError('not-found', NO_BOOKING);
+      const status = nextBookingStatus(b.status, action, 'business');
+      if (!status) throw changed();
+      const patch: Partial<Booking> = { status, updatedAtMs: at };
+      let listing: Business | undefined;
+
+      if (action === 'confirm' || action === 'propose') {
+        listing = (await tx.get(db.doc(`businesses/${b.businessId}`))).data() as Business | undefined;
+        if (listing?.status !== 'live') {
+          throw new HttpsError('failed-precondition', 'Your business isn’t listed right now, so it can’t take bookings. Contact GoDoggyDate.');
+        }
+        if (!others || (!wanted && b.localDate !== day)) throw changed();      // moved since the look ahead
+        let { startsAtMs } = b;
+        if (wanted) {
+          const ms = startMs(wanted.localDate, wanted.localTime, listing.timeZone);
+          if (ms === null || ms <= at || ms > at + BUSINESS_LIMITS.maxLeadDays * DAY_MS) {
+            throw new HttpsError('invalid-argument', `Pick a time in the next ${BUSINESS_LIMITS.maxLeadDays} days.`);
+          }
+          startsAtMs = ms;
+          Object.assign(patch, { ...wanted, startsAtMs, timeZone: listing.timeZone, expiresAtMs: expiryMs(at, ms), businessMessage: message });
+        } else if (startsAtMs <= at) {
+          throw new HttpsError('failed-precondition', 'That time has passed. Suggest another time.');
+        }
+        // A team business always says who: the one asked for while they are still on it, else the manager's pick.
+        const team = listing.team.filter((m) => m.active);
+        const member = team.find((m) => m.id === b.teamMemberId) ?? team.find((m) => m.id === picked);
+        if (team.length && !member) throw new HttpsError('invalid-argument', 'Pick who will take this booking.');
+        if (member) Object.assign(patch, { teamMemberId: member.id, teamMemberName: member.name });
+        if (await taken(tx, others, b, listing, member?.id ?? null, startsAtMs)) {
+          throw new HttpsError('failed-precondition', `${member ? `${member.name} already has` : 'You already have'} a booking then. Suggest another time.`);
+        }
+        tx.set(diary(b.businessId), { updatedAtMs: at });
+      } else {
+        patch.businessMessage = message;
+        if (action === 'cancel') patch.cancelledBy = 'business';
+      }
+      patch.reminderId = status === 'confirmed' && listing ? addReminder(tx, { ...b, ...patch }, listing) : dropReminder(tx, b);
+      tx.update(db.doc(`bookings/${bookingId}`), patch);
+      return { ...b, ...patch };
+    });
+
+    const when = formatBookingWhen(after);
+    const what = `${after.dog.name}’s ${after.serviceName}`;
+    const [title, body] = {
+      confirm: ['Booking confirmed', `${after.businessName} confirmed ${what} on ${when}.`],
+      decline: ['Booking declined', `${after.businessName} can’t take ${what} on ${when}.`],
+      propose: ['New time suggested', `${after.businessName} suggested ${when} for ${what}. Accept it or turn it down.`],
+      cancel: ['Booking cancelled', `${after.businessName} cancelled ${what} on ${when}.`],
+    }[action];
+    await tellOwner(after, title, body);
+    return { status: after.status };
+  });
+
+  const ownerBookingAction = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const d = asRecord(data);
+    const bookingId = requireId(d.bookingId);
+    const action = d.action;
+    if (action !== 'accept' && action !== 'cancel') throw invalid();
+
+    const ahead = (await db.doc(`bookings/${bookingId}`).get()).data() as Booking | undefined;
+    const { after, was } = await db.runTransaction(async (tx) => {
+      const at = now();
+      const others = ahead && action === 'accept' ? await tx.get(around(ahead.businessId, ahead.localDate)) : null;
+      const b = await bookingIn(tx, bookingId);
+      // Whoever made it, or looks after the dog now.
+      if (!b || (b.ownerUid !== uid && !isFamily((await tx.get(db.doc(`dogs/${b.dogId}`))).data(), b.dogId, uid))) {
+        throw new HttpsError('not-found', NO_BOOKING);
+      }
+      const status = nextBookingStatus(b.status, action, 'owner');
+      if (!status) throw changed();
+      if (b.startsAtMs <= at) throw new HttpsError('failed-precondition', 'That time has already passed.');
+      const patch: Partial<Booking> = { status, updatedAtMs: at };
+      if (action === 'accept') {
+        const listing = openListing(await tx.get(db.doc(`businesses/${b.businessId}`)));
+        if (!others || b.localDate !== ahead?.localDate) throw changed();       // moved since the look ahead
+        if (await taken(tx, others, b, listing, b.teamMemberId, b.startsAtMs)) {
+          throw new HttpsError('failed-precondition',
+            `That time was just taken. Cancel this one and pick another, or call ${listing.name} on ${listing.phone}.`);
+        }
+        tx.set(diary(b.businessId), { updatedAtMs: at });
+        patch.reminderId = addReminder(tx, b, listing);
+      } else {
+        patch.cancelledBy = 'owner';
+        patch.reminderId = dropReminder(tx, b);
+      }
+      tx.update(db.doc(`bookings/${bookingId}`), patch);
+      return { after: { ...b, ...patch }, was: b.status };
+    });
+
+    const title = action === 'accept' ? 'New time accepted' : was === 'proposed' ? 'New time turned down' : 'Booking cancelled';
+    await tellManagers(bookingId, after, title);
+    return { status: after.status };
+  });
+
+  return { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction };
 }

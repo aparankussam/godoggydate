@@ -2678,8 +2678,8 @@ export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTes
     managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, (error) => { console.error('manager email lookup failed', error); return null; }),
     appleSecrets, opsSecrets: [opsAlertWebhookUrl],
   });
-// Owners ask a business for a time. See ./bookings.ts
-export const { bookingSlots, requestBooking, dogBookings } =
+// Owners ask a business for a time and the business answers. See ./bookings.ts
+export const { bookingSlots, requestBooking, dogBookings, businessBookings, businessBookingAction, ownerBookingAction } =
   (require('./bookings') as typeof import('./bookings')).makeBookingFunctions({ db, sendPushToUser, sendOpsAlert, opsSecrets: [opsAlertWebhookUrl] });
 
 export const { onLostAlertCreated, onLostAlertUpdated, onLostSightingCreated } = (require('./lostDog') as typeof import('./lostDog')).makeLostDogFunctions({ db, sendPushToUser, isBlockedEitherWay, photoUrlPolicy });
