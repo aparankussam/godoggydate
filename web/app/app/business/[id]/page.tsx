@@ -13,6 +13,7 @@ import MyBookings from '../../../../components/business/MyBookings';
 import { FormError } from '../../../../components/neighbarkhood/formParts';
 import { onAuthStateChanged, type User } from '../../../../lib/auth';
 import { bookingDogFor, watchBusiness } from '../../../../lib/business';
+import { setPendingBusiness, takePendingBusiness } from '../../../../lib/businessPending';
 import { reportPlace } from '../../../../lib/places';
 import { getFirebase } from '../../../../shared/utils/firebase';
 import type { Business } from '../../../../../shared/business';
@@ -61,7 +62,11 @@ function Booking({ user, businessId }: { user: User; businessId: string }) {
   useEffect(() => {
     let stale = false;
     bookingDogFor(user.uid)
-      .then((found) => { if (!stale) setDog(found); })
+      .then((found) => {
+        if (stale) return;
+        setDog(found);
+        if (found) takePendingBusiness(); // they're here with a dog, so nothing is left to return them to
+      })
       .catch(() => { if (!stale) setFailed(true); });
     return () => { stale = true; };
   }, [user.uid]);
@@ -78,7 +83,7 @@ function Booking({ user, businessId }: { user: User; businessId: string }) {
       {live && dog === null && (
         <div className="card space-y-3 p-4">
           <p className="text-[15px] font-black text-brown">Finish your dog’s profile, then you can book.</p>
-          <button type="button" onClick={() => router.push('/app')} className="btn-primary min-h-[48px] w-full">Set up your dog’s profile</button>
+          <button type="button" onClick={() => { setPendingBusiness(businessId); router.push('/app'); }} className="btn-primary min-h-[48px] w-full">Set up your dog’s profile</button>
         </div>
       )}
       {live && <Report uid={user.uid} spotId={live.spotId} />}

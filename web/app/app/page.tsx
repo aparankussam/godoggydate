@@ -59,6 +59,7 @@ import ProfileLoadError from '../../components/ProfileLoadError';
 import { isPubliclyDiscoverable } from '../../../shared/profile';
 import { PawIcon } from '../../components/DiscoverBits';
 import TodayPanel from '../../components/TodayPanel';
+import { takePendingBusiness } from '../../lib/businessPending';
 import { takePendingPackDay } from '../../lib/packDayPending';
 import { setTourHold } from '../../lib/tour';
 import BrandLogo from '../../components/BrandLogo';
@@ -251,11 +252,12 @@ export default function AppPage() {
       } else {
         flashSavedToast();
       }
-      // A new member who arrived from a shared Pack Day goes back to it now
-      // that they have a dog to RSVP with.
+      // A new member who arrived from a shared Pack Day or a business's page
+      // goes back to it now that they have a dog to RSVP or book with.
       const pendingPackDay = completed ? takePendingPackDay() : null;
-      if (!dogtype && !pendingPackDay) setTourHold(false);
-      router.replace(pendingPackDay ? `/app/pack/${pendingPackDay}` : '/app');
+      const pendingBusiness = completed && !pendingPackDay ? takePendingBusiness() : null;
+      if (!dogtype && !pendingPackDay && !pendingBusiness) setTourHold(false);
+      router.replace(pendingPackDay ? `/app/pack/${pendingPackDay}` : pendingBusiness ? `/app/business/${pendingBusiness}` : '/app');
     } catch {
       setTourHold(false);
       setProfileSaveError('We could not save your dog profile. Check your connection and try again.');
