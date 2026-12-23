@@ -433,7 +433,11 @@ describe('booking requests', () => {
     assert.deepEqual([theirs.ownerPhone, theirs.note, mine.ownerPhone, mine.note], ['', '', '555-0199', 'Nervous with clippers.']);
   });
   test('the App Review demo account can only book a business in the demo town', async () => {
-    const demo = `appreview_${randomUUID()}`; await seed(`dogs/${demo}`, dog());
+    const demo = `appreview_${randomUUID()}`;
+    // With the functions emulator running, a dog written for an account that doesn't exist is removed: make the account.
+    await fetch(`http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/projects/${projectId}/accounts`,
+      { method: 'POST', headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' }, body: JSON.stringify({ localId: demo }) });
+    await seed(`dogs/${demo}`, dog());
     await refuses(ask(demo, await live()), 'failed-precondition', 'The demo account can only book a business in the demo town.');
     assert.ok((await ask(demo, await live({ city: 'Barkhaven', state: 'NV' }))).bookingId);
   });
