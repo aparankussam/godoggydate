@@ -53,6 +53,7 @@ export interface BusinessDeps {
   sendPushToUser: (uid: string, payload: { title: string; body: string; data: Record<string, string> }) => Promise<void>;
   sendOpsAlert: (text: string) => Promise<void>;
   managerEmail: (uid: string) => Promise<string | null>;
+  isActiveUser: (uid: string) => Promise<boolean>;   // false once the account is deleted or banned
   now?: () => number;                       // tests set the clock; defaults to Date.now
   appleSecrets?: SpotDeps['appleSecrets']; opsSecrets?: SpotDeps['opsSecrets'];
 }
@@ -178,6 +179,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     if (provider !== 'google.com' && provider !== 'apple.com') {
       throw new HttpsError('failed-precondition', 'Sign in with Google or Apple to list your business.');
     }
+    if (!await deps.isActiveUser(uid)) throw new HttpsError('permission-denied', 'This account can’t list a business.');
     if (d.agree !== true) throw new HttpsError('failed-precondition', 'Agree to the business terms to continue.');
     if (!isBusinessCategory(d.category)) throw new HttpsError('invalid-argument', 'Pick a category.');
     if (!isTimeZone(d.timeZone)) throw new HttpsError('invalid-argument', 'Pick your time zone.');

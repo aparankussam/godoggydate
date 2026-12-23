@@ -2055,7 +2055,8 @@ export const sendReminderNotifications = functions.pubsub
         // (mobile/lib/medAlarms.ts). A push at whatever hour this job runs would
         // be a second, mistimed ping, so only mark it notified: that keeps the
         // roll-forward above working for a missed dose.
-        if (data.type === 'medication') {
+        // Nor does an appointment already gone by: the business booking's sweep removes its reminder.
+        if (data.type === 'medication' || (doc.id.startsWith('booking_') && dueMs < now)) {
           await doc.ref.update({ notifiedAt: data.dueDate });
           continue;
         }
@@ -2675,7 +2676,7 @@ export const {
 // Businesses sign up and edit their own listing; a founder reviews it. See ./business.ts
 export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction } =
   (require('./business') as typeof import('./business')).makeBusinessFunctions({
-    db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert,
+    db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert, isActiveUser: authUserIsActive,
     managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, (error) => { console.error('manager email lookup failed', error); return null; }),
     appleSecrets, opsSecrets: [opsAlertWebhookUrl],
   });

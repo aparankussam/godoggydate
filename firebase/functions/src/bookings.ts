@@ -9,6 +9,7 @@
 // Daily limits are counted in cityQuotas/{uid}_{day}, as in ./business.
 
 import * as functions from 'firebase-functions';
+import { APP_REVIEW_TOWN, isAppReviewId } from './appReview';
 import { adminUids, asRecord, bestEffort, claimDaily, cleanLine, cleanPhone, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
 import type { BusinessDeps } from './business';
 import {
@@ -19,6 +20,7 @@ import type { Booking, Business } from './businessRules';
 import { managersOf } from './businessStore';
 import { isCompleteDog } from './cityFeed';
 import { isSafeDocId } from './moderation';
+import { placeCityKey } from './placeKeys';
 import { instantOf } from './reminderSchedule';
 import type { SpotDeps } from './spots';
 
@@ -181,6 +183,10 @@ export function makeBookingFunctions(deps: BookingDeps) {
 
     const businessRef = db.doc(`businesses/${businessId}`);
     const listing = openListing(await businessRef.get());
+    // The App Review demo account stays in the demo town: it never reaches a real business.
+    if (isAppReviewId(uid) && placeCityKey(listing.city, listing.state) !== placeCityKey(APP_REVIEW_TOWN.city, APP_REVIEW_TOWN.state)) {
+      throw new HttpsError('failed-precondition', 'The demo account can only book a business in the demo town.');
+    }
     const { service: asked } = onOffer(listing, serviceId, teamMemberId);
     const startsAtMs = startMs(localDate, localTime, listing.timeZone);
     if (startsAtMs === null || !(await openTimes(businessId, listing, asked.minutes, teamMemberId, localDate)).includes(localTime)) {
@@ -411,6 +417,16 @@ export function makeBookingFunctions(deps: BookingDeps) {
           data: { type: 'admin', link: `${SITE}/admin` },
         }))));
       });
+    }
+    // An appointment that has ended comes off the calendar, or it would read "overdue" until someone ticked it.
+    const ended = (b: Booking) => b.status === 'confirmed' && !!b.reminderId && b.startsAtMs + b.minutes * MINUTE_MS <= nowMs;
+    const dated = await db.collection('bookings').where('reminderId', '>', '').get();
+    for (const doc of dated.docs) {
+      if (!ended(doc.data() as Booking)) continue;
+      await bestEffort(`clearing the reminder of ${doc.id}`, () => db.runTransaction(async (tx) => {
+        const b = await bookingIn(tx, doc.id);
+        if (b && ended(b)) tx.update(doc.ref, { reminderId: dropReminder(tx, b) });
+      }));
     }
     if (nudged) await bestEffort('booking sweep alert', () => deps.sendOpsAlert(`Booking requests waiting a day without an answer: ${nudged}. ${SITE}/admin`));
     return { expired, nudged };

@@ -93,12 +93,14 @@ export const businessBookingAction = (bookingId: string, input: BusinessBookingA
   callable<{ bookingId: string } & BusinessBookingAction, { status: BookingStatus }>('businessBookingAction')({ bookingId, ...input });
 
 /** The dog this account books for: its own finished one, else the first dog of a household it is in. */
-export async function bookingDogFor(uid: string, wanted?: string | null): Promise<{ dogId: string; name: string } | null> {
+export async function bookingDogFor(uid: string, wanted?: string | null): Promise<{ dogId: string; name: string } | 'not-shared' | null> {
   const own = await getUserDogProfile(uid);
   const mine = own && isProfileComplete(own) ? { dogId: uid, name: own.name } : null;
   if (mine && (!wanted || wanted === uid)) return mine;
   const household = (await getHouseholdDogsForUser(uid)).map((d) => ({ dogId: d.dogId, name: d.profile.name }));
-  return household.find((d) => d.dogId === wanted) ?? mine ?? household[0] ?? null;
+  // A named dog is never swapped for another one.
+  if (wanted && wanted !== uid) return household.find((d) => d.dogId === wanted) ?? 'not-shared';
+  return household[0] ?? null;
 }
 
 /** Booking times are the business's own clock; screens say so when this device is somewhere else. */

@@ -26,10 +26,12 @@ import { colors, fonts } from '../constants/theme';
  * granted (it never prompts; see lib/push.ts), and routes notification taps.
  */
 function PushBootstrap() {
-  const { user, loading, profileComplete } = useSession();
+  const { user, loading, profileComplete, householdOnly } = useSession();
   const uid = user?.uid ?? null;
-  const ready = !loading && Boolean(uid) && profileComplete;
+  // A household member with no dog of their own can still open a booking.
+  const ready = !loading && Boolean(uid) && (profileComplete || householdOnly);
   const readyRef = useRef(ready);
+  const ownDogRef = useRef(profileComplete);
   const loadingRef = useRef(loading);
   const pendingRoute = useRef<string | null>(null);
 
@@ -42,6 +44,8 @@ function PushBootstrap() {
     const route = pendingRoute.current;
     if (!route) return;
     pendingRoute.current = null;
+    // Without a dog of their own, the booking screen is the only place to go.
+    if (!ownDogRef.current && !route.startsWith('/business/')) return;
     // Wait a tick: on a cold start the root index screen redirects in the
     // same commit that makes us ready, and the tapped screen belongs on top
     // of wherever that lands.
@@ -54,11 +58,12 @@ function PushBootstrap() {
   useEffect(() => {
     readyRef.current = ready;
     loadingRef.current = loading;
+    ownDogRef.current = profileComplete;
     if (ready) flush();
     // Signed out, or no finished profile: nothing a notification points at
     // is reachable, so drop it rather than jump there later.
     else if (!loading) pendingRoute.current = null;
-  }, [flush, loading, ready]);
+  }, [flush, loading, profileComplete, ready]);
 
   useEffect(() => {
     return addNotificationTapListener((route) => {

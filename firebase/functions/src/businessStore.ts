@@ -73,10 +73,10 @@ export async function suspendBusiness(db: Db, businessId: string, nowMs: number)
   return first && [...first, ...await cancelOpenRequests(db, businessId, 'founder', nowMs)];
 }
 
-/** What goes when an account is deleted: every booking it made or that is for its dog, the founder record, and the
- *  business it manages, which comes off GoDoggyDate with its private records. A dry run counts and writes nothing. */
-export async function removeUserBusinessData(db: Db, uid: string, nowMs: number, opts: { dryRun: boolean }):
-  Promise<{ bookings: number; suspended: string[]; lostBookings: Booking[]; cancelledRequests: Booking[] }> {
+/** Every booking an account made or that is for its dog, with its calendar reminder. A dry run writes nothing.
+ *  Returns how many there were, and those a business still expected. */
+export async function removeUserBookings(db: Db, uid: string, nowMs: number, opts: { dryRun: boolean }):
+  Promise<{ bookings: number; lostBookings: Booking[] }> {
   const found = await Promise.all(['ownerUid', 'dogId'].map((field) => db.collection('bookings').where(field, '==', uid).get()));
   const theirs = [...new Map(found.flatMap((s) => s.docs).map((d) => [d.id, { ...(d.data() as Booking), id: d.id }])).values()];
   const lostBookings = theirs.filter((b) => (isOpenStatus(b.status) || b.status === 'confirmed') && b.startsAtMs > nowMs);
@@ -91,9 +91,15 @@ export async function removeUserBusinessData(db: Db, uid: string, nowMs: number,
       await batch.commit();
     }
   }
+  return { bookings: theirs.length, lostBookings };
+}
 
+/** The founder record, and the business the account manages: off GoDoggyDate, with its private records, contact
+ *  details and team names erased. `onCancelled` hears about each set of requests cancelled, and must not throw.
+ *  A dry run counts and writes nothing. */
+export async function removeUserBusiness(db: Db, uid: string, nowMs: number,
+  opts: { dryRun: boolean; onCancelled?: (cancelled: Booking[]) => Promise<void> }): Promise<{ suspended: string[] }> {
   const suspended = new Set<string>();
-  const cancelledRequests: Booking[] = [];
   const pointer = db.doc(`businessManagers/${uid}`);
   const businessId: string | undefined = (await pointer.get()).get('businessId');
   if (businessId) {
@@ -111,14 +117,20 @@ export async function removeUserBusinessData(db: Db, uid: string, nowMs: number,
         const cancelled = was === 'live' ? await suspendBusiness(db, businessId, nowMs) : null;
         if (cancelled) suspended.add(businessId);
         // A listing already off the list can still have requests waiting.
-        cancelledRequests.push(...cancelled ?? await cancelOpenRequests(db, businessId, 'founder', nowMs));
+        const mine = cancelled ?? await cancelOpenRequests(db, businessId, 'founder', nowMs);
+        // Told at once: if a later step fails, the next run finds nothing left to cancel.
+        if (mine.length) await opts.onCancelled?.(mine);
       };
       await takeOff();
+      // The bookings keep their own copy of the business's name and phone, so owners lose nothing.
+      await db.runTransaction(async (tx) => {
+        if ((await tx.get(ref)).exists) tx.update(ref, { phone: '', addressLine: '', about: '', team: [], updatedAtMs: nowMs });
+      });
       await Promise.all(['signup', 'diary'].map((name) => ref.collection('private').doc(name).delete()));
       await pointer.delete();      // after the rest, so a run that stops halfway is finished by the next one
       await takeOff();             // a restore or approve that landed meanwhile; with the pointer gone, none can now
     }
   }
   if (!opts.dryRun) await db.doc(`admins/${uid}`).delete();
-  return { bookings: theirs.length, suspended: [...suspended], lostBookings, cancelledRequests };
+  return { suspended: [...suspended] };
 }

@@ -676,7 +676,7 @@ function Pupfile() {
                 )}
                 <p className="text-sm font-semibold text-brown">Delete your account permanently?</p>
                 <p className="mt-1 text-xs leading-relaxed text-brown-mid">
-                  This removes your dog&apos;s profile, all matches, messages, and swipe history.
+                  This removes your dog&apos;s profile, all matches, messages, swipe history and bookings. A business listing you run comes off GoDoggyDate.
                   Past purchases aren&apos;t refunded automatically: email godoggydate@gobotsai.com first if you&apos;re within the 30-day refund window. This cannot be undone.
                 </p>
                 {deleteError && <p className="mt-2 text-xs text-brown">{deleteError}</p>}

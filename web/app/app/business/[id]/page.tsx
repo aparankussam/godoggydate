@@ -54,7 +54,8 @@ function About({ business: b }: { business: Business }) {
 function Booking({ user, businessId }: { user: User; businessId: string }) {
   const router = useRouter();
   const [business, setBusiness] = useState<Business | null | undefined>(undefined);
-  const [dog, setDog] = useState<{ dogId: string; name: string } | null | undefined>(undefined);
+  const [found, setDog] = useState<Awaited<ReturnType<typeof bookingDogFor>> | undefined>(undefined);
+  const dog = found === 'not-shared' ? undefined : found;
   const [failed, setFailed] = useState(false);
   const [sent, setSent] = useState(0);
 
@@ -63,10 +64,10 @@ function Booking({ user, businessId }: { user: User; businessId: string }) {
     let stale = false;
     // ?dog= names which dog, for a household member with more than one (from a bookings list or an alert).
     bookingDogFor(user.uid, new URLSearchParams(window.location.search).get('dog'))
-      .then((found) => {
+      .then((mine) => {
         if (stale) return;
-        setDog(found);
-        if (found) takePendingBusiness(); // they're here with a dog, so nothing is left to return them to
+        setDog(mine);
+        if (mine) takePendingBusiness(); // they're here with a dog, so nothing is left to return them to
       })
       .catch(() => { if (!stale) setFailed(true); });
     return () => { stale = true; };
@@ -76,7 +77,8 @@ function Booking({ user, businessId }: { user: User; businessId: string }) {
   return (
     <>
       {failed && <FormError>Couldn’t load this page. Check your connection and reload.</FormError>}
-      {!failed && (business === undefined || dog === undefined) && <p role="status" className="py-6 text-center font-extrabold text-brown-mid">Loading…</p>}
+      {found === 'not-shared' && <p className="card p-4 text-[15px] font-extrabold text-brown-mid">That dog isn’t shared with you any more.</p>}
+      {!failed && (business === undefined || found === undefined) && <p role="status" className="py-6 text-center font-extrabold text-brown-mid">Loading…</p>}
       {business !== undefined && !live && <p className="card p-4 text-[15px] font-extrabold text-brown-mid">This business isn’t taking bookings right now.</p>}
       {live && <About business={live} />}
       {dog && <MyBookings dogId={dog.dogId} businessId={businessId} version={sent} />}

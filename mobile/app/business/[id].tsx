@@ -3,7 +3,7 @@
 // The dog is the caller's own, or one whose household they are in.
 // Mirrors web/app/app/business/[id]/page.tsx.
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useRef, useState, useEffect } from 'react';
 import { ActivityIndicator, Alert, Linking, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import BookingRequest from '../../components/business/BookingRequest';
@@ -13,6 +13,7 @@ import { BackHeader, Gingham, Heading, InkLink, Label, Paper, PaperButton, PinkB
 import { colors } from '../../constants/theme';
 import { getBusiness } from '../../lib/business';
 import { reportPlace } from '../../lib/places';
+import { getHouseholdDogsForUser } from '../../lib/household';
 import { useSession } from '../../lib/session';
 import { reloadBookings, useRereading } from '../../lib/useDogBookings';
 import { webUrl } from '../../lib/webLinks';
@@ -85,7 +86,22 @@ export default function BookingScreen() {
     ...(uid && profileComplete && profile ? [{ dogId: uid, name: profile.name }] : []),
     ...householdDogs.map((d) => ({ dogId: d.dogId, name: d.profile.name })),
   ];
-  const dog = dogs.find((d) => d.dogId === first(params.dog)) ?? dogs[0];
+  const wanted = first(params.dog) === uid ? undefined : first(params.dog) || undefined;
+  // Someone with a dog of their own has no household list in the session: fetch it when the link names another dog.
+  const elsewhere = !!uid && !loading && !!wanted && !dogs.some((d) => d.dogId === wanted);
+  const [helped, setHelped] = useState<{ dogId: string; name: string }[] | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    if (!elsewhere || !uid) return undefined;
+    let stale = false;
+    setHelped(null);
+    getHouseholdDogsForUser(uid)
+      .then((found) => { if (!stale) setHelped(found.map((d) => ({ dogId: d.dogId, name: d.profile.name }))); })
+      .catch(() => { if (!stale) setHelped('failed'); });
+    return () => { stale = true; };
+  }, [elsewhere, uid, wanted, attempt]);
+  // A named dog is never swapped for another one.
+  const dog = wanted ? [...dogs, ...(Array.isArray(helped) ? helped : [])].find((d) => d.dogId === wanted) : dogs[0];
   const live = business?.status === 'live' ? business : null;
 
   return (
@@ -113,9 +129,17 @@ export default function BookingScreen() {
             <About business={live} />
           </View>
         )}
+        {elsewhere && helped === null && <ActivityIndicator color={colors.ink} />}
+        {elsewhere && helped === 'failed' && (
+          <>
+            <Slip tone="error">Couldn’t load that dog’s bookings. Check your connection.</Slip>
+            <PaperButton small label="Try again" icon="refresh" onPress={() => setAttempt((n) => n + 1)} />
+          </>
+        )}
+        {elsewhere && Array.isArray(helped) && !dog && <Slip>That dog isn’t shared with you any more.</Slip>}
         {!!uid && dog && <MyBookings dogId={dog.dogId} businessId={businessId} />}
         {!!uid && live && dog && <BookingRequest business={live} dog={dog} onSent={sent} />}
-        {!!uid && live && !dog && (
+        {!!uid && live && !wanted && !dog && (
           <Paper style={styles.about}>
             <Text style={type.strong}>Finish your dog’s profile, then you can book.</Text>
             <PinkButton label="Set up your dog’s profile" onPress={() => router.push('/onboarding')} />

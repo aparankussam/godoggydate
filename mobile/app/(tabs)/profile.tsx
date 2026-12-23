@@ -396,7 +396,7 @@ export default function ProfileTab() {
       : '';
     Alert.alert(
       'Delete your account permanently?',
-      `This removes your dog’s profile, all matches, messages, and swipe history.${refundNote} This cannot be undone.`,
+      `This removes your dog’s profile, all matches, messages, swipe history and bookings. A business listing you run comes off GoDoggyDate.${refundNote} This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

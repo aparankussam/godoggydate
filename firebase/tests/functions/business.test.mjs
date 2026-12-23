@@ -81,7 +81,8 @@ const shared = { db: serverDb, now: () => clock.now,
     pushes.push({ uid, ...p });
   },
   sendOpsAlert: async (t) => { alerts.push(t); } };
-const server = { ...makeBusinessFunctions({ ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com` }),
+const server = { ...makeBusinessFunctions({ ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com`,
+  isActiveUser: async (uid) => !uid.startsWith('gone_') }),
   ...makeBookingFunctions(shared) };
 const refuses = (promise, code, message) => assert.rejects(promise, (e) => {      // message: the exact text, or a pattern
   assert.equal(e.code, code, e.message);
@@ -101,6 +102,9 @@ async function founder() { const f = `f_${randomUUID()}`; await seed(`admins/${f
 async function newBusiness(over) { const m = `m_${randomUUID()}`; const { businessId: id } = await run(m, 'createBusiness', signup(over)); await run(m, 'updateBusiness', { businessId: id, ...SETUP }); return { m, id, b: await read(`businesses/${id}`) }; }
 
 describe('business sign-up and set-up', () => {
+  test('a deleted account whose sign-in is still warm cannot list a business', async () => {
+    await refuses(run(`gone_${randomUUID()}`, 'createBusiness', signup()), 'permission-denied');
+  });
   test('sign-up saves a pending listing with what the business typed and Apple ids only', async () => {
     const f = await founder(); pushes.length = alerts.length = 0;
     const { m, id } = await newBusiness({ placeId: 'G1' }); const b = await read(`businesses/${id}`);
@@ -415,6 +419,11 @@ describe('booking requests', () => {
     const [theirs] = (await run('hh', 'dogBookings', { dogId: o })).bookings; const [mine] = (await run(o, 'dogBookings', { dogId: o })).bookings;
     assert.deepEqual([theirs.ownerPhone, theirs.note, mine.ownerPhone, mine.note], ['', '', '555-0199', 'Nervous with clippers.']);
   });
+  test('the App Review demo account can only book a business in the demo town', async () => {
+    const demo = `appreview_${randomUUID()}`; await seed(`dogs/${demo}`, dog());
+    await refuses(ask(demo, await live()), 'failed-precondition', 'The demo account can only book a business in the demo town.');
+    assert.ok((await ask(demo, await live({ city: 'Barkhaven', state: 'NV' }))).bookingId);
+  });
   test('a double tap makes one booking', async () => {
     const x = await live(); const o = await owner(); const got = await Promise.allSettled([ask(o, x), ask(o, x)]);
     assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1); assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 1);
@@ -677,7 +686,34 @@ const wipe = (uid, opts, db = serverDb) => deleteUserData({ db, bucket: { delete
 const suspend = (x) => run(x.f, 'adminBusinessAction', { businessId: x.id, action: 'suspend' });
 const restore = (x) => run(x.f, 'adminBusinessAction', { businessId: x.id, action: 'restore' });
 
+describe('after the appointment', () => {
+  test('the half-hourly sweep takes a finished appointment off the calendar and leaves a coming one', async () => {
+    const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'confirm');
+    const path = `dogs/${o}/reminders/booking_${bookingId}`;
+    await server.runSweep(clock.now); assert.ok(await read(path), 'still ahead');
+    await later(3 * 24 * HOUR, async (now) => { await server.runSweep(now); });
+    assert.equal(await read(path), undefined);
+    const b = await read(`bookings/${bookingId}`); assert.deepEqual([b.status, b.reminderId], ['confirmed', null]);
+  });
+});
+
 describe('account deletion', () => {
+  const through = (over) => new Proxy(serverDb, { get: (t, p) => (p in over ? over[p] : typeof t[p] === 'function' ? t[p].bind(t) : t[p]) });
+  test('a failed booking step stops an owner’s deletion, so it can be run again', async () => {
+    const { x, o, bookingId } = await requested('Dana'); pushes.length = 0;
+    const broken = through({ collection: (name) => { if (name === 'bookings') throw new Error('unavailable'); return serverDb.collection(name); } });
+    await assert.rejects(wipe(o, {}, broken), /unavailable/);
+    assert.ok(await read(`bookings/${bookingId}`)); assert.ok(await read(`dogs/${o}`), 'the account’s data is still there');
+    await wipe(o); assert.equal(await read(`bookings/${bookingId}`), undefined); assert.deepEqual(titles(x.m), ['Mochi’s booking was cancelled']);
+  });
+  test('a failure part way through a manager’s deletion stops it, and the next run finishes', async () => {
+    const { x, o } = await requested('Dana'); pushes.length = 0; const path = `businessManagers/${x.m}`;
+    const broken = through({ doc: (at) => (at !== path ? serverDb.doc(at) : { get: () => serverDb.doc(at).get(), delete: async () => { throw new Error('unavailable'); } }) });
+    await assert.rejects(wipe(x.m, {}, broken), /unavailable/);
+    assert.ok(await read(path)); assert.deepEqual(titles(o), ['Your booking request was cancelled']);
+    await wipe(x.m); assert.equal(await read(path), undefined); assert.equal((await read(`businesses/${x.id}`)).status, 'suspended');
+    assert.equal(titles(o).length, 1, 'told once');
+  });
   test('deleting an owner removes their bookings and reminder and tells the business', async () => {
     const { x, o, bookingId } = await requested('Dana'); await act(x.m, bookingId, 'confirm'); pushes.length = 0;
     const preview = await wipe(o, { dryRun: true }); assert.equal(preview.bookings, 1); assert.equal((await read(`bookings/${bookingId}`)).status, 'confirmed'); assert.equal(pushes.length, 0);
@@ -703,13 +739,15 @@ describe('account deletion', () => {
     assert.equal((await read(`bookings/${kept.bookingId}`)).status, 'confirmed'); assert.deepEqual(pushes.map((p) => p.uid), [o]);
     assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings[0].businessListed, false);
     assert.equal(await read(`businesses/${x.id}/private/diary`), undefined);
+    assert.deepEqual([b.phone, b.addressLine, b.about, b.team], ['', '', '', []]);
+    assert.equal((await read(`bookings/${kept.bookingId}`)).businessPhone, '555-0100', 'owners keep the number');
   });
   test('a listing nobody approved is sent back, so it can never be published', async () => {
     const f = await founder(); const { m, id } = await newBusiness();
     assert.equal((await wipe(m, { dryRun: true })).businessesSuspended, 0); assert.equal((await read(`businesses/${id}`)).status, 'pending');
     assert.equal((await wipe(m)).businessesSuspended, 0);
     assert.equal((await read(`businesses/${id}`)).status, 'rejected'); assert.equal(await read(`businesses/${id}/private/signup`), undefined);
-    await refuses(approve(f, id), 'failed-precondition');
+    await refuses(approve(f, id), 'failed-precondition'); assert.equal((await read(`businesses/${id}`)).phone, '');
   });
   test('a listing already suspended still has its waiting requests cancelled', async () => {
     const { x, o, bookingId } = await requested('Dana'); await seed(`businesses/${x.id}`, { ...(await read(`businesses/${x.id}`)), status: 'suspended' });
