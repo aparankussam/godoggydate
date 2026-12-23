@@ -9,11 +9,11 @@
 // Daily limits are counted in cityQuotas/{uid}_{day}, as in ./business.
 
 import * as functions from 'firebase-functions';
-import { asRecord, bestEffort, claimDaily, cleanLine, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
+import { asRecord, bestEffort, claimDaily, cleanLine, cleanPhone, NOT_FOUND, quotaRef, requireUid, SITE, spendDaily } from './business';
 import type { BusinessDeps } from './business';
 import {
   BUSINESS_LIMITS, BUSINESS_TEXT, bookingWindow, expiryMs, formatBookingWhen, isFree, isHHMM, isLocalDate, isOpenStatus, nextBookingStatus,
-  reminderTypeFor, slotTimes, startMs,
+  reminderTypeFor, slotTimes, startMs, sweepAction,
 } from './businessRules';
 import type { Booking, Business } from './businessRules';
 import { managersOf } from './businessStore';
@@ -107,8 +107,9 @@ export function makeBookingFunctions(deps: BookingDeps) {
     return near(businessId, day - DAY_MS, day + 2 * DAY_MS);
   };
 
-  /** Whether a confirmed booking already has that time. The transaction that asks must go on to write the diary:
-   *  that makes two of them run one after the other, so the second sees the first's booking. */
+  /** Whether a confirmed booking already has that time. Two overlapping confirms are kept apart by the read locks of the
+   *  clash query `others`, which the caller runs first in the same transaction (the overlap test passes with the diary
+   *  write taken out). Reading the diary here and writing it afterwards only adds one document both must touch. */
   async function taken(
     tx: FirebaseFirestore.Transaction, others: FirebaseFirestore.QuerySnapshot, b: Booking, listing: Business,
     teamMemberId: string | null, startsAtMs: number,
@@ -175,7 +176,7 @@ export function makeBookingFunctions(deps: BookingDeps) {
     if (!isCompleteDog(dog)) throw new HttpsError('failed-precondition', 'Finish your dog’s profile first.');
     if (d.consent !== true) throw new HttpsError('failed-precondition', 'Tick the box to share your details with the business.');
     const firstName = cleanLine(d.firstName, 'your first name', BUSINESS_TEXT.personName, true);
-    const phone = cleanLine(d.phone, 'a phone number', BUSINESS_TEXT.phone, false);
+    const phone = cleanPhone(d.phone, false);
     const note = cleanLine(d.note, 'your note', BUSINESS_TEXT.note, false);
 
     const businessRef = db.doc(`businesses/${businessId}`);
@@ -274,6 +275,8 @@ export function makeBookingFunctions(deps: BookingDeps) {
       if (!b || pointer.get('businessId') !== b.businessId) throw new HttpsError('not-found', NO_BOOKING);
       const status = nextBookingStatus(b.status, action, 'business');
       if (!status) throw changed();
+      // Past its start a confirmed booking is history: it can't be moved or called off.
+      if (b.status === 'confirmed' && b.startsAtMs <= at) throw new HttpsError('failed-precondition', 'That time has already passed.');
       const patch: Partial<Booking> = { status, updatedAtMs: at };
       let listing: Business | undefined;
 
@@ -286,13 +289,16 @@ export function makeBookingFunctions(deps: BookingDeps) {
         let { startsAtMs } = b;
         if (wanted) {
           const ms = startMs(wanted.localDate, wanted.localTime, listing.timeZone);
-          if (ms === null || ms <= at || ms > at + BUSINESS_LIMITS.maxLeadDays * DAY_MS) {
+          if (ms === null) throw new HttpsError('invalid-argument', 'That time doesn’t exist that day, because the clocks change. Pick another.');
+          if (ms <= at || ms > at + BUSINESS_LIMITS.maxLeadDays * DAY_MS) {
             throw new HttpsError('invalid-argument', `Pick a time in the next ${BUSINESS_LIMITS.maxLeadDays} days.`);
           }
           startsAtMs = ms;
           Object.assign(patch, { ...wanted, startsAtMs, timeZone: listing.timeZone, expiresAtMs: expiryMs(at, ms), businessMessage: message });
         } else if (startsAtMs <= at) {
           throw new HttpsError('failed-precondition', 'That time has passed. Suggest another time.');
+        } else if (sweepAction(b, at) === 'expire') {
+          throw new HttpsError('failed-precondition', 'That request has expired. Suggest another time.');
         }
         // A team business always says who: the one asked for while they are still on it, else the manager's pick.
         const team = listing.team.filter((m) => m.active);
@@ -317,7 +323,7 @@ export function makeBookingFunctions(deps: BookingDeps) {
     const [title, body] = {
       confirm: ['Booking confirmed', `${after.businessName} confirmed ${what} on ${when}.`],
       decline: ['Booking declined', `${after.businessName} can’t take ${what} on ${when}.`],
-      propose: ['New time suggested', `${after.businessName} suggested ${when} for ${what}. Accept it or turn it down.`],
+      propose: ['New time suggested', `${after.businessName} suggested ${when} for ${what}. Accept it, or turn it down and the booking is cancelled.`],
       cancel: ['Booking cancelled', `${after.businessName} cancelled ${what} on ${when}.`],
     }[action];
     await tellOwner(after, title, body);
@@ -345,6 +351,10 @@ export function makeBookingFunctions(deps: BookingDeps) {
       if (b.startsAtMs <= at) throw new HttpsError('failed-precondition', 'That time has already passed.');
       const patch: Partial<Booking> = { status, updatedAtMs: at };
       if (action === 'accept') {
+        if (sweepAction(b, at) === 'expire') {
+          throw new HttpsError('failed-precondition',
+            `That suggestion has expired. Cancel this one and pick another time, or call ${b.businessName} on ${b.businessPhone}.`);
+        }
         const listing = openListing(await tx.get(db.doc(`businesses/${b.businessId}`)));
         if (!others || b.localDate !== ahead?.localDate) throw changed();       // moved since the look ahead
         if (await taken(tx, others, b, listing, b.teamMemberId, b.startsAtMs)) {
@@ -361,7 +371,7 @@ export function makeBookingFunctions(deps: BookingDeps) {
       return { after: { ...b, ...patch }, was: b.status };
     });
 
-    const title = action === 'accept' ? 'New time accepted' : was === 'proposed' ? 'New time turned down' : 'Booking cancelled';
+    const title = action === 'accept' ? 'New time accepted' : was === 'proposed' ? 'New time turned down, booking cancelled' : 'Booking cancelled';
     await tellManagers(bookingId, after, title);
     return { status: after.status };
   });

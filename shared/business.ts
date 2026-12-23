@@ -157,6 +157,8 @@ export function isFree(busy: BusySpan[], teamIds: string[], teamMemberId: string
   const end = startsAtMs + minutes * MINUTE_MS;
   const clash = (s: BusySpan) => s.startsAtMs < end && startsAtMs < s.startsAtMs + s.minutes * MINUTE_MS;
   if (teamIds.length === 0) return !busy.some(clash);
+  // Nobody named on a booking (made before there was a team): it could be anyone's, so it holds the time for all of them.
+  if (busy.some((s) => s.teamMemberId === null && clash(s))) return false;
   if (teamMemberId !== null) return !busy.some((s) => s.teamMemberId === teamMemberId && clash(s));
   return teamIds.some((id) => !busy.some((s) => s.teamMemberId === id && clash(s)));
 }

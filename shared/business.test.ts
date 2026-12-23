@@ -40,6 +40,13 @@ test('a team: only the busy member is blocked, and Anyone stays open while one i
   assert.ok(slotTimes(team).includes('10:00'));
   assert.ok(!slotTimes({ ...team, busy: [dana, { ...dana, teamMemberId: 'luis' }] }).includes('10:00'));
 });
+test('a team: a booking with nobody named holds its time for everyone', () => {
+  const nobody = { startsAtMs: at('10:00'), minutes: 120, teamMemberId: null };
+  for (const teamMemberId of ['dana', 'luis', null]) {
+    const t = slotTimes({ ...base, teamIds: ['dana', 'luis'], teamMemberId, busy: [nobody] });
+    assert.ok(!t.includes('09:00') && !t.includes('11:30') && t.includes('12:00'), String(teamMemberId));
+  }
+});
 test('spring forward: the missing hour is never offered', () => {
   const sunday = [{ open: '01:00', close: '05:00' }, null, null, null, null, null, null];
   const t = slotTimes({ ...base, hours: sunday, timeZone: 'America/New_York', date: '2027-03-14', minutes: 30 });

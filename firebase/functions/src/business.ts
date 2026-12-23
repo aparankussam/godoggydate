@@ -126,10 +126,10 @@ function cleanState(value: unknown): string {
   return state.toUpperCase();
 }
 
-/** The number dog owners will call, so it has to be one that can be dialled. */
-function cleanPhone(value: unknown): string {
-  const phone = cleanLine(value, 'a phone number', BUSINESS_TEXT.phone, true);
-  if (!isPhone(phone)) throw new HttpsError('invalid-argument', 'Enter a phone number people can call, like 512-555-0142.');
+/** A number shown as a call link, so it has to be one that can be dialled. '' only when it isn't required. */
+export function cleanPhone(value: unknown, required = true): string {
+  const phone = cleanLine(value, 'a phone number', BUSINESS_TEXT.phone, required);
+  if (phone && !isPhone(phone)) throw new HttpsError('invalid-argument', 'Enter a phone number people can call, like 512-555-0142.');
   return phone;
 }
 
