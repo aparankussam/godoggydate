@@ -420,12 +420,17 @@ export function makeBookingFunctions(deps: BookingDeps) {
     }
     // An appointment that has ended comes off the calendar, or it would read "overdue" until someone ticked it.
     const ended = (b: Booking) => b.status === 'confirmed' && !!b.reminderId && b.startsAtMs + b.minutes * MINUTE_MS <= nowMs;
+    // shortcut: reads every booking that still has a reminder; index on start time when there are thousands.
     const dated = await db.collection('bookings').where('reminderId', '>', '').get();
     for (const doc of dated.docs) {
       if (!ended(doc.data() as Booking)) continue;
       await bestEffort(`clearing the reminder of ${doc.id}`, () => db.runTransaction(async (tx) => {
         const b = await bookingIn(tx, doc.id);
-        if (b && ended(b)) tx.update(doc.ref, { reminderId: dropReminder(tx, b) });
+        if (!b || !ended(b)) return;
+        // A reminder the owner moved or made repeat is theirs now: it stays on the calendar.
+        const kept = (await tx.get(reminder(b))).data();
+        const changed = !!kept && (!!kept.repeat || !!kept.recurrenceDays || kept.dueDate?.toMillis() !== b.startsAtMs);
+        tx.update(doc.ref, { reminderId: changed ? null : dropReminder(tx, b) });
       }));
     }
     if (nudged) await bestEffort('booking sweep alert', () => deps.sendOpsAlert(`Booking requests waiting a day without an answer: ${nudged}. ${SITE}/admin`));

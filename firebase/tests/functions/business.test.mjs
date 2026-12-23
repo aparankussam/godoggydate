@@ -695,6 +695,13 @@ describe('after the appointment', () => {
     assert.equal(await read(path), undefined);
     const b = await read(`bookings/${bookingId}`); assert.deepEqual([b.status, b.reminderId], ['confirmed', null]);
   });
+  test('a reminder the owner made repeat stays after the appointment', async () => {
+    const { x, o, bookingId } = await requested('Dana', '14:00'); await act(x.m, bookingId, 'confirm');
+    const path = `dogs/${o}/reminders/booking_${bookingId}`;
+    await seed(path, { ...(await read(path)), recurrenceDays: 42 });
+    await later(3 * 24 * HOUR, async (now) => { await server.runSweep(now); });
+    assert.equal((await read(path))?.recurrenceDays, 42); assert.equal((await read(`bookings/${bookingId}`)).reminderId, null);
+  });
 });
 
 describe('account deletion', () => {
