@@ -145,7 +145,8 @@ function Card({ booking: b, kind, business, onDone }: { booking: Booking; kind: 
           onSubmit={(e) => { e.preventDefault(); void act({ action: 'propose', teamMemberId, localDate: date, localTime: time, message: message.trim() }); }}
           className="space-y-2 rounded-2xl border-2 border-brown p-3"
         >
-          <div className="grid grid-cols-2 gap-2">
+          {/* Side by side only where there's room: half a phone clips the date's year. */}
+          <div className="grid gap-2 sm:grid-cols-2">
             <div>
               <label className={LABEL} htmlFor={`d-${b.id}`}>New day</label>
               <input id={`d-${b.id}`} type="date" required value={date} min={bookingWindow(Date.now(), business.timeZone).firstDate} onChange={(e) => setDate(e.target.value)} className={FIELD} />
