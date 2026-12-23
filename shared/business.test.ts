@@ -14,7 +14,7 @@ registerHooks({
 });
 const {
   bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
-  reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, validateHours, validateServices, validateTeam,
+  reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
 
@@ -164,4 +164,11 @@ test('a time zone reads as a plain name, and the choices keep one that is off th
     ['Central time', 'Arizona time', 'Detroit time', 'New Salem time']);
   assert.equal(timeZoneChoices('America/Chicago').length, 7);
   assert.equal(timeZoneChoices('America/Detroit').at(-1), 'America/Detroit');
+});
+
+test('zones that keep the same clock all year are one zone to people', () => {
+  assert.equal(sameClock('America/Detroit', 'America/New_York'), true);
+  assert.equal(sameClock('America/Phoenix', 'America/Denver'), false);
+  assert.equal(usTimeZone('America/Indiana/Indianapolis'), 'America/New_York');
+  assert.equal(usTimeZone('Europe/London'), 'Europe/London');
 });

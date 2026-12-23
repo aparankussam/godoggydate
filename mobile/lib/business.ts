@@ -6,6 +6,7 @@
 import { doc, getDoc } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from './firebase';
+import { sameClock } from '../../shared/business';
 import type { Booking, BookingStatus, Business } from '../../shared/business';
 
 function callable<Req, Res>(name: string) {
@@ -41,4 +42,4 @@ export const ownerBookingAction = (bookingId: string, action: 'accept' | 'cancel
   callable<{ bookingId: string; action: 'accept' | 'cancel' }, { status: BookingStatus }>('ownerBookingAction')({ bookingId, action });
 
 /** Booking times are the business's own clock; screens say so when this phone is somewhere else. */
-export const otherZone = (timeZone: string) => Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone;
+export const otherZone = (timeZone: string) => !sameClock(Intl.DateTimeFormat().resolvedOptions().timeZone, timeZone);

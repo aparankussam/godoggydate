@@ -247,6 +247,18 @@ export function timeZoneName(zone: string): string {
   return US_TIME_ZONES[zone] ?? `${zone.slice(zone.lastIndexOf('/') + 1).replace(/_/g, ' ')} time`;
 }
 
+/** Whether two zones show the same clock all year, as America/Detroit and America/New_York do. */
+export function sameClock(a: string, b: string): boolean {
+  const year = (zone: string) => [0, 6].map((month) => new Intl.DateTimeFormat('en-US', { timeZone: zone, day: 'numeric', hour: 'numeric', hourCycle: 'h23' })
+    .format(Date.UTC(2027, month, 15, 12))).join();
+  return a === b || year(a) === year(b);
+}
+
+/** A device's zone as a business would pick it: the US zone with the same clock, if there is one. */
+export function usTimeZone(zone: string): string {
+  return Object.keys(US_TIME_ZONES).find((us) => sameClock(us, zone)) ?? zone;
+}
+
 /** What a business picks from: the US zones, plus `zone` when it is none of them. */
 export function timeZoneChoices(zone: string): string[] {
   return [...new Set([...Object.keys(US_TIME_ZONES), zone])];

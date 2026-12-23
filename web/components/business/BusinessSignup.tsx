@@ -11,7 +11,7 @@ import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { createBusiness } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
 import type { SpotPick } from '../../lib/spots';
-import { BUSINESS_CATEGORIES, BUSINESS_TEXT, timeZoneChoices, timeZoneName } from '../../../shared/business';
+import { BUSINESS_CATEGORIES, BUSINESS_TEXT, timeZoneChoices, timeZoneName, usTimeZone } from '../../../shared/business';
 import { PLACE_CATEGORIES, type PlaceCategory } from '../../../shared/places';
 import { US_STATE_CODES } from '../../../shared/profileInput';
 
@@ -22,7 +22,7 @@ export default function BusinessSignup() {
   const [name, setName] = useState('');
   const [city, setCity] = useState('');
   const [state, setState] = useState('');
-  const deviceZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const deviceZone = usTimeZone(Intl.DateTimeFormat().resolvedOptions().timeZone);
   const [timeZone, setTimeZone] = useState(deviceZone);
   const [phone, setPhone] = useState('');
   const [yourName, setYourName] = useState('');

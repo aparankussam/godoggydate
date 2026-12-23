@@ -11,6 +11,7 @@ import { getFirebase } from '../shared/utils/firebase';
 import { getUserDogProfile, isProfileComplete } from './auth';
 import { getHouseholdDogsForUser } from './household';
 import type { SpotPick } from './spots';
+import { sameClock } from '../../shared/business';
 import type { Booking, BookingStatus, Business, BusinessStatus } from '../../shared/business';
 import type { PlaceCategory } from '../../shared/places';
 
@@ -103,4 +104,4 @@ export async function bookingDogFor(uid: string, wanted?: string | null): Promis
 }
 
 /** Booking times are the business's own clock; screens say so when this device is somewhere else. */
-export const otherZone = (timeZone: string) => Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone;
+export const otherZone = (timeZone: string) => !sameClock(Intl.DateTimeFormat().resolvedOptions().timeZone, timeZone);

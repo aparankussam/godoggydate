@@ -10,7 +10,7 @@ import {
   isRealCalendarDate,
   reminderDueDateProblem,
 } from './dates';
-import { formatClock } from './business';
+import { formatClock, sameClock } from './business';
 import { instantOf, isRepeat, isTimeZone, nextDueAfter, repeatDays, wallTimeIn } from './reminderSchedule';
 import type { RepeatUnit, ReminderRepeat, WallTime } from './reminderSchedule';
 import { APPOINTMENT_REMINDER_TYPES } from './types/index';
@@ -89,7 +89,7 @@ export function reminderClock(r: Reminder): string | undefined {
 
 /** A booking is kept on the business's own clock: say that time too when this device is in another zone. */
 export function businessClockNote(r: Pick<Reminder, 'id' | 'time' | 'timeZone'>, here: string = Intl.DateTimeFormat().resolvedOptions().timeZone): string {
-  return r.id.startsWith('booking_') && r.time && r.timeZone && r.timeZone !== here ? `${formatClock(r.time).toUpperCase()} at the business` : '';
+  return r.id.startsWith('booking_') && r.time && r.timeZone && !sameClock(here, r.timeZone) ? `${formatClock(r.time).toUpperCase()} at the business` : '';
 }
 
 function storedRepeat(r: Pick<Reminder, 'repeat' | 'recurrenceDays'>): ReminderRepeat | null {
