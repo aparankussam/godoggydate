@@ -1,4 +1,4 @@
-// Callable tests for firebase/functions/src/business.ts. Needs the auth and
+// Callable tests for firebase/functions/src/business.ts and bookings.ts. Needs the auth and
 // firestore emulators (project demo-godoggydate) and a built firebase/functions.
 // The callables run in this process with a fake Apple, a fake clock and recorded
 // pushes. Fresh random ids per test; never cleared.
@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { deleteApp } from 'firebase/app';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getAuth, connectAuthEmulator, createUserWithEmailAndPassword } from 'firebase/auth';
 import { collection, collectionGroup, doc, getDoc, getDocs, query, setDoc, where } from 'firebase/firestore';
 
 const projectId = 'demo-godoggydate';
@@ -21,6 +22,7 @@ const serverApp = adminSdk.initializeApp({ projectId });
 const serverDb = serverApp.firestore();
 const { makeSpotFunctions } = fromFunctions('./lib/spots.js');
 const { makeBusinessFunctions } = fromFunctions('./lib/business.js');
+const { makeBookingFunctions } = fromFunctions('./lib/bookings.js');
 const { CONTENT_FILTER_MESSAGE } = fromFunctions('./lib/contentFilter.js');
 
 const BAD_WORD = 'you should kill yourself';
@@ -78,7 +80,8 @@ const shared = { db: serverDb, now: () => clock.now,
     pushes.push({ uid, ...p });
   },
   sendOpsAlert: async (t) => { alerts.push(t); } };
-const server = { ...makeBusinessFunctions({ ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com` }) };
+const server = { ...makeBusinessFunctions({ ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com` }),
+  ...makeBookingFunctions(shared) };
 const refuses = (promise, code, message) => assert.rejects(promise, (e) => {      // message: the exact text, or a pattern
   assert.equal(e.code, code, e.message);
   if (message instanceof RegExp) assert.match(e.message, message); else if (message) assert.equal(e.message, message);
@@ -327,5 +330,104 @@ describe('founder actions', () => {
     assert.ok(got.waiting.some((w) => w.bookingId === 'old1') && !got.waiting.some((w) => w.bookingId === 'new1'));
     const seen = got.waiting.find((w) => w.bookingId === 'old1');
     assert.deepEqual(seen, { bookingId: 'old1', businessId: id, businessName: 'Paws Test Grooming', businessPhone: '555-0100', dogName: 'Mochi', serviceName: 'Full groom', localDate: '2027-03-04', localTime: '10:00', createdAtMs: clock.now - 25 * 3_600_000 });
+  });
+});
+
+const dog = (name = 'Mochi') => ({ photos: ['_placeholder_', '_placeholder_', '_placeholder_'], name, breed: 'Corgi', age: '3', sex: 'female',
+  size: 'small', energyLevel: 3, temperament: ['friendly'], city: 'Testville', state: 'TX' });
+/** A real account (onDogProfileFounding deletes dogs whose uid has none) with a finished dog, or with the dog given. */
+async function owner(profile = dog()) {
+  const app = initializeApp({ projectId, apiKey: 'demo-key' }, randomUUID()); apps.push(app);
+  const auth = getAuth(app); connectAuthEmulator(auth, `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}`, { disableWarnings: true });
+  const { user } = await createUserWithEmailAndPassword(auth, `${randomUUID()}@example.test`, randomUUID());
+  await seed(`dogs/${user.uid}`, profile);
+  return user.uid;
+}
+const DAY = '2027-03-02';                                       // the Tuesday after the clock's Monday
+const request = (uid, x, over = {}) => ({ businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null, localDate: DAY, localTime: '10:00', dogId: uid, firstName: 'Sam', consent: true, ...over });
+const ask = (uid, x, over) => run(uid, 'requestBooking', request(uid, x, over));
+/** The booking functions, with `before` run just ahead of their next transaction and each document that reads noted in `reads`. */
+function interrupted(before, reads) {
+  const db = new Proxy(serverDb, { get: (t, p) => {
+    if (p !== 'runTransaction') return typeof t[p] === 'function' ? t[p].bind(t) : t[p];
+    const noting = (tx) => new Proxy(tx, { get: (x, q) => (q === 'get' ? (ref) => { reads.push(ref.path); return x.get(ref); } : x[q].bind(x)) });
+    return async (fn) => { await before(); return t.runTransaction((tx) => fn(noting(tx))); };
+  } });
+  return makeBookingFunctions({ ...shared, db });
+}
+
+describe('booking requests', () => {
+  test('slots come back for an open day with the window the app may offer', async () => {
+    const x = await live(); const o = await owner();
+    const got = await run(o, 'bookingSlots', { businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null, date: DAY });
+    assert.equal(got.times[0], '09:00'); assert.equal(got.times.at(-1), '15:00'); assert.equal(got.times.length, 13); assert.equal(got.firstDate, '2027-03-01'); assert.equal(got.lastDate, '2027-05-30');
+    assert.equal(await spent(o, 'slotLookups'), 1);
+  });
+  test('two hundred time lookups a day', async () => {
+    const x = await live(); const o = await owner(); await seed(`cityQuotas/${o}_${pushDayKey(clock.now)}`, { uid: o, day: pushDayKey(clock.now), slotLookups: 200 });
+    await refuses(run(o, 'bookingSlots', { businessId: x.id, serviceId: x.b.services[0].id, teamMemberId: null }), 'resource-exhausted');
+  });
+  test('a pending or suspended business gives no slots and takes no request', async () => {
+    const p = await newBusiness(); const o = await owner();
+    await refuses(run(o, 'bookingSlots', { businessId: p.id, serviceId: p.b.services[0].id, teamMemberId: null }), 'failed-precondition');
+    await refuses(ask(o, p), 'failed-precondition', /isn’t taking bookings right now/);
+    const x = await live(); await run(x.f, 'adminBusinessAction', { businessId: x.id, action: 'suspend' }); await refuses(ask(o, x), 'failed-precondition', /isn’t taking bookings right now/);
+    await refuses(ask(o, x, { businessId: 'gone' }), 'not-found');
+  });
+  test('a suspension landing between the checks and the write stops the request', async () => {
+    const x = await live(); const o = await owner(); const reads = [];
+    const fns = interrupted(() => run(x.f, 'adminBusinessAction', { businessId: x.id, action: 'suspend' }), reads);
+    await refuses(fns.requestBooking.run(request(o, x), as(o)), 'failed-precondition', /isn’t taking bookings right now/);
+    assert.ok(reads.includes(`businesses/${x.id}`), 'the create transaction reads the status itself');
+    assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 0);
+  });
+  test('a request is saved as requested, with consent, and the manager is told', async () => {
+    const x = await live(); const o = await owner(); pushes.length = 0; const { bookingId } = await ask(o, x, { phone: '555-0199', note: 'Nervous with clippers.' });
+    const b = await read(`bookings/${bookingId}`);
+    assert.equal(b.status, 'requested'); assert.equal(b.startsAtMs, Date.parse('2027-03-02T16:00:00Z')); assert.equal(b.consentAtMs, clock.now); assert.equal(b.reminderId, null);
+    assert.equal(b.expiresAtMs, Date.parse('2027-03-02T16:00:00Z')); assert.equal(b.dog.name, 'Mochi'); assert.equal(b.ownerPhone, '555-0199');
+    assert.deepEqual(pushes.map((p) => [p.uid, p.data.link]), [[x.m, 'https://godoggydate.com/business/manage?tab=bookings']]);
+    assert.equal((await list(`dogs/${o}/reminders`)).length, 0);
+  });
+  test('what a request needs', async () => {
+    const x = await live(); const o = await owner();
+    await refuses(ask(o, x, { consent: false }), 'failed-precondition'); await refuses(ask(o, x, { localTime: '10:15' }), 'failed-precondition');
+    await refuses(ask(o, x, { localDate: '2027-03-01' }), 'failed-precondition'); await refuses(ask(o, x, { serviceId: x.b.services[1].id }), 'failed-precondition');
+    await refuses(ask(o, x, { dogId: 'someone-else' }), 'permission-denied'); await refuses(ask(o, x, { note: BAD_WORD }), 'invalid-argument');
+    await refuses(ask(o, x, { teamMemberId: 'nobody' }), 'failed-precondition'); await refuses(ask(o, x, { firstName: ' ' }), 'invalid-argument');
+    await refuses(ask(await owner({ name: 'Bo' }), x), 'failed-precondition');                    // an unfinished dog profile
+  });
+  test('the missing hour on a spring-forward day is refused', async () => {
+    const x = await live({ timeZone: 'America/New_York' }); await run(x.m, 'updateBusiness', { businessId: x.id, hours: [{ open: '01:00', close: '05:00' }, null, null, null, null, null, null] });
+    await refuses(ask(await owner(), x, { localDate: '2027-03-14', localTime: '02:30' }), 'failed-precondition');
+  });
+  test('a household member books for the dog; a stranger sees none of it', async () => {
+    const x = await live(); const o = await owner(); const h = `h_${randomUUID()}`; await seed(`dogs/${o}`, { ...(await read(`dogs/${o}`)), householdMemberIds: [h] });
+    const { bookingId } = await ask(h, x, { dogId: o }); assert.equal((await read(`bookings/${bookingId}`)).ownerUid, h);
+    assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 1); assert.equal((await run('stranger', 'dogBookings', { dogId: o })).bookings.length, 0);
+  });
+  test('a double tap makes one booking', async () => {
+    const x = await live(); const o = await owner(); const got = await Promise.allSettled([ask(o, x), ask(o, x)]);
+    assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1); assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 1);
+    const lost = got.find((r) => r.status === 'rejected'); assert.equal(lost.reason.code, 'already-exists', lost.reason.message);
+  });
+  test('five open requests with one business, with the phone number in the refusal', async () => {
+    const x = await live(); const o = await owner(); for (const t of ['11:30', '12:00', '12:30', '13:00', '13:30']) await ask(o, x, { localTime: t });
+    await refuses(ask(o, x, { localTime: '14:00' }), 'resource-exhausted', /555-0100/);
+    const other = await live(); await ask(o, other);                 // another business is unaffected
+  });
+  test('twenty requests a day, with the phone number in the refusal', async () => {
+    const x = await live(); const o = await owner(); await seed(`cityQuotas/${o}_${pushDayKey(clock.now)}`, { uid: o, day: pushDayKey(clock.now), bookingRequests: 20 });
+    await refuses(ask(o, x), 'resource-exhausted', /555-0100/);
+  });
+  test('a dog’s list keeps open and recent bookings, and says whether each business is still listed', async () => {
+    const x = await live(); const o = await owner(); const HOUR = 3_600_000; const of = (over) => ({ dogId: o, ownerUid: o, ...over });
+    await booking(`${o}-old`, x.id, of({ status: 'declined', startsAtMs: clock.now - 25 * HOUR }));
+    await booking(`${o}-recent`, x.id, of({ status: 'declined', startsAtMs: clock.now - 23 * HOUR }));
+    await booking(`${o}-waiting`, x.id, of({ startsAtMs: clock.now - 30 * HOUR }));
+    await booking(`${o}-elsewhere`, 'gone', of({ startsAtMs: clock.now + HOUR }));
+    const got = async (more) => (await run(o, 'dogBookings', { dogId: o, ...more })).bookings.map((b) => [b.id, b.businessListed]);
+    assert.deepEqual(await got(), [[`${o}-waiting`, true], [`${o}-recent`, true], [`${o}-elsewhere`, false]]);
+    assert.deepEqual(await got({ businessId: x.id }), [[`${o}-waiting`, true], [`${o}-recent`, true]]);
   });
 });

@@ -34,7 +34,7 @@ export const SITE = 'https://godoggydate.com';
 export type BusinessQuota = 'businessSignups' | 'slotLookups' | 'testPushes' | 'bookingRequests';
 
 const LIMIT_MESSAGE = 'You’ve reached today’s limit for that. Try again tomorrow.';
-const NOT_FOUND = 'We couldn’t find that business.';
+export const NOT_FOUND = 'We couldn’t find that business.';
 const FIXED = 'Your business name, city and state can’t be changed here once you’re listed. Ask GoDoggyDate to change them.';
 /** The status each founder action starts from; from any other it is refused. */
 const ACTION_FROM = new Map<unknown, BusinessStatus>([['approve', 'pending'], ['reject', 'pending'], ['suspend', 'live'], ['restore', 'suspended']]);
@@ -64,8 +64,13 @@ export function requireUid(context: functions.https.CallableContext): string {
 }
 
 /** Whatever the client sent, as something safe to read fields from. */
-const asRecord = (data: unknown): Record<string, unknown> =>
+export const asRecord = (data: unknown): Record<string, unknown> =>
   (typeof data === 'object' && data !== null && !Array.isArray(data) ? data as Record<string, unknown> : {});
+
+/** A notification that may fail without failing the call it follows: what it tells of is already saved. */
+export async function bestEffort(what: string, send: () => Promise<unknown>): Promise<void> {
+  try { await send(); } catch (error) { console.error(`${what} failed`, { error: (error as Error).message }); }
+}
 
 /** One line of listing text: control characters and line breaks become a space, runs of space collapse. Too long is refused, never cut. */
 export function cleanLine(value: unknown, label: string, max: number, required: boolean): string {
@@ -146,11 +151,6 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     if (!isSafeDocId(value)) throw new HttpsError('invalid-argument', 'Invalid request.');
     return value;
   };
-
-  /** A notification that may fail without failing the call it follows: the business is already saved. */
-  async function bestEffort(what: string, send: () => Promise<unknown>) {
-    try { await send(); } catch (error) { console.error(`${what} failed`, { error: (error as Error).message }); }
-  }
 
   /** Whether sendPushToUser has anywhere to send: with no token it returns quietly. */
   async function hasPushDevice(uid: string): Promise<boolean> {
