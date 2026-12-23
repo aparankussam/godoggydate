@@ -1394,12 +1394,12 @@ export default function DogProfileForm({ onSaved, saving, initialProfile, focusS
               ref={stateRef}
               value={usState}
               onChange={(e) => setUsState(e.target.value)}
-              className="w-24 appearance-none rounded-xl border-2 border-ink bg-white px-2 py-2.5 text-center text-base text-brown outline-none transition-colors focus:border-primary"
+              className="w-24 rounded-xl border-2 border-ink bg-white px-3 py-2.5 text-base text-brown outline-none transition-colors focus:border-primary"
               aria-label="State"
             >
               <option value="">State</option>
               {US_STATES.map((state) => (
-                <option key={state.abbr} value={state.abbr}>{state.abbr} — {state.name}</option>
+                <option key={state.abbr} value={state.abbr}>{state.abbr === usState ? state.abbr : `${state.abbr} — ${state.name}`}</option>
               ))}
             </select>
             </div>
