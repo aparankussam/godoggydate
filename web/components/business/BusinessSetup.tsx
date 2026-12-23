@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { updateBusiness, type UpdateBusinessInput } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, validateHours, validateServices, validateTeam } from '../../../shared/business';
+import { BUSINESS_TEXT, formatClock, validateHours, validateServices, validateTeam } from '../../../shared/business';
 import type { Business, BusinessService, BusinessTeamMember, DayHours, WeekHours } from '../../../shared/business';
 import { US_STATE_CODES } from '../../../shared/profileInput';
 
@@ -18,7 +18,6 @@ const MINUTES = [15, 30, 45, 60, 90, 120, 180, 240];
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ZONES = ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Phoenix', 'America/Los_Angeles', 'America/Anchorage', 'Pacific/Honolulu'];
 const TIMES = Array.from({ length: 48 }, (_, i) => `${String(Math.floor(i / 2)).padStart(2, '0')}:${i % 2 ? '30' : '00'}`);
-export const clock = (t: string) => { const h = Number(t.slice(0, 2)); return `${h % 12 || 12}:${t.slice(3)} ${h < 12 ? 'am' : 'pm'}`; };
 const dollars = (c: number | null) => (c === null ? '' : c % 100 === 0 ? String(c / 100) : (c / 100).toFixed(2));
 
 interface ServiceRow { id: string; name: string; minutes: number; price: string; bookable: boolean; active: boolean }
@@ -175,10 +174,10 @@ export default function BusinessSetup({ business, onUnsaved }: { business: Busin
               {d && (
                 <div className="grid grid-cols-2 gap-2">
                   <select aria-label={`${day} opens`} value={d.open} onChange={(e) => setDay(i, { ...d, open: e.target.value })} className={FIELD}>
-                    {TIMES.map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+                    {TIMES.map((t) => <option key={t} value={t}>{formatClock(t)}</option>)}
                   </select>
                   <select aria-label={`${day} closes`} value={d.close} onChange={(e) => setDay(i, { ...d, close: e.target.value })} className={FIELD}>
-                    {TIMES.slice(1).map((t) => <option key={t} value={t}>{clock(t)}</option>)}
+                    {TIMES.slice(1).map((t) => <option key={t} value={t}>{formatClock(t)}</option>)}
                   </select>
                 </div>
               )}

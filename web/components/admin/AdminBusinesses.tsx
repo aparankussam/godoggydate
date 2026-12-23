@@ -8,11 +8,10 @@ import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import NotFound from '../../app/not-found';
 import SignInGate from '../SignInGate';
 import BusinessGate from '../business/BusinessGate';
-import { clock } from '../business/BusinessSetup';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { adminBusinessAction, adminBusinesses, type AdminAction, type AdminBusiness, type AdminList } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatBookingWhen, formatFromPrice, type Business } from '../../../shared/business';
+import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, type Business } from '../../../shared/business';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
 const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -23,7 +22,7 @@ const FAILED = 'That didn’t go through. Check your connection and try again.';
 const servicesLine = (b: Business) => b.services.filter((s) => s.active)
   .map((s) => [s.name, `${s.minutes} min`, formatFromPrice(s.priceFromCents), s.bookable ? 'Book' : 'Call us'].filter(Boolean).join(', '))
   .join('; ') || 'none yet';
-const hoursLine = (b: Business) => b.hours.map((d, i) => d && `${DAYS[i]} ${clock(d.open)}–${clock(d.close)}`).filter(Boolean).join('; ') || 'none yet';
+const hoursLine = (b: Business) => b.hours.map((d, i) => d && `${DAYS[i]} ${formatClock(d.open)}–${formatClock(d.close)}`).filter(Boolean).join('; ') || 'none yet';
 
 function Phone({ number }: { number: string }) {
   return <a href={`tel:${number.replace(/[^\d+]/g, '')}`} className={`${TEXT} inline-flex min-h-[44px] items-center underline underline-offset-2`}>{number}</a>;

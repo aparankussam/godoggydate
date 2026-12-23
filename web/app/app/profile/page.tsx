@@ -32,6 +32,7 @@ import { shareOrDownloadCard } from '../../../lib/shareCard';
 import { onEntitlements, getFoundingMemberLink } from '../../../lib/entitlements';
 import { toDogSlug } from '../../../lib/dogSlug';
 import { onReminders } from '../../../lib/reminders';
+import DogBookings from '../../../components/DogBookings';
 import RemindersSection from '../../../components/RemindersSection';
 import HouseholdSection from '../../../components/HouseholdSection';
 import DogtypeSection from '../../../components/DogtypeSection';
@@ -809,6 +810,7 @@ function Pupfile() {
                   >
                     <SirenIcon size={18} /> {dog.profile.name || 'This dog'} is lost
                   </Link>
+                  <div className="mb-3 empty:hidden"><DogBookings dogId={dog.dogId} /></div>
                   <RemindersSection
                     dogId={dog.dogId}
                     reminders={householdReminders[dog.dogId] ?? []}
@@ -1036,6 +1038,7 @@ function Pupfile() {
 
             {section === 'dates' && (
               <div className="flex flex-col gap-5">
+                <DogBookings dogId={authUser.uid} />
                 <RemindersSection
                   dogId={authUser.uid}
                   reminders={reminders}

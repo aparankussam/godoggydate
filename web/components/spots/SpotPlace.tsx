@@ -75,6 +75,9 @@ export default function SpotPlace({ uid, spotId }: { uid: string; spotId: string
           <ScoreBar spot={spot} />
           <p className="text-[13px] font-semibold text-brown-mid">{countsLine(spot, !blocked || blocked.size > 0)}</p>
           <VoteButton uid={uid} spot={spot} name={info?.name ?? 'this listing'} />
+          {!!spot.businessId && (
+            <Link href={`/app/business/${spot.businessId}`} className="btn-primary flex min-h-[48px] w-full items-center justify-center">Book</Link>
+          )}
         </div>
       )}
       {info && <SpotMap movable points={[{ lat: info.lat, lng: info.lng, title: info.name }]} />}

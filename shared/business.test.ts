@@ -13,7 +13,7 @@ registerHooks({
   },
 });
 const {
-  bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatFromPrice, isBusinessCategory, nextBookingStatus,
+  bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
   reminderTypeFor, slotTimes, startMs, sweepAction, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
@@ -119,6 +119,9 @@ test('a local date must be a real calendar date', () => {
 test('a phone number must be one that can be dialled', () => {
   for (const ok of ['512-555-0142', '(512) 555-0142', '+1 512 555 0142', '5550142', '+44 20 7946 0958']) assert.equal(isPhone(ok), true, ok);
   for (const bad of ['abcdefg', '12', '', '555-CALL-NOW', '1234567890123456', 5125550142, null]) assert.equal(isPhone(bad), false, String(bad));
+});
+test('a stored time reads as people say it', () => {
+  assert.deepEqual(['00:00', '09:05', '12:30', '23:30'].map(formatClock), ['12:00 am', '9:05 am', '12:30 pm', '11:30 pm']);
 });
 test('midnight and noon read as 12', () => {
   const when = (t: string) => formatBookingWhen({ localDate: '2027-03-02', localTime: t });

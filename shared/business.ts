@@ -231,10 +231,14 @@ export function formatFromPrice(cents: number | null): string {
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+/** 'HH:MM' as people say it: '9:00 am'. */
+export function formatClock(hhmm: string): string {
+  const h = Number(hhmm.slice(0, 2));
+  return `${h % 12 === 0 ? 12 : h % 12}:${hhmm.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
+}
+
 // Built by hand so the text is the same on every machine and time zone.
 export function formatBookingWhen(b: Pick<Booking, 'localDate' | 'localTime'>): string {
   const d = new Date(`${b.localDate}T00:00:00Z`);
-  const h = Number(b.localTime.slice(0, 2));
-  const clock = `${h % 12 === 0 ? 12 : h % 12}:${b.localTime.slice(3, 5)} ${h < 12 ? 'am' : 'pm'}`;
-  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} · ${clock}`;
+  return `${WEEKDAYS[d.getUTCDay()]}, ${MONTHS[d.getUTCMonth()]} ${d.getUTCDate()} · ${formatClock(b.localTime)}`;
 }

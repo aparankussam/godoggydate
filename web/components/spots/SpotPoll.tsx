@@ -56,6 +56,7 @@ export default function SpotCard({ uid, spot, info, rank, showType, blocked }: {
           <span className="min-w-0 flex-1">
             {showType && <span className="block text-[12px] font-black uppercase tracking-wide text-brown-mid">{PLACE_CATEGORIES[spot.category]?.label}</span>}
             <span className="block break-words text-[16px] font-black">{name}</span>
+            {!!spot.businessId && <span className="my-0.5 inline-block rounded-full border-2 border-brown bg-gold-light px-2 text-[12px] font-black">Bookable</span>}
             <span className="block break-words text-[13px] font-semibold text-brown-mid">{info ? info.address : 'Apple Maps has no details for this one right now.'}</span>
           </span>
           <span className="flex-none text-[17px] font-black">{scoreLabel(spot)}</span>

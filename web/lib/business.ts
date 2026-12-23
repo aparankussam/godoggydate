@@ -8,8 +8,10 @@ import { doc, onSnapshot } from 'firebase/firestore';
 import type { DocumentData, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
+import { getUserDogProfile, isProfileComplete } from './auth';
+import { getHouseholdDogsForUser } from './household';
 import type { SpotPick } from './spots';
-import type { Business, BusinessStatus } from '../../shared/business';
+import type { Booking, BookingStatus, Business, BusinessStatus } from '../../shared/business';
 import type { PlaceCategory } from '../../shared/places';
 
 function callable<Req, Res>(name: string) {
@@ -64,3 +66,29 @@ export function watchBusiness(businessId: string, next: (b: Business | null) => 
     (snap) => next(snap.exists() ? withId(snap.id, snap.data()) : null),
     (e) => { if ((e as { code?: string }).code === 'permission-denied') next(null); else fail(e); });
 }
+
+// Booking. `bookings` can't be read from a client, so everything goes through these (firebase/functions/src/bookings.ts).
+export type DogBooking = Booking & { businessListed: boolean };
+export interface BookingSlots { date: string; firstDate: string; lastDate: string; times: string[] }
+export interface BookingRequestInput {
+  businessId: string; serviceId: string; teamMemberId: string | null; dogId: string;
+  localDate: string; localTime: string; firstName: string; phone: string; note: string; consent: true;
+}
+type SlotsInput = { businessId: string; serviceId: string; teamMemberId: string | null; date: string | null };
+export const bookingSlots = (input: SlotsInput) => callable<SlotsInput, BookingSlots>('bookingSlots')(input);
+export const requestBooking = (input: BookingRequestInput) => callable<BookingRequestInput, { bookingId: string }>('requestBooking')(input);
+export const dogBookings = (dogId: string, businessId?: string) =>
+  callable<{ dogId: string; businessId: string | null }, { bookings: DogBooking[] }>('dogBookings')({ dogId, businessId: businessId ?? null });
+export const ownerBookingAction = (bookingId: string, action: 'accept' | 'cancel') =>
+  callable<{ bookingId: string; action: 'accept' | 'cancel' }, { status: BookingStatus }>('ownerBookingAction')({ bookingId, action });
+
+/** The dog this account books for: its own finished one, else the first dog of a household it is in. */
+export async function bookingDogFor(uid: string): Promise<{ dogId: string; name: string } | null> {
+  const own = await getUserDogProfile(uid);
+  if (own && isProfileComplete(own)) return { dogId: uid, name: own.name };
+  const [first] = await getHouseholdDogsForUser(uid);
+  return first ? { dogId: first.dogId, name: first.profile.name } : null;
+}
+
+/** Booking times are the business's own clock; screens say so when this device is somewhere else. */
+export const otherZone = (timeZone: string) => Intl.DateTimeFormat().resolvedOptions().timeZone !== timeZone;
