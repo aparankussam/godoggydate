@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Linking, StyleSheet, Text, View } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { StatusBar } from 'expo-status-bar';
@@ -62,6 +62,11 @@ function PushBootstrap() {
 
   useEffect(() => {
     return addNotificationTapListener((route) => {
+      // The business's and founder's pages are on the website: open them at once, finished profile or not.
+      if (route.startsWith('https://')) {
+        Linking.openURL(route).catch(() => Alert.alert('Could not open link', 'Please try again in a moment.'));
+        return;
+      }
       if (readyRef.current) {
         pendingRoute.current = route;
         flush();

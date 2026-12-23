@@ -1,4 +1,4 @@
-import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, Image, Linking, Modal, Pressable, RefreshControl, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { collection, doc, getDoc, onSnapshot } from 'firebase/firestore';
@@ -31,6 +31,8 @@ import { getFirebase } from '../../lib/firebase';
 import { replayTour } from '../../lib/tour';
 import { useTourScroll, useTourTarget } from '../../lib/tourTargets';
 import RemindersSection from '../../components/RemindersSection';
+import DogBookings from '../../components/DogBookings';
+import { reloadBookings } from '../../lib/useDogBookings';
 import LostDogCard from '../../components/LostDogCard';
 import HouseholdSection from '../../components/HouseholdSection';
 import PushPermissionCard from '../../components/PushPermissionCard';
@@ -133,6 +135,7 @@ export default function ProfileTab() {
   // each render so the focus-effect teardown can read it without unstable deps.
   const coverResetRef = useRef(0);
   const handoffRef = useRef<View>(null);
+  const [refreshing, setRefreshing] = useState(false);
   // Lets an upsell nudge scroll straight to the Pro card.
   const scrollRef = useRef<ScrollView>(null);
   const tourScroll = useTourScroll('profile', scrollRef);
@@ -267,6 +270,13 @@ export default function ProfileTab() {
     })();
     return () => { cancelled = true; };
   }, [user, bestFriendMatchId]);
+
+  /** Pull to refresh: a business may have answered since this screen was read. */
+  async function refresh() {
+    setRefreshing(true);
+    await Promise.all([reloadBookings(), refreshProfile()]).catch(() => {});
+    setRefreshing(false);
+  }
 
   function openEditor(section?: ProfileEditorSection) {
     setEditSection(section);
@@ -507,6 +517,8 @@ export default function ProfileTab() {
         // keep the focused box above the keyboard on iOS.
         keyboardShouldPersistTaps="handled"
         automaticallyAdjustKeyboardInsets
+        // Always there: adding it for one section only would remount the page on iOS.
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void refresh()} tintColor={colors.ink} />}
       >
         <View style={[styles.titleRow, styles.headerRow]}>
           <Text style={styles.title}>Pupfile</Text>
@@ -738,6 +750,7 @@ export default function ProfileTab() {
         {section === 'dates' && (
           <>
             <PushPermissionCard />
+            <DogBookings dogId={user.uid} />
             <RemindersSection
               dogId={user.uid}
               reminders={reminders}

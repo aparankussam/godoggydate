@@ -8,7 +8,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, SafeAreaView, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { router, useLocalSearchParams } from 'expo-router';
 import { colors, fonts } from '../../constants/theme';
-import { BackHeader, Gingham, Heading, Paper, PaperButton, Slip, type } from '../../components/pack/kit';
+import { BackHeader, Gingham, Heading, Paper, PaperButton, PinkButton, Slip, type } from '../../components/pack/kit';
 import HowlList from '../../components/spots/HowlList';
 import Sheet from '../../components/spots/Sheet';
 import SpotMap from '../../components/spots/SpotMap';
@@ -72,6 +72,7 @@ export default function PlaceScreen() {
 
   const park = data?.park;
   const place = data?.place;
+  const businessId = data?.spot.businessId;
   return (
     <SafeAreaView style={styles.safe}>
       <Gingham />
@@ -111,6 +112,7 @@ export default function PlaceScreen() {
                 onPress={() => Linking.openURL(directionsUrl(data.spot.placeIds[0], `${place.lat},${place.lng}`)).catch(() => Alert.alert('Apple Maps didn’t open', 'Please try again.'))}
               />
             )}
+            {!!businessId && <PinkButton label="Book" onPress={() => router.push({ pathname: '/business/[id]', params: { id: businessId } })} />}
 
             <HowlList
               spotId={id} version={version} uid={uid} blocked={data.blocked} canTalk={profileComplete}

@@ -3,7 +3,7 @@
 // form and list live in shared/reminderForm.ts.
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Animated, Pressable, Share, StyleSheet, Text, TextInput, View } from 'react-native';
-import DatePickButton from './DatePickButton';
+import DatePickButton, { fromUsDate, toUsDate } from './DatePickButton';
 import { colors, fonts, radius, secondaryButton } from '../constants/theme';
 import { Glyph } from './pack/kit';
 import { REMINDER_PRESETS, completeReminder, createReminder, deleteReminder, updateReminder } from '../lib/reminders';
@@ -60,10 +60,6 @@ const REPEATS: { label: string; repeat: ReminderRepeat | null }[] = [
 const UNITS: RepeatUnit[] = ['day', 'week', 'month', 'year'];
 
 const sameRepeat = (a: ReminderRepeat | null, b: ReminderRepeat | null) => a?.every === b?.every && a?.unit === b?.unit;
-
-// A draft holds YYYY-MM-DD; the picker speaks MM/DD/YYYY.
-const toUsDate = (iso: string) => `${iso.slice(5, 7)}/${iso.slice(8)}/${iso.slice(0, 4)}`;
-const fromUsDate = (us: string) => `${us.slice(6)}-${us.slice(0, 2)}-${us.slice(3, 5)}`;
 
 // The usual ones, offered as one-tap starters (never pre-made: a fake due date could be trusted).
 const QUICK_ADD_TYPES: ReminderType[] = ['heartworm', 'flea_tick', 'rabies', 'vet_visit', 'microchip_check', 'grooming'];
