@@ -162,8 +162,10 @@ export function isFree(busy: BusySpan[], teamIds: string[], teamMemberId: string
   if (teamIds.length === 0) return !busy.some(clash);
   // Nobody named on a booking (made before there was a team): it could be anyone's, so it holds the time for all of them.
   if (busy.some((s) => s.teamMemberId === null && clash(s))) return false;
-  if (teamMemberId !== null) return !busy.some((s) => s.teamMemberId === teamMemberId && clash(s));
-  return teamIds.some((id) => !busy.some((s) => s.teamMemberId === id && clash(s)));
+  const free = teamIds.filter((id) => !busy.some((s) => s.teamMemberId === id && clash(s)));
+  if (teamMemberId !== null && teamIds.includes(teamMemberId) && !free.includes(teamMemberId)) return false;
+  // Someone who has left still has bookings to be done: each one takes one of the people who are free.
+  return free.length > busy.filter((s) => s.teamMemberId !== null && !teamIds.includes(s.teamMemberId) && clash(s)).length;
 }
 
 export function slotTimes(o: { hours: WeekHours; timeZone: string; date: string; minutes: number; teamIds: string[]; teamMemberId: string | null; busy: BusySpan[]; nowMs: number }): string[] {

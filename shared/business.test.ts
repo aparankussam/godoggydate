@@ -14,7 +14,7 @@ registerHooks({
 });
 const {
   bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
-  reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
+  isFree, reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
 
@@ -171,4 +171,14 @@ test('zones that keep the same clock all year are one zone to people', () => {
   assert.equal(sameClock('America/Phoenix', 'America/Denver'), false);
   assert.equal(usTimeZone('America/Indiana/Indianapolis'), 'America/New_York');
   assert.equal(usTimeZone('Europe/London'), 'Europe/London');
+});
+
+test('a booking of someone who has left still takes one of the people who are free', () => {
+  const at = Date.parse('2027-03-01T15:00:00Z');
+  const of = (teamMemberId: string) => ({ teamMemberId, startsAtMs: at, minutes: 60 });
+  assert.equal(isFree([of('gone')], ['a'], null, at, 30), false);
+  assert.equal(isFree([of('gone')], ['a'], 'a', at, 30), false);
+  assert.equal(isFree([of('gone')], ['a', 'b'], 'b', at, 30), true);
+  assert.equal(isFree([of('gone'), of('a')], ['a', 'b'], 'b', at, 30), false);
+  assert.equal(isFree([of('gone')], ['a', 'b'], 'gone', at, 30), true);   // accepting a time suggested before they left
 });
