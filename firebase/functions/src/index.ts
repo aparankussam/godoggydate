@@ -2671,8 +2671,8 @@ const spotFns = (require('./spots') as typeof import('./spots')).makeSpotFunctio
 export const {
   suggestSpot, spotDetails, voteSpot, editSpotVote, deleteSpotVote, replyToHowl, deleteHowlReply, upvoteHowl, disputeHowl,
 } = spotFns;
-// Businesses sign up and edit their own listing. See ./business.ts
-export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush } =
+// Businesses sign up and edit their own listing; a founder reviews it. See ./business.ts
+export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction } =
   (require('./business') as typeof import('./business')).makeBusinessFunctions({
     db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert,
     managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, () => null),

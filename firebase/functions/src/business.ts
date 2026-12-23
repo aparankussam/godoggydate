@@ -1,7 +1,8 @@
 // Businesses: a pet business signs itself up, sets up its listing and tests its
-// notifications. Every write is here; firestore.rules lets clients write none of
-// these and read only live listings and their own business. A founder reviews
-// each sign-up (a later task); nothing in this file makes a business live.
+// notifications, and a founder reviews it. Every write is here or in
+// ./businessStore; firestore.rules lets clients write none of these and read only
+// live listings and their own business. Only a founder's action makes a
+// business live or takes it off.
 //
 //   businesses/{id}                  the listing, `pending` until a founder approves it; holds no account id
 //   businesses/{id}/private/signup   who signed up: { uid, name, role, createdAtMs }
@@ -17,10 +18,12 @@ import * as functions from 'firebase-functions';
 import {
   BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, isPhone, validateHours, validateServices, validateTeam,
 } from './businessRules';
-import type { Business } from './businessRules';
+import type { Booking, Business, BusinessStatus } from './businessRules';
+import { managersOf, suspendBusiness } from './businessStore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isSafeDocId } from './moderation';
 import { pushDayKey } from './notifyLimit';
+import { placeCityKey } from './placeKeys';
 import type { PlaceCategory } from './placeKeys';
 import { isTimeZone } from './reminderSchedule';
 import type { SpotDeps } from './spots';
@@ -33,6 +36,15 @@ export type BusinessQuota = 'businessSignups' | 'slotLookups' | 'testPushes' | '
 const LIMIT_MESSAGE = 'You’ve reached today’s limit for that. Try again tomorrow.';
 const NOT_FOUND = 'We couldn’t find that business.';
 const FIXED = 'Your business name, city and state can’t be changed here once you’re listed. Ask GoDoggyDate to change them.';
+/** The status each founder action starts from; from any other it is refused. */
+const ACTION_FROM = new Map<unknown, BusinessStatus>([['approve', 'pending'], ['reject', 'pending'], ['suspend', 'live'], ['restore', 'suspended']]);
+const moved = () => new HttpsError('failed-precondition', 'That listing has changed. Refresh and try again.');
+
+export interface AdminBusiness { business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean }
+export interface WaitingRequest {
+  bookingId: string; businessId: string; businessName: string; businessPhone: string;
+  dogName: string; serviceName: string; localDate: string; localTime: string; createdAtMs: number;
+}
 
 export interface BusinessDeps {
   db: FirebaseFirestore.Firestore;
@@ -117,7 +129,7 @@ function cleanPhone(value: unknown): string {
 }
 
 export function makeBusinessFunctions(deps: BusinessDeps) {
-  const { db, verifyPlace, sendPushToUser, sendOpsAlert } = deps;
+  const { db, verifyPlace, linkSpot, sendPushToUser, sendOpsAlert } = deps;
   const now = deps.now ?? Date.now;
   const secrets = [...(deps.appleSecrets ?? []), ...(deps.opsSecrets ?? [])].map((s) => s.name);
 
@@ -138,6 +150,12 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
   /** A notification that may fail without failing the call it follows: the business is already saved. */
   async function bestEffort(what: string, send: () => Promise<unknown>) {
     try { await send(); } catch (error) { console.error(`${what} failed`, { error: (error as Error).message }); }
+  }
+
+  /** Whether sendPushToUser has anywhere to send: with no token it returns quietly. */
+  async function hasPushDevice(uid: string): Promise<boolean> {
+    const tokens = (await db.doc(`users/${uid}/private/push`).get()).data();
+    return [tokens?.expoPushTokens, tokens?.fcmWebTokens].some((t) => Array.isArray(t) && t.some(Boolean));
   }
 
   /** Tells every founder, and the ops channel, about a listing waiting for review. */
@@ -259,9 +277,8 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const uid = requireUid(context);
     const [manager, founder] = await Promise.all([db.doc(`businessManagers/${uid}`).get(), db.doc(`admins/${uid}`).get()]);
     if (!manager.exists && !founder.exists) throw new HttpsError('permission-denied', 'Only a business or GoDoggyDate can send a test notification.');
-    // sendPushToUser returns quietly when there is no token document, which would answer "Sent." for nothing; checked before the limit is spent.
-    const tokens = (await db.doc(`users/${uid}/private/push`).get()).data();
-    if (![tokens?.expoPushTokens, tokens?.fcmWebTokens].some((t) => Array.isArray(t) && t.some(Boolean))) {
+    // Checked before the limit is spent, so "Sent." is never said for nothing.
+    if (!(await hasPushDevice(uid))) {
       throw new HttpsError('failed-precondition', 'No device on this account has notifications turned on. Turn them on here first.');
     }
     await claimDaily(db, uid, 'testPushes', BUSINESS_LIMITS.testPushesPerDay, now());
@@ -275,5 +292,115 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     return { ok: true };
   });
 
-  return { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush };
+  async function requireFounder(context: functions.https.CallableContext): Promise<void> {
+    const uid = requireUid(context);
+    if (!(await db.doc(`admins/${uid}`).get()).exists) throw new HttpsError('permission-denied', 'Only GoDoggyDate can do that.');
+  }
+
+  const adminBusinesses = functions.https.onCall(async (_data, context) => {
+    await requireFounder(context);
+    // shortcut: reads every listing and every waiting request at once; page them when there are hundreds.
+    const [listings, pointers, requested] = await Promise.all([
+      db.collection('businesses').where('status', 'in', ['pending', 'live', 'suspended']).get(),
+      db.collection('businessManagers').get(),
+      db.collection('bookings').where('status', '==', 'requested').get(),
+    ]);
+    const managerOf = new Map(pointers.docs.map((p) => [p.get('businessId'), p.id]));
+    const rows = await Promise.all(listings.docs.map(async (snap): Promise<AdminBusiness> => {
+      const uid = managerOf.get(snap.id);
+      const [signup, managerEmail, notificationsOn] = await Promise.all([
+        snap.ref.collection('private').doc('signup').get(),
+        uid ? deps.managerEmail(uid) : null,
+        uid ? hasPushDevice(uid) : false,
+      ]);
+      return {
+        business: { ...(snap.data() as Omit<Business, 'id'>), id: snap.id },
+        managerName: signup.get('name') ?? '', managerRole: signup.get('role') ?? '', managerEmail, notificationsOn,
+      };
+    }));
+    const withStatus = (status: BusinessStatus) => rows.filter((r) => r.business.status === status);
+    const byName = (a: AdminBusiness, b: AdminBusiness) => a.business.name.localeCompare(b.business.name);
+    const waitingSince = now() - BUSINESS_LIMITS.nudgeAfterHours * 3_600_000;
+    const waiting: WaitingRequest[] = requested.docs
+      .map((snap) => ({ ...(snap.data() as Booking), id: snap.id }))
+      .filter((b) => b.createdAtMs <= waitingSince)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs)
+      .map((b) => ({
+        bookingId: b.id, businessId: b.businessId, businessName: b.businessName, businessPhone: b.businessPhone,
+        dogName: b.dog.name, serviceName: b.serviceName, localDate: b.localDate, localTime: b.localTime, createdAtMs: b.createdAtMs,
+      }));
+    return {
+      pending: withStatus('pending').sort((a, b) => a.business.createdAtMs - b.business.createdAtMs),
+      live: withStatus('live').sort(byName), suspended: withStatus('suspended').sort(byName), waiting,
+    };
+  });
+
+  async function tellManagers(businessId: string, news: { title: string; body: string }) {
+    let managers: string[] = [];
+    await bestEffort('founder action: reading managers', async () => { managers = await managersOf(db, businessId); });
+    await Promise.all(managers.map((uid) => bestEffort('founder action push', () => sendPushToUser(uid, {
+      ...news, data: { type: 'businessBooking', businessId, link: `${SITE}/business/manage` },
+    }))));
+  }
+
+  /** One notification for each owner whose request was cancelled, however many they had. */
+  async function tellCancelled(businessId: string, cancelled: Booking[]) {
+    const onePerOwner = [...new Map(cancelled.map((b) => [b.ownerUid, b])).values()];
+    await Promise.all(onePerOwner.map((b) => bestEffort('cancelled request push', () => sendPushToUser(b.ownerUid, {
+      title: 'Your booking request was cancelled', body: `${b.businessName} isn’t taking bookings on GoDoggyDate right now.`,
+      data: { type: 'booking', businessId, bookingId: b.id, link: `${SITE}/app/business/${businessId}` },
+    }))));
+  }
+
+  /** Live, with its Sniff Spot linked, unless another live business already has that spot. */
+  const goLive = (businessId: string, from: BusinessStatus, spotId: string | null) => db.runTransaction(async (tx) => {
+    const ref = db.doc(`businesses/${businessId}`);
+    if ((await tx.get(ref)).get('status') !== from) throw moved();
+    if (spotId) {
+      const spot = await tx.get(db.doc(`spots/${spotId}`));
+      const holder = spot.get('businessId');
+      if (holder && holder !== businessId && (await tx.get(db.doc(`businesses/${holder}`))).get('status') === 'live') {
+        throw new HttpsError('failed-precondition', 'Another live business already has this Sniff Spot. Suspend it first.');
+      }
+      tx.update(spot.ref, { businessId });
+    }
+    tx.update(ref, { status: 'live', spotId, rejectReason: null, updatedAtMs: now() });
+  });
+
+  const adminBusinessAction = functions.https.onCall(async (data, context) => {
+    await requireFounder(context);
+    const d = asRecord(data);
+    const businessId = requireBusinessId(d.businessId);
+    const action = d.action;
+    const from = ACTION_FROM.get(action);
+    if (!from) throw new HttpsError('invalid-argument', 'Invalid request.');
+    const reason = action === 'reject' ? cleanLine(d.reason, 'a reason', BUSINESS_TEXT.message, false) || null : null;
+    const ref = db.doc(`businesses/${businessId}`);
+    const b = (await ref.get()).data() as Omit<Business, 'id'> | undefined;
+    if (!b) throw new HttpsError('not-found', NOT_FOUND);
+    if (b.status !== from) throw moved();
+
+    const done = (status: BusinessStatus, spotId: string | null = null, spotRemoved = false) => ({ status, spotId, spotRemoved });
+    if (action === 'suspend') {
+      await tellCancelled(businessId, await suspendBusiness(db, businessId, now()));
+      await tellManagers(businessId, { title: 'Your business isn’t listed right now', body: `${b.name} is off GoDoggyDate for now. Contact GoDoggyDate.` });
+      return done('suspended');
+    }
+    if (action === 'reject') {
+      await db.runTransaction(async (tx) => {
+        if ((await tx.get(ref)).get('status') !== from) throw moved();
+        tx.update(ref, { status: 'rejected', rejectReason: reason, updatedAtMs: now() });
+      });
+      await tellManagers(businessId, { title: 'Your listing was sent back', body: reason ?? 'Check your details, then send it again.' });
+      return done('rejected');
+    }
+    // approve and restore are the same way onto the list
+    const link = await linkSpot(b.category, placeCityKey(b.city, b.state), b.placeIds);
+    const spotId = 'removed' in link ? null : link.spotId;
+    await goLive(businessId, from, spotId);
+    await tellManagers(businessId, { title: action === 'approve' ? 'You’re listed' : 'You’re listed again', body: `${b.name} is live on GoDoggyDate.` });
+    return done('live', spotId, spotId === null);
+  });
+
+  return { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction };
 }

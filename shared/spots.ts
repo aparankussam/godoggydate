@@ -26,6 +26,8 @@ export interface Spot {
   score: number;
   /** Votes that said something. Missing on spots saved before it was counted. */
   howls?: number;
+  /** The live business that listed itself here, so its page can offer Book. Only the founder's actions write it. */
+  businessId?: string | null;
   createdAtMs: number;
 }
 
