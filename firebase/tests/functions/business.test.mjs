@@ -81,9 +81,9 @@ const shared = { db: serverDb, now: () => clock.now,
     pushes.push({ uid, ...p });
   },
   sendOpsAlert: async (t) => { alerts.push(t); } };
-const server = { ...makeBusinessFunctions({ ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com`,
-  isActiveUser: async (uid) => !uid.startsWith('gone_') }),
-  ...makeBookingFunctions(shared) };
+const businessDeps = { ...shared, verifyPlace, linkSpot: spotFns.linkBusinessSpot, managerEmail: async (uid) => `${uid}@example.com`,
+  isActiveUser: async (uid) => !uid.startsWith('gone_') };
+const server = { ...makeBusinessFunctions(businessDeps), ...makeBookingFunctions(shared) };
 const refuses = (promise, code, message) => assert.rejects(promise, (e) => {      // message: the exact text, or a pattern
   assert.equal(e.code, code, e.message);
   if (message instanceof RegExp) assert.match(e.message, message); else if (message) assert.equal(e.message, message);
@@ -327,14 +327,113 @@ describe('founder actions', () => {
     await run(f, 'adminBusinessAction', { businessId: id, action: 'restore' }); assert.equal((await read(`spots/${b.spotId}`)).businessId, id);
     assert.equal((await read(`businesses/${id}`)).status, 'live'); assert.equal(told(m), 2);
   });
-  test('the founder list shows who signed up, whether they will hear, and what has waited a day', async () => {
+  test('the founder list shows who signed up, whether they will hear, and each listing’s coming bookings', async () => {
     const f = await founder(); const { m, id } = await newBusiness(); await seed(`users/${m}/private/push`, { fcmWebTokens: ['t'] });
-    await booking('old1', id, { createdAtMs: clock.now - 25 * 3_600_000 }); await booking('new1', id, { createdAtMs: clock.now - 3_600_000 });
-    const got = await run(f, 'adminBusinesses', {}); const row = got.pending.find((p) => p.business.id === id);
+    const [asked, sure, past, off] = ['asked', 'sure', 'past', 'off'].map(fresh);
+    await booking(asked, id, { ownerFirstName: 'Sam', ownerPhone: '555-0177', note: 'Nervous with clippers', createdAtMs: clock.now - 25 * 3_600_000 });
+    await booking(sure, id, { status: 'confirmed', startsAtMs: clock.now + 86_400_000, localDate: '2027-03-02' });
+    await booking(past, id, { status: 'confirmed', startsAtMs: clock.now - 1 }); await booking(off, id, { status: 'cancelled' });
+    const row = (await run(f, 'adminBusinesses', {})).pending.find((p) => p.business.id === id);
     assert.equal(row.managerName, 'Dana'); assert.equal(row.managerRole, 'Owner'); assert.equal(row.managerEmail, `${m}@example.com`); assert.equal(row.notificationsOn, true);
-    assert.ok(got.waiting.some((w) => w.bookingId === 'old1') && !got.waiting.some((w) => w.bookingId === 'new1'));
-    const seen = got.waiting.find((w) => w.bookingId === 'old1');
-    assert.deepEqual(seen, { bookingId: 'old1', businessId: id, businessName: 'Paws Test Grooming', businessPhone: '555-0100', dogName: 'Mochi', serviceName: 'Full groom', localDate: '2027-03-04', localTime: '10:00', createdAtMs: clock.now - 25 * 3_600_000 });
+    // Soonest first, and only the dog, the service, when and the status: what the owner gave the business stays with the business.
+    assert.deepEqual(row.bookings, [
+      { id: sure, dogName: 'Mochi', serviceName: 'Full groom', localDate: '2027-03-02', localTime: '10:00', status: 'confirmed', createdAtMs: clock.now },
+      { id: asked, dogName: 'Mochi', serviceName: 'Full groom', localDate: '2027-03-04', localTime: '10:00', status: 'requested', createdAtMs: clock.now - 25 * 3_600_000 },
+    ]);
+  });
+  test('a sent-back listing stays on the founder’s list until its account is deleted', async () => {
+    const f = await founder(); const { m, id } = await newBusiness(); await run(f, 'adminBusinessAction', { businessId: id, action: 'reject', reason: 'Add your opening hours.' });
+    const sentBack = async () => (await run(f, 'adminBusinesses', {})).rejected.find((r) => r.business.id === id);
+    assert.equal((await sentBack()).business.rejectReason, 'Add your opening hours.');
+    await wipe(m); assert.equal(await sentBack(), undefined);
+  });
+});
+
+describe('founder edits', () => {
+  const NAILS = { id: '', name: 'Nail trim', minutes: 15, priceFromCents: 2000, bookable: true, active: true };
+  const stored = (x) => read(`businesses/${x.id}`);
+  /** Saves as the founder, from the listing as it is now. */
+  const edit = async (x, fields) => run(x.f, 'adminUpdateBusiness', { businessId: x.id, updatedAtMs: (await stored(x)).updatedAtMs, ...fields });
+
+  test('only a founder can, and what is sent is checked like the business’s own', async () => {
+    const x = await live(); const save = { businessId: x.id, updatedAtMs: x.b.updatedAtMs, name: 'Mine Now' };
+    for (const uid of [x.m, fresh('stranger')]) await refuses(run(uid, 'adminUpdateBusiness', save), 'permission-denied');
+    await refuses(server.adminUpdateBusiness.run(save, {}), 'unauthenticated');
+    await refuses(edit(x, { name: BAD_WORD }), 'invalid-argument', CONTENT_FILTER_MESSAGE);
+    for (const bad of [{ name: '' }, { phone: 'call me' }, { state: 'Texas' }, { hours: [] }, { timeZone: 'Mars/Base' }, { category: 'park' }, { category: null }, { services: [{}] }, { team: 'Dana' }]) await refuses(edit(x, bad), 'invalid-argument');
+    await refuses(run(x.f, 'adminUpdateBusiness', { ...save, businessId: 'a/b' }), 'invalid-argument');
+    await refuses(run(x.f, 'adminUpdateBusiness', { ...save, businessId: 'gone' }), 'not-found');
+    assert.deepEqual(await stored(x), x.b);
+  });
+  test('a live listing’s name, city and state can be corrected, and the business is told which fields changed', async () => {
+    const x = await live(); pushes.length = 0; clock.now += 1000;
+    await edit(x, { name: 'Paws Test Vet Clinic', city: 'Newtown', state: 'ok', about: '' });
+    assert.deepEqual(await stored(x), { ...x.b, name: 'Paws Test Vet Clinic', city: 'Newtown', state: 'OK', updatedAtMs: clock.now });
+    // Sniff Spots lists places by city: it is in the new one now, and still has its Book button.
+    const spot = await read(`spots/${x.b.spotId}`); assert.deepEqual(spot.cityKeys, ['testville-tx', 'newtown-ok']); assert.equal(spot.businessId, x.id);
+    assert.deepEqual(pushes.map(({ uid, title, body }) => ({ uid, title, body })), [{ uid: x.m, title: 'GoDoggyDate updated your listing', body: 'Changed: business name, city, state.' }]);
+    assert.equal(told(x.m), 1);
+  });
+  test('saving what was already there tells nobody', async () => {
+    const x = await live(); pushes.length = 0;
+    await edit(x, { name: x.b.name, hours: x.b.hours, services: x.b.services, team: x.b.team });
+    assert.equal(pushes.length, 0); assert.deepEqual((await stored(x)).services, x.b.services);
+  });
+  test('services and team members keep their ids, which bookings point at', async () => {
+    const x = await live(); const [groom, consult] = x.b.services;
+    await edit(x, { services: [{ ...groom, priceFromCents: 8000 }, consult, NAILS], team: x.b.team.slice(0, 1) });
+    const b = await stored(x); assert.deepEqual(b.services.slice(0, 2), [{ ...groom, priceFromCents: 8000 }, consult]);
+    assert.equal(b.services[2].name, 'Nail trim'); assert.ok(b.services[2].id); assert.deepEqual(b.team, x.b.team.slice(0, 1));
+  });
+  test('a save from an old copy of the listing is refused, so it can’t undo what the business just added', async () => {
+    const x = await live(); clock.now += 1000; await run(x.m, 'updateBusiness', { businessId: x.id, services: [...x.b.services, NAILS] });
+    const after = await stored(x); const old = { businessId: x.id, services: x.b.services, city: 'Newtown' };
+    for (const stamp of [{ updatedAtMs: x.b.updatedAtMs }, {}]) await refuses(run(x.f, 'adminUpdateBusiness', { ...old, ...stamp }), 'failed-precondition', /changed while you had it open/);
+    assert.deepEqual(await stored(x), after); assert.deepEqual((await read(`spots/${x.b.spotId}`)).cityKeys, ['testville-tx']);
+  });
+  test('so is one the business’s own save overtakes', async () => {
+    const x = await live(); const { adminUpdateBusiness } = makeBusinessFunctions({ ...businessDeps, linkSpot: async (...spot) => {
+      clock.now += 1000; await run(x.m, 'updateBusiness', { businessId: x.id, phone: '555-0199' }); return spotFns.linkBusinessSpot(...spot);
+    } });
+    await refuses(adminUpdateBusiness.run({ businessId: x.id, updatedAtMs: x.b.updatedAtMs, city: 'Newtown', phone: '555-0111' }, as(x.f)), 'failed-precondition');
+    const b = await stored(x); assert.equal(b.phone, '555-0199'); assert.equal(b.city, 'Testville');
+  });
+  test('when Sniff Spots can’t take the new city, nothing is saved', async () => {
+    const x = await live(); const { adminUpdateBusiness } = makeBusinessFunctions({ ...businessDeps, linkSpot: async () => { throw new Error('spots are down'); } });
+    await assert.rejects(adminUpdateBusiness.run({ businessId: x.id, updatedAtMs: x.b.updatedAtMs, city: 'Newtown' }, as(x.f)), /spots are down/);
+    assert.deepEqual(await stored(x), x.b);
+  });
+  test('a place taken down from Sniff Spots can still have its city corrected', async () => {
+    const placeId = place(); await seed(`spotAliases/groomer__${placeId}`, { removed: true }); const x = await live({ placeId });
+    await edit(x, { city: 'Newtown' }); const b = await stored(x); assert.equal(b.city, 'Newtown'); assert.equal(b.spotId, null);
+  });
+  test('the kind of business can change until the listing is live, and while it is suspended', async () => {
+    const f = await founder(); const x = { ...await newBusiness(), f };
+    await edit(x, { category: 'vet' }); await approve(f, x.id);
+    const first = (await stored(x)).spotId; assert.equal((await read(`spots/${first}`)).category, 'vet');
+    await refuses(edit(x, { category: 'groomer' }), 'failed-precondition', /Suspend/); await edit(x, { category: 'vet', about: 'Same kind as before.' });
+    await suspend(x); await edit(x, { category: 'groomer' }); await restore(x);
+    const { spotId } = await stored(x); assert.equal((await read(`spots/${spotId}`)).category, 'groomer'); assert.equal((await read(`spots/${spotId}`)).businessId, x.id);
+    assert.equal((await read(`spots/${first}`)).businessId, null);
+  });
+  test('an edit landing while a listing is brought back stops that, so it never goes live on the wrong spot', async () => {
+    const x = await live(); await suspend(x);
+    const { adminBusinessAction } = makeBusinessFunctions({ ...businessDeps, linkSpot: async (...spot) => {
+      clock.now += 1000; await edit(x, { category: 'vet', city: 'Newtown' }); return spotFns.linkBusinessSpot(...spot);
+    } });
+    await refuses(adminBusinessAction.run({ businessId: x.id, action: 'restore' }, as(x.f)), 'failed-precondition');
+    assert.equal((await stored(x)).status, 'suspended'); await restore(x);
+    const { status, spotId } = await stored(x); const spot = await read(`spots/${spotId}`);
+    assert.deepEqual([status, spot.category, spot.cityKeys, spot.businessId], ['live', 'vet', ['newtown-tx'], x.id]);
+  });
+  test('the business’s own page keeps its locks, even for a founder who runs the business', async () => {
+    const x = await live(); await seed(`admins/${x.m}`, { grantedAtMs: 1 });
+    for (const locked of [{ name: 'New Name' }, { city: 'Newtown' }, { state: 'OK' }]) await refuses(run(x.m, 'updateBusiness', { businessId: x.id, ...locked }), 'failed-precondition');
+    await run(x.m, 'updateBusiness', { businessId: x.id, category: 'vet' }); assert.equal((await stored(x)).category, 'groomer');
+  });
+  test('a notification that fails does not fail the save', async () => {
+    const x = await live(); failNextPush.on = true; await edit(x, { phone: '555-0199' });
+    assert.equal(failNextPush.on, false); assert.equal((await stored(x)).phone, '555-0199');
   });
 });
 

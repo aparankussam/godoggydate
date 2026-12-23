@@ -221,6 +221,13 @@ export function sweepAction(b: Pick<Booking, 'status' | 'createdAtMs' | 'expires
   return null;
 }
 
+/** Requests the business has left for a day or more: how many, and how many hours the oldest has waited. */
+export function lateRequests(bookings: Pick<Booking, 'status' | 'createdAtMs'>[], nowMs: number): { count: number; hours: number } {
+  const waits = bookings.filter((b) => b.status === 'requested').map((b) => Math.floor((nowMs - b.createdAtMs) / HOUR_MS))
+    .filter((hours) => hours >= BUSINESS_LIMITS.nudgeAfterHours);
+  return { count: waits.length, hours: Math.max(0, ...waits) };
+}
+
 export function reminderTypeFor(category: PlaceCategory): 'grooming' | 'vet_visit' | 'custom' {
   return category === 'groomer' ? 'grooming' : category === 'vet' ? 'vet_visit' : 'custom';
 }

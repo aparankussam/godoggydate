@@ -14,7 +14,7 @@ registerHooks({
 });
 const {
   bookingWindow, BUSINESS_CATEGORIES, isLocalDate, isPhone, expiryMs, formatBookingWhen, formatClock, formatFromPrice, isBusinessCategory, nextBookingStatus,
-  isFree, reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
+  isFree, lateRequests, reminderTypeFor, slotTimes, startMs, sweepAction, timeZoneChoices, timeZoneName, sameClock, usTimeZone, validateHours, validateServices, validateTeam,
 } = await import('./business.ts');
 const { PLACE_CATEGORY_KEYS } = await import('./places.ts');
 
@@ -181,4 +181,10 @@ test('a booking of someone who has left still takes one of the people who are fr
   assert.equal(isFree([of('gone')], ['a', 'b'], 'b', at, 30), true);
   assert.equal(isFree([of('gone'), of('a')], ['a', 'b'], 'b', at, 30), false);
   assert.equal(isFree([of('gone')], ['a', 'b'], 'gone', at, 30), true);   // accepting a time suggested before they left
+});
+
+test('a request is late from its 24th hour, and nothing but a request is', () => {
+  const at = (hours: number, status = 'requested') => ({ status, createdAtMs: NOW - hours * 3_600_000 });
+  assert.deepEqual(lateRequests([at(23.9), at(24), at(30.5), at(40, 'confirmed'), at(40, 'proposed')], NOW), { count: 2, hours: 30 });
+  assert.deepEqual(lateRequests([at(1)], NOW), { count: 0, hours: 0 });
 });
