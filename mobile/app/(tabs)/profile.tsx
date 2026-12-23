@@ -45,7 +45,8 @@ import { playdateSafetyUrl, webUrl } from '../../lib/webLinks';
 import type { Reminder } from '../../../shared/types';
 import { FOUNDING_FREE_SPOTS, foundingBadgeLabel } from '../../../shared/founding';
 import { computeDogtype } from '../../../shared/dogtype';
-import { dogAboutText, dogSummaryLine, showsMeetAgain } from '../../../shared/dogLabels';
+import { dogAboutText, dogAgeLabel, dogSummaryLine, showsMeetAgain } from '../../../shared/dogLabels';
+import { isAppReviewId } from '../../../shared/appReview';
 import LostDogButton, { LostSirenHint } from '../../components/LostDogButton';
 import EmergencyCard from '../../components/EmergencyCard';
 import { setMemorial } from '../../lib/profile';
@@ -451,6 +452,12 @@ export default function ProfileTab() {
               setSaving(true);
               await saveProfile(nextProfile);
               closeEditor();
+              // Open on the cover the form just saved, not the photo shown before the edit.
+              photoInit.current = false;
+              // session.tsx keeps the demo dog in its demo town; say so instead of dropping the change quietly.
+              if (profile && isAppReviewId(user.uid) && (nextProfile.city ?? '') !== (profile.city ?? '')) {
+                Alert.alert('Demo account', `The demo dog stays in ${profile.city}, so the city wasn’t changed.`);
+              }
               // The form wrote its own cover pick and crop; drop any older
               // optimistic value so the saved one shows.
               setOptimisticCover(null);
@@ -889,7 +896,7 @@ export default function ProfileTab() {
           coverIndex={sheetCoverIndex}
           focus={savedCoverFocus}
           dogName={profile.name?.trim() || 'your dog'}
-          caption={[profile.breed, profile.age].filter(Boolean).join(' · ')}
+          caption={[profile.breed, dogAgeLabel(profile.age)].filter(Boolean).join(' · ')}
           saving={savingCover}
           onCancel={() => setCoverSheetOpen(false)}
           onSave={handleSaveCoverCrop}

@@ -10,6 +10,7 @@ import { getHeroPhoto, resolveHeroIndex, getHeroFocus } from '../lib/photos';
 import { breedConfidencePhrase } from '../lib/vibeCheck';
 import { FOUNDING_PACK_SIZE } from '../../shared/utils/stripe';
 import { temperamentLabel } from '../../shared/temperament';
+import { dogAgeLabel } from '../../shared/dogLabels';
 import ShareLogo from './ShareLogo';
 
 interface Props {
@@ -109,7 +110,7 @@ export default function DogTradingCard({ profile, innerRef }: Props) {
         )}
         <h3 className="font-display text-4xl text-white leading-tight">{profile.name}</h3>
         <p className="mt-1 text-white/85 text-sm font-semibold">
-          {[profile.breed, profile.age && profile.age.charAt(0).toUpperCase() + profile.age.slice(1), sizeLabel(profile.size)].filter(Boolean).join(' · ')}
+          {[profile.breed, dogAgeLabel(profile.age), sizeLabel(profile.size)].filter(Boolean).join(' · ')}
         </p>
         <p className="mt-0.5 text-white/65 text-xs">{locationLabel(profile)}</p>
         {/* Mutt Meter — the breed guess Vibe Check already makes, framed

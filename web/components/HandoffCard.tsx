@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { formatUsDate, reminderDueLabel } from '../../shared/dates';
+import { getVaccinationStatus } from '../../shared/profile';
 import { CARE_NOTE_FIELDS, type CareNotes } from '../../shared/careNotes';
 import { useCareNotes } from '../lib/careNotes';
 // web/components/HandoffCard.tsx
@@ -165,6 +166,7 @@ export default function HandoffCard({ profile, reminders = [], innerRef }: Props
   // reachable outcome rather than a missing value silently printing as
   // "not vaccinated" on a sheet a stranger will act on.
   const vaccinated = (profile as { vaccinated?: boolean | null }).vaccinated ?? null;
+  const rabies = getVaccinationStatus(profile);
 
   const identity = [
     profile.breed,
@@ -257,9 +259,16 @@ export default function HandoffCard({ profile, reminders = [], innerRef }: Props
                 Ask before any contact with other dogs.
               </p>
             </div>
-          ) : vaccinated === true ? (
+          ) : rabies.tone === 'expired' ? (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2.5">
+              <p className="text-[14px] font-bold text-red-700">{rabies.label}</p>
+              <p className="mt-0.5 text-[13px] leading-relaxed text-red-700/80">
+                Ask for current paperwork before any contact with other dogs.
+              </p>
+            </div>
+          ) : rabies.tone === 'dated' || vaccinated === true ? (
             <div className="rounded-xl border-2 border-brown bg-paper px-3 py-2.5">
-              <p className="text-[14px] font-bold text-brown">Owner marked: vaccinated</p>
+              <p className="text-[14px] font-bold text-brown">{rabies.tone === 'dated' ? rabies.label : 'Owner marked: vaccinated'}</p>
               <p className="mt-0.5 text-[13px] leading-relaxed text-brown-light">
                 Self-reported. No record was checked — ask for paperwork if you need it.
               </p>

@@ -287,7 +287,8 @@ export function buildExcuseNote(input: ExcuseInput): ExcuseNote {
     department,
     refNo,
     salutation: 'To Whom It May Concern,',
-    body: reason.body({ dog, owner, event }),
+    // "my human" stands in for a missing name, and some reasons open a sentence with it.
+    body: reason.body({ dog, owner, event }).replace(/(^|\. )my human/g, '$1My human'),
     supporting,
     closing,
     signoff,

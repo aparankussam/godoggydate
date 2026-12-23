@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { dogAboutText, dogSizeLabel, dogSummaryLine, showsMeetAgain } from './dogLabels.ts';
+import { dogAboutText, dogAgeLabel, dogSizeLabel, dogSummaryLine, showsMeetAgain } from './dogLabels.ts';
 
 test('size and sex are spelled out, so M never reads as a size', () => {
   assert.equal(dogSummaryLine({ breed: 'Dachshund', age: 'puppy', size: 'S', sex: 'M' }), 'Dachshund · Puppy · Small · Male');
@@ -22,4 +22,9 @@ test('About text: the owner words win, the AI line fills in, blank stays blank',
   // The AI Vibe Check line never stands in for it.
   assert.equal(dogAboutText({ bio: '  ', ai: { vibeCheck: { bio: 'AI line' } } } as { bio: string }), '');
   assert.equal(dogAboutText({ bio: null }), '');
+});
+
+test('age is read capitalised', () => {
+  assert.equal(dogAgeLabel('adult'), 'Adult');
+  assert.equal(dogAgeLabel(undefined), undefined);
 });

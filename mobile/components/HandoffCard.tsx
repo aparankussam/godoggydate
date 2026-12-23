@@ -22,6 +22,7 @@ import { focusForPhoto, resolveHeroIndex } from '../lib/coverPhoto';
 import { CoverImage } from './CoverPhotoEditor';
 import type { Reminder } from '../../shared/types';
 import { formatUsDate, reminderDueLabel } from '../../shared/dates';
+import { getVaccinationStatus } from '../../shared/profile';
 import BrandLogo from './BrandLogo';
 import { PaperButton, PinkButton } from './pack/kit';
 import { CARE_NOTE_FIELDS, type CareNotes } from '../../shared/careNotes';
@@ -160,6 +161,7 @@ const HandoffCard = forwardRef<View, Props>(function HandoffCard({ profile, remi
   // missing value silently printing as "not vaccinated" on a sheet a stranger
   // will act on.
   const vaccinated = profile.vaccinated ?? null;
+  const rabies = getVaccinationStatus(profile);
 
   const identity = [
     profile.breed,
@@ -232,9 +234,14 @@ const HandoffCard = forwardRef<View, Props>(function HandoffCard({ profile, remi
               <Text style={[styles.vaxTitle, styles.vaxNoText]}>Owner marked: NOT vaccinated</Text>
               <Text style={[styles.vaxSub, styles.vaxNoSub]}>Ask before any contact with other dogs.</Text>
             </View>
-          ) : vaccinated === true ? (
+          ) : rabies.tone === 'expired' ? (
+            <View style={[styles.vaxBox, styles.vaxNo]}>
+              <Text style={[styles.vaxTitle, styles.vaxNoText]}>{rabies.label}</Text>
+              <Text style={[styles.vaxSub, styles.vaxNoSub]}>Ask for current paperwork before any contact with other dogs.</Text>
+            </View>
+          ) : rabies.tone === 'dated' || vaccinated === true ? (
             <View style={[styles.vaxBox, styles.vaxYes]}>
-              <Text style={styles.vaxTitle}>Owner marked: vaccinated</Text>
+              <Text style={styles.vaxTitle}>{rabies.tone === 'dated' ? rabies.label : 'Owner marked: vaccinated'}</Text>
               <Text style={styles.vaxSub}>
                 Self-reported. No record was checked — ask for paperwork if you need it.
               </Text>

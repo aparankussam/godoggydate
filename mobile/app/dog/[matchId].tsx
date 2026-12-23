@@ -28,6 +28,7 @@ import { PrimaryButton, SkyBackground, StickerDog, Tape } from '../../components
 import { colors, fonts } from '../../constants/theme';
 import type { SavedDogProfile } from '../../lib/profile';
 import { foundingBadgeLabel } from '../../../shared/founding';
+import { dogAgeLabel, dogSizeLabel } from '../../../shared/dogLabels';
 import { uniqueTemperament, sentenceCase } from '../../../shared/temperament';
 
 // Mirrors mobile/components/SwipeCard.tsx's heroIndexFor — the photo this
@@ -246,7 +247,7 @@ export default function MatchedDogProfileScreen() {
 
           <Text style={styles.name}>{profile.name}</Text>
           <Text style={styles.meta}>
-            {[profile.breed, profile.age, profile.size, profile.location].filter(Boolean).join(' · ')}
+            {[profile.breed, dogAgeLabel(profile.age), dogSizeLabel(profile.size), profile.location].filter(Boolean).join(' · ')}
           </Text>
           {typeof profile.foundingPackNumber === 'number' && (
             <View style={styles.foundingBadge}>

@@ -465,7 +465,7 @@ export default function RemindersSection({ dogId, reminders, dogName, memorial }
                 key={p.type}
                 label={`+ ${p.label}`}
                 dashed
-                accessibilityLabel={`Add a ${p.label} reminder`}
+                accessibilityLabel={`Add reminder: ${p.label}`}
                 onPress={() => openForm(newDraft(p), null, true)}
               />
             ))}

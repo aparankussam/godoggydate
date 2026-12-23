@@ -461,7 +461,7 @@ export default function PackDayScreen() {
         </Paper>}
 
         {event.foundingHost && !cancelled && (
-          <Slip icon="star">Founding Host: this is their first Pack Day.</Slip>
+          <Slip icon="star">Founding Host: this is {isHost ? 'your' : 'their'} first Pack Day.</Slip>
         )}
 
         {/* ── Check-in ─────────────────────────────────────────────────── */}

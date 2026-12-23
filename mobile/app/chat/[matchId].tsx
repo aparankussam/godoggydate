@@ -57,6 +57,7 @@ import {
   parseIsoDate,
   parseIsoTime,
   playdatePhase,
+  resolvePlaydate,
   playdateStartMs,
   toIsoDate,
   toIsoTime,
@@ -892,20 +893,28 @@ export default function ChatScreen() {
   const confirmedActions = (p: PlaydateDetails, sentAt: number) => {
     if (playdatePhase(p, now, sentAt) !== 'upcoming') return null;
     const pink = playdateKey(p) === pinkPlaydateKey;
+    // "I'm here" sends at one tap, so it is only offered on the day itself.
+    const today = resolvePlaydate(p, sentAt)?.day.toDateString() === new Date(now).toDateString();
     return (
       <>
-        {pink ? (
+        {today && (pink ? (
           <TicketPink label="I’m here" onPress={() => void handleSend('I’m here! 🐾')} disabled={sending} />
         ) : (
           <TicketCream label="I’m here" icon="paw" onPress={() => void handleSend('I’m here! 🐾')} disabled={sending} />
+        ))}
+        {today && (
+          <TicketCream
+            label="Running late"
+            icon="clock"
+            onPress={() => void handleSend('Running a few minutes late. See you soon! ⏰')}
+            disabled={sending}
+          />
         )}
-        <TicketCream
-          label="Running late"
-          icon="clock"
-          onPress={() => void handleSend('Running a few minutes late. See you soon! ⏰')}
-          disabled={sending}
-        />
-        <TicketCream label="Save the date" icon="calendar" onPress={() => void handleSaveTheDate(p)} />
+        {pink && !today ? (
+          <TicketPink label="Save the date" onPress={() => void handleSaveTheDate(p)} />
+        ) : (
+          <TicketCream label="Save the date" icon="calendar" onPress={() => void handleSaveTheDate(p)} />
+        )}
       </>
     );
   };
