@@ -115,7 +115,7 @@ Limits:
 
 Who can read:
 - A signed-in user may read a business that is `live`, or one they manage (their `businessManagers/{uid}` document names it).
-- A booking is readable by the owner who made it, the dog's household members, and the business's manager. Nobody else.
+- A booking is readable by the owner who made it, the dog's household members, and the business's manager. Nobody else, except that a founder sees the dog's name, service, time and status of coming ones ([admin page](2026-12-23-admin-businesses-design.md)).
 - How that access is expressed (rules or a callable) is the builder's choice. The outcome is fixed.
 
 ### 2 · Business corner (website, outside `/app`)

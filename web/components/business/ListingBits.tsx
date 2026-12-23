@@ -2,13 +2,14 @@
 // A business's phone link and opening hours, shared by the booking screen and
 // the public page. No 'use client', so a server page can render them too.
 
+import type { ReactNode } from 'react';
 import { formatClock } from '../../../shared/business';
 import type { WeekHours } from '../../../shared/business';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
-export function PhoneLink({ phone, className }: { phone: string; className?: string }) {
-  return <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={className}>{phone}</a>;
+export function PhoneLink({ phone, className, children = phone }: { phone: string; className?: string; children?: ReactNode }) {
+  return <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className={className}>{children}</a>;
 }
 
 /** Days with no times set read "Closed"; a week with none at all says the hours aren't listed. */

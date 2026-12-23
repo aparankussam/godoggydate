@@ -31,15 +31,18 @@ export const updateBusiness = (input: UpdateBusinessInput) => callable<UpdateBus
 export const resubmitBusiness = (businessId: string) => callable<{ businessId: string }, { ok: true }>('resubmitBusiness')({ businessId });
 export const sendBusinessTestPush = () => callable<Record<string, never>, { ok: true }>('sendBusinessTestPush')({});
 
-// The founder's page; the server checks admins/{uid} on both calls (firebase/functions/src/business.ts).
-export interface AdminBusiness { business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean }
-export interface WaitingRequest {
-  bookingId: string; businessId: string; businessName: string; businessPhone: string;
-  dogName: string; serviceName: string; localDate: string; localTime: string; createdAtMs: number;
+// The founder's page; the server checks admins/{uid} on every call (firebase/functions/src/business.ts).
+/** A coming booking. The owner's name, phone and note are for the business only, so they never come here. */
+export type AdminBooking = Pick<Booking, 'id' | 'serviceName' | 'localDate' | 'localTime' | 'status' | 'createdAtMs'> & { dogName: string };
+export interface AdminBusiness {
+  business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean; bookings: AdminBooking[];
 }
-export interface AdminList { pending: AdminBusiness[]; live: AdminBusiness[]; suspended: AdminBusiness[]; waiting: WaitingRequest[] }
+export type AdminList = Record<BusinessStatus, AdminBusiness[]>;
 export type AdminAction = 'approve' | 'reject' | 'suspend' | 'restore';
 export const adminBusinesses = () => callable<Record<string, never>, AdminList>('adminBusinesses')({});
+/** `updatedAtMs` is the listing the founder is looking at: the server refuses the save if it has changed since. */
+export type AdminUpdateInput = UpdateBusinessInput & { updatedAtMs: number; category?: PlaceCategory };
+export const adminUpdateBusiness = (input: AdminUpdateInput) => callable<AdminUpdateInput, { ok: true }>('adminUpdateBusiness')(input);
 export const adminBusinessAction = (businessId: string, action: AdminAction, updatedAtMs: number, reason?: string) =>
   callable<{ businessId: string; action: AdminAction; updatedAtMs: number; reason?: string }, { status: BusinessStatus; spotId: string | null; spotRemoved: boolean }>('adminBusinessAction')({ businessId, action, updatedAtMs, reason });
 

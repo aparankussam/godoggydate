@@ -1,5 +1,5 @@
 // Businesses: a pet business signs itself up, sets up its listing and tests its
-// notifications, and a founder reviews it. Every write is here or in
+// notifications, and a founder reviews it and can correct it. Every write is here or in
 // ./businessStore; firestore.rules lets clients write none of these and read only
 // live listings and their own business. Only a founder's action makes a
 // business live or takes it off.
@@ -14,11 +14,12 @@
 // phone, city and state are what the business typed.
 
 import { randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import * as functions from 'firebase-functions';
 import {
-  BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, isPhone, validateHours, validateServices, validateTeam,
+  BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, isOpenStatus, isPhone, validateHours, validateServices, validateTeam,
 } from './businessRules';
-import type { Booking, Business, BusinessStatus } from './businessRules';
+import type { Booking, BookingStatus, Business, BusinessStatus } from './businessRules';
 import { cancelledNotices, managersOf, suspendBusiness } from './businessStore';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
 import { isSafeDocId } from './moderation';
@@ -36,14 +37,20 @@ export type BusinessQuota = 'businessSignups' | 'slotLookups' | 'testPushes' | '
 const LIMIT_MESSAGE = 'You’ve reached today’s limit for that. Try again tomorrow.';
 export const NOT_FOUND = 'We couldn’t find that business.';
 const FIXED = 'Your business name, city and state can’t be changed here once you’re listed. Ask GoDoggyDate to change them.';
+/** What the notification about a founder's edit calls each field. */
+const FIELD_NAMES: Record<string, string> = {
+  name: 'business name', category: 'kind of business', about: 'description', phone: 'phone number', addressLine: 'address',
+  city: 'city', state: 'state', timeZone: 'time zone', hours: 'opening hours', services: 'services', team: 'team',
+};
 /** The status each founder action starts from; from any other it is refused. */
 const ACTION_FROM = new Map<unknown, BusinessStatus>([['approve', 'pending'], ['reject', 'pending'], ['suspend', 'live'], ['restore', 'suspended']]);
-const moved = () => new HttpsError('failed-precondition', 'That listing has changed. Refresh and try again.');
+const moved = () => new HttpsError('failed-precondition', 'That listing has changed. Check it, then try again.');
+const editedMeanwhile = () => new HttpsError('failed-precondition', 'This listing changed while you had it open, so this wasn’t saved. Check it and try again.');
 
-export interface AdminBusiness { business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean }
-export interface WaitingRequest {
-  bookingId: string; businessId: string; businessName: string; businessPhone: string;
-  dogName: string; serviceName: string; localDate: string; localTime: string; createdAtMs: number;
+/** A coming booking as a founder sees it. The owner's name, phone and note were given to the business only. */
+export interface AdminBooking { id: string; dogName: string; serviceName: string; localDate: string; localTime: string; status: BookingStatus; createdAtMs: number }
+export interface AdminBusiness {
+  business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean; bookings: AdminBooking[];
 }
 
 export interface BusinessDeps {
@@ -220,10 +227,8 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     return { businessId: ref.id };
   });
 
-  const updateBusiness = functions.https.onCall(async (data, context) => {
-    const uid = requireUid(context);
-    const d = asRecord(data);
-    const businessId = requireBusinessId(d.businessId);
+  /** The listing fields that were sent, cleaned and checked. Gives the changes to save for the listing as stored, whose services and team keep their ids. */
+  function checkedFields(d: Record<string, unknown>): (stored: FirebaseFirestore.DocumentData) => Record<string, unknown> {
     const patch: Record<string, unknown> = {};
     const text: Array<[key: 'name' | 'about' | 'addressLine' | 'city', label: string, required: boolean]> = [
       ['name', 'your business name', true], ['about', 'a description', false],
@@ -248,14 +253,24 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       { ...s, name: cleanLine(s.name, 'a service name', BUSINESS_TEXT.serviceName, true) }));
     const team = d.team === undefined ? null : checked(d.team, validateTeam).map((m) => (
       { ...m, name: cleanLine(m.name, 'a team member’s name', BUSINESS_TEXT.teamName, true) }));
+    return (stored) => ({
+      ...patch,
+      ...(services && { services: withIds(services, stored.services) }),
+      ...(team && { team: withIds(team, stored.team) }),
+    });
+  }
 
+  const updateBusiness = functions.https.onCall(async (data, context) => {
+    const uid = requireUid(context);
+    const d = asRecord(data);
+    const businessId = requireBusinessId(d.businessId);
+    const changesTo = checkedFields(d);
     await db.runTransaction(async (tx) => {
       const { ref, stored } = await managed(tx, uid, businessId);
+      const patch = changesTo(stored);
       if (stored.status === 'live' || stored.status === 'suspended') {
         if (['name', 'city', 'state'].some((k) => patch[k] !== undefined && patch[k] !== stored[k])) throw new HttpsError('failed-precondition', FIXED);
       }
-      if (services) patch.services = withIds(services, stored.services);
-      if (team) patch.team = withIds(team, stored.team);
       tx.update(ref, { ...patch, updatedAtMs: now() });
     });
     return { ok: true };
@@ -301,12 +316,14 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
 
   const adminBusinesses = functions.https.onCall(async (_data, context) => {
     await requireFounder(context);
-    // shortcut: reads every listing and every waiting request at once; page them when there are hundreds.
-    const [listings, pointers, requested] = await Promise.all([
-      db.collection('businesses').where('status', 'in', ['pending', 'live', 'suspended']).get(),
+    // shortcut: reads every listing and every coming booking at once; page them when there are hundreds.
+    const [listings, pointers, coming] = await Promise.all([
+      db.collection('businesses').get(),
       db.collection('businessManagers').get(),
-      db.collection('bookings').where('status', '==', 'requested').get(),
+      db.collection('bookings').where('startsAtMs', '>', now()).orderBy('startsAtMs').get(),
     ]);
+    const bookings = coming.docs.map((snap) => ({ ...(snap.data() as Booking), id: snap.id }))
+      .filter((b) => isOpenStatus(b.status) || b.status === 'confirmed');
     const managerOf = new Map(pointers.docs.map((p) => [p.get('businessId'), p.id]));
     const rows = await Promise.all(listings.docs.map(async (snap): Promise<AdminBusiness> => {
       const uid = managerOf.get(snap.id);
@@ -318,22 +335,17 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       return {
         business: { ...(snap.data() as Omit<Business, 'id'>), id: snap.id },
         managerName: signup.get('name') ?? '', managerRole: signup.get('role') ?? '', managerEmail, notificationsOn,
+        bookings: bookings.filter((b) => b.businessId === snap.id).map(({ id, dog, serviceName, localDate, localTime, status, createdAtMs }) => (
+          { id, dogName: dog.name, serviceName, localDate, localTime, status, createdAtMs })),
       };
     }));
     const withStatus = (status: BusinessStatus) => rows.filter((r) => r.business.status === status);
     const byName = (a: AdminBusiness, b: AdminBusiness) => a.business.name.localeCompare(b.business.name);
-    const waitingSince = now() - BUSINESS_LIMITS.nudgeAfterHours * 3_600_000;
-    const waiting: WaitingRequest[] = requested.docs
-      .map((snap) => ({ ...(snap.data() as Booking), id: snap.id }))
-      .filter((b) => b.createdAtMs <= waitingSince)
-      .sort((a, b) => a.createdAtMs - b.createdAtMs)
-      .map((b) => ({
-        bookingId: b.id, businessId: b.businessId, businessName: b.businessName, businessPhone: b.businessPhone,
-        dogName: b.dog.name, serviceName: b.serviceName, localDate: b.localDate, localTime: b.localTime, createdAtMs: b.createdAtMs,
-      }));
     return {
       pending: withStatus('pending').sort((a, b) => a.business.createdAtMs - b.business.createdAtMs),
-      live: withStatus('live').sort(byName), suspended: withStatus('suspended').sort(byName), waiting,
+      live: withStatus('live').sort(byName), suspended: withStatus('suspended').sort(byName),
+      // One whose account was deleted can never be sent again.
+      rejected: withStatus('rejected').filter((r) => managerOf.has(r.business.id)).sort(byName),
     };
   });
 
@@ -346,10 +358,10 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
   }
 
   /** Live, with its Sniff Spot linked, unless another live business already has that spot. */
-  const goLive = (businessId: string, from: BusinessStatus, spotId: string | null, seenAtMs: number | null) => db.runTransaction(async (tx) => {
+  const goLive = (businessId: string, from: BusinessStatus, spotId: string | null, seenAtMs: number) => db.runTransaction(async (tx) => {
     const ref = db.doc(`businesses/${businessId}`);
     const current = await tx.get(ref);
-    if (current.get('status') !== from || (seenAtMs !== null && current.get('updatedAtMs') !== seenAtMs)) throw moved();
+    if (current.get('status') !== from || current.get('updatedAtMs') !== seenAtMs) throw moved();
     // Its manager deleted their account: nobody would answer its requests.
     if ((await tx.get(db.collection('businessManagers').where('businessId', '==', businessId).limit(1))).empty) {
       throw new HttpsError('failed-precondition', 'No account manages this business, so it can’t be listed.');
@@ -399,10 +411,44 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     // approve and restore are the same way onto the list
     const link = await linkSpot(b.category, placeCityKey(b.city, b.state), b.placeIds);
     const spotId = 'removed' in link ? null : link.spotId;
-    await goLive(businessId, from, spotId, action === 'approve' ? b.updatedAtMs : null);
+    await goLive(businessId, from, spotId, b.updatedAtMs);      // of this very version: its kind and city chose the spot
     await tellManagers(businessId, { title: action === 'approve' ? 'You’re listed' : 'You’re listed again', body: `${b.name} is live on GoDoggyDate.` });
     return done('live', spotId, spotId === null);
   });
 
-  return { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction };
+  /** A founder's correction of any listing: every field the business can set, without its locks, and the kind of business. */
+  const adminUpdateBusiness = functions.https.onCall(async (data, context) => {
+    await requireFounder(context);
+    const d = asRecord(data);
+    const businessId = requireBusinessId(d.businessId);
+    if (d.category !== undefined && !isBusinessCategory(d.category)) throw new HttpsError('invalid-argument', 'Pick what kind of business it is.');
+    const fields = checkedFields(d);
+    const changesTo = (stored: FirebaseFirestore.DocumentData) => ({ ...fields(stored), ...(d.category !== undefined && { category: d.category }) });
+    const ref = db.doc(`businesses/${businessId}`);
+    const seen = (await ref.get()).data();
+    if (!seen) throw new HttpsError('not-found', NOT_FOUND);
+    // Services, team and hours are saved whole, so saving from an old copy would undo what the business did since.
+    if (seen.updatedAtMs !== d.updatedAtMs) throw editedMeanwhile();
+    const next = { ...seen, ...changesTo(seen) } as Business;
+    if (seen.status === 'live') {
+      // Each kind has its own Sniff Spot; bringing a listing back links it to the right one.
+      if (next.category !== seen.category) throw new HttpsError('failed-precondition', 'Suspend this listing before you change what kind of business it is, then bring it back.');
+      // Sniff Spots lists it by city. First, so if this fails nothing is saved and it can be tried again.
+      const cityKey = placeCityKey(next.city, next.state);
+      if (cityKey !== placeCityKey(seen.city, seen.state)) await linkSpot(next.category, cityKey, next.placeIds);
+    }
+    const changed = await db.runTransaction(async (tx) => {
+      const stored = (await tx.get(ref)).data();
+      if (!stored || stored.updatedAtMs !== d.updatedAtMs) throw editedMeanwhile();
+      const patch: Record<string, unknown> = changesTo(stored);
+      tx.update(ref, { ...patch, updatedAtMs: now() });
+      return Object.keys(patch).filter((key) => !isDeepStrictEqual(patch[key], stored[key]));
+    });
+    if (changed.length) {
+      await tellManagers(businessId, { title: 'GoDoggyDate updated your listing', body: `Changed: ${changed.map((key) => FIELD_NAMES[key]).join(', ')}.` });
+    }
+    return { ok: true };
+  });
+
+  return { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction, adminUpdateBusiness };
 }

@@ -1,179 +1,125 @@
 'use client';
 // web/components/admin/AdminBusinesses.tsx
-// The founder's page (/admin): listings waiting for review, live and suspended
-// ones, and requests that have waited a day. The server decides who is a founder;
+// The founder's page (/admin): every business by status, and the one that is open
+// (/admin?business=<id>, see ./AdminBusiness). The server decides who is a founder;
 // anyone else signed in gets the not-found page.
 
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import NotFound from '../../app/not-found';
 import SignInGate from '../SignInGate';
 import BusinessGate from '../business/BusinessGate';
-import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
-import { adminBusinessAction, adminBusinesses, type AdminAction, type AdminBusiness, type AdminList } from '../../lib/business';
+import { Icon } from '../icons';
+import { FormError } from '../neighbarkhood/formParts';
+import AdminBusiness, { BackToList, Flags, TEXT } from './AdminBusiness';
+import { adminBusinessAction, adminBusinesses, type AdminAction, type AdminBusiness as Row, type AdminList } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
-import { BUSINESS_TEXT, formatBookingWhen, formatClock, formatFromPrice, timeZoneName, type Business } from '../../../shared/business';
+import { lateRequests, type Business, type BusinessStatus } from '../../../shared/business';
 import { PLACE_CATEGORIES } from '../../../shared/places';
 
-const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-const TEXT = 'break-words text-[15px] font-bold text-brown';
-const BUTTON = 'min-h-[48px] flex-1 disabled:opacity-50';
-const FAILED = 'That didn’t go through. Check your connection and try again.';
+/** The groups in order, and what an empty one says; one with nothing to say is left out. */
+const GROUPS: { status: BusinessStatus; title: string; empty?: string }[] = [
+  { status: 'pending', title: 'Waiting for you', empty: 'Nothing to review.' }, { status: 'live', title: 'Live', empty: 'No live businesses yet.' },
+  { status: 'suspended', title: 'Suspended' }, { status: 'rejected', title: 'Sent back' },
+];
 
-const servicesLine = (b: Business) => b.services.filter((s) => s.active)
-  .map((s) => [s.name, `${s.minutes} min`, formatFromPrice(s.priceFromCents), s.bookable ? 'Book' : 'Call us'].filter(Boolean).join(', '))
-  .join('; ') || 'none yet';
-const hoursLine = (b: Business) => b.hours.map((d, i) => d && `${DAYS[i]} ${formatClock(d.open)}–${formatClock(d.close)}`).filter(Boolean).join('; ') || 'none yet';
-
-function Phone({ number }: { number: string }) {
-  return <a href={`tel:${number.replace(/[^\d+]/g, '')}`} className={`${TEXT} inline-flex min-h-[44px] items-center underline underline-offset-2`}>{number}</a>;
-}
-
-/** One listing: what the business typed and who signed up. `full` adds everything an approval rests on. */
-function Listing({ row, full, sameAs, children }: { row: AdminBusiness; full?: boolean; sameAs?: string; children: ReactNode }) {
+function Listing({ row }: { row: Row }) {
   const b = row.business;
+  const booked = row.bookings.filter((k) => k.status === 'confirmed').length;
   return (
-    <li className="card space-y-2 p-4">
-      <h3 className="break-words font-display text-[20px] leading-tight text-brown">{b.name}</h3>
-      <p className={TEXT}>{PLACE_CATEGORIES[b.category].label} · {b.city}, {b.state} · {timeZoneName(b.timeZone)}</p>
-      <Phone number={b.phone} />
-      {full && (
-        <>
-          {b.addressLine && <p className={TEXT}>{b.addressLine}</p>}
-          {b.about && <p className={TEXT}>{b.about}</p>}
-          <p className={TEXT}>Services: {servicesLine(b)}</p>
-          <p className={TEXT}>Hours: {hoursLine(b)}</p>
-          {b.team.length > 0 && <p className={TEXT}>Team: {b.team.filter((m) => m.active).map((m) => m.name).join(', ')}</p>}
-        </>
-      )}
-      <p className={TEXT}>Signed up by {row.managerName || 'unknown'}{row.managerRole && ` (${row.managerRole})`} · {row.managerEmail ?? 'no email'}</p>
-      <p className={TEXT}>{row.notificationsOn ? 'Notifications on' : 'Notifications off on their devices'}</p>
-      {sameAs && <p className="break-words text-[15px] font-black text-brown">Same Apple place as {sameAs}</p>}
-      {children}
+    <li>
+      <Link href={`/admin?business=${b.id}`} className="card flex items-center gap-3 p-4">
+        <div className="min-w-0 flex-1 space-y-1">
+          <h3 className="break-words font-display text-[20px] leading-tight text-brown">{b.name}</h3>
+          <p className={TEXT}>{PLACE_CATEGORIES[b.category].label} · {b.city}, {b.state}</p>
+          {b.status === 'rejected' && b.rejectReason && <p className={TEXT}>You said: {b.rejectReason}</p>}
+          {booked > 0 && <p className={TEXT}>{booked} booking{booked === 1 ? '' : 's'} coming up</p>}
+          <Flags row={row} />
+        </div>
+        <Icon name="chevron-right" size={24} className="shrink-0 text-brown" />
+      </Link>
     </li>
   );
 }
 
-function Decide({ id, busy, act }: { id: string; busy: boolean; act: (action: AdminAction, reason?: string) => void }) {
-  const [rejecting, setRejecting] = useState(false);
-  const [reason, setReason] = useState('');
-  if (!rejecting) {
-    return (
-      <div className="flex gap-2">
-        <button type="button" disabled={busy} onClick={() => act('approve')} className={`btn-primary ${BUTTON}`}>Approve</button>
-        <button type="button" disabled={busy} onClick={() => setRejecting(true)} className={`btn-secondary ${BUTTON}`}>Reject</button>
-      </div>
-    );
-  }
-  return (
-    <form onSubmit={(e) => { e.preventDefault(); act('reject', reason.trim() || undefined); }} className="space-y-2">
-      <label className={LABEL} htmlFor={`why-${id}`}>Why? The business sees this (optional)</label>
-      <textarea id={`why-${id}`} rows={3} autoFocus maxLength={BUSINESS_TEXT.message} value={reason} onChange={(e) => setReason(e.target.value)} className={INPUT} />
-      <div className="flex gap-2">
-        <button type="submit" disabled={busy} className={`btn-primary ${BUTTON}`}>Send back</button>
-        <button type="button" disabled={busy} onClick={() => setRejecting(false)} className={`btn-secondary ${BUTTON}`}>Cancel</button>
-      </div>
-    </form>
-  );
-}
-
-function Section({ title, empty, children }: { title: string; empty: string; children: ReactNode[] }) {
-  return (
-    <section className="space-y-3">
-      <h2 className="font-display text-[22px] leading-none text-brown">{title}</h2>
-      {children.length ? <ul className="space-y-3">{children}</ul> : <p className={TEXT}>{empty}</p>}
-    </section>
-  );
-}
-
 function Review() {
+  const openId = useSearchParams().get('business');
   const [list, setList] = useState<AdminList | null>(null);
   const [notFounder, setNotFounder] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ name: string; text: string } | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const latest = useRef(0);
 
-  const load = useCallback(() => adminBusinesses().then(setList, (failure) => {
-    if ((failure as { code?: string }).code === 'functions/permission-denied') setNotFounder(true);
-    else setError(placeErrorMessage(failure, 'Couldn’t load the listings. Check your connection and try again.'));
-  }), []);
-  useEffect(() => { void load(); }, [load]);
+  const load = useCallback(async () => {
+    const mine = ++latest.current;
+    try {
+      const found = await adminBusinesses();
+      if (mine === latest.current) setList(found);
+    } catch (failure) {
+      if (mine !== latest.current) return;
+      if ((failure as { code?: string }).code === 'functions/permission-denied') setNotFounder(true);
+      else setError(placeErrorMessage(failure, 'Couldn’t load the listings. Check your connection and try again.'));
+    }
+  }, []);
+  const all = list ? Object.values(list).flat() : [];
+  const open = all.find((o) => o.business.id === openId);
+  const reviewing = open?.business.status === 'pending';
+  useEffect(() => { setDone(null); setError(null); void load(); }, [openId, load]);
+  useEffect(() => {
+    // A tapped notification brings back the page that was already open, so it has to catch up. Not while a listing is
+    // being reviewed: new text would slip in unnoticed. If it has changed, the server refuses the approval and says so.
+    if (reviewing) return undefined;
+    const again = () => { if (document.visibilityState === 'visible') { setError(null); void load(); } };
+    document.addEventListener('visibilitychange', again);
+    return () => document.removeEventListener('visibilitychange', again);
+  }, [load, reviewing]);
 
   if (notFounder) return <NotFound />;
 
   async function act(b: Business, action: AdminAction, reason?: string) {
     setBusy(true); setError(null); setDone(null);
     try {
-      const result = await adminBusinessAction(b.id, action, b.updatedAtMs, reason);
-      const text = result.status === 'rejected' ? 'Sent back.' : result.status === 'suspended' ? 'Suspended.'
-        : result.spotRemoved ? 'Live, but this place was taken down from Sniff Spots, so it has no Book button there.' : 'Live.';
-      setDone({ name: b.name, text });
-    } catch (failure) { setError(placeErrorMessage(failure, FAILED)); }
+      const { status, spotRemoved } = await adminBusinessAction(b.id, action, b.updatedAtMs, reason);
+      const now = status === 'rejected' ? 'was sent back' : status === 'suspended' ? 'is suspended' : 'is live';
+      setDone(`${b.name} ${now}.${spotRemoved ? ' Its place was taken down from Sniff Spots, so it has no Book button there.' : ''}`);
+    } catch (failure) { setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.')); }
     await load();
     setBusy(false);
+    window.scrollTo(0, 0);      // where the answer and the new status are
   }
 
-  const all = list ? [...list.pending, ...list.live, ...list.suspended] : [];
+  const lateBy = (row: Row) => lateRequests(row.bookings, Date.now()).hours;
   const sameAs = (b: Business) => all
     .filter((o) => o.business.id !== b.id && o.business.placeIds.some((id) => b.placeIds.includes(id)))
-    .map((o) => `${o.business.name} (${o.business.status === 'pending' ? 'waiting' : o.business.status})`).join(', ');
-  const here = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const elsewhere = (businessId: string) => {
-    const zone = all.find((o) => o.business.id === businessId)?.business.timeZone;
-    return zone && zone !== here ? ` (${zone} time)` : '';
-  };
+    .map((o) => `${o.business.name} (${o.business.status === 'pending' ? 'waiting' : o.business.status === 'rejected' ? 'sent back' : o.business.status})`).join(', ');
 
   return (
     <main className="mx-auto w-full max-w-xl space-y-6 px-4 pb-16 pt-6">
-      <h1 className="font-display text-3xl text-brown">Business review</h1>
-      <div className="sticky top-2 z-10 space-y-2">
-        {done && <p role="status" className="card px-4 py-3 text-[15px] font-bold text-brown"><strong className="font-black">{done.name}</strong> {done.text}</p>}
-        <FormError>{error}</FormError>
-      </div>
+      {!openId && <h1 className="font-display text-3xl text-brown">Businesses</h1>}
+      {done && <p role="status" className="card break-words px-4 py-3 text-[15px] font-bold text-brown">{done}</p>}
+      <FormError>{error}</FormError>
       {!list && !error && <p role="status" className="py-6 text-center text-[15px] font-extrabold text-brown-mid">Loading…</p>}
       {!list && error && <button type="button" onClick={() => { setError(null); void load(); }} className="btn-secondary min-h-[48px] w-full">Try again</button>}
-      {list && (
-        <>
-          <Section title={`Waiting for review (${list.pending.length})`} empty="Nothing to review.">
-            {list.pending.map((row) => (
-              <Listing key={row.business.id} row={row} full sameAs={sameAs(row.business)}>
-                <Decide id={row.business.id} busy={busy} act={(action, reason) => void act(row.business, action, reason)} />
-              </Listing>
-            ))}
-          </Section>
-          <Section title={`Waiting more than 24 hours (${list.waiting.length})`} empty="No request has waited that long.">
-            {list.waiting.map((w) => (
-              <li key={w.bookingId} className="card space-y-1 p-4">
-                <h3 className="break-words font-display text-[20px] leading-tight text-brown">{w.businessName}</h3>
-                <p className={TEXT}>{w.dogName} · {w.serviceName} · {formatBookingWhen(w)}{elsewhere(w.businessId)}</p>
-                <Phone number={w.businessPhone} />
-              </li>
-            ))}
-          </Section>
-          <Section title={`Live (${list.live.length})`} empty="No live businesses yet.">
-            {list.live.map((row) => (
-              <Listing key={row.business.id} row={row}>
-                <button
-                  type="button" disabled={busy} className="btn-secondary min-h-[48px] w-full disabled:opacity-50"
-                  onClick={() => { if (window.confirm(`Suspend ${row.business.name}? Waiting requests are cancelled and those owners are told.`)) void act(row.business, 'suspend'); }}
-                >
-                  Suspend
-                </button>
-              </Listing>
-            ))}
-          </Section>
-          <Section title={`Suspended (${list.suspended.length})`} empty="None.">
-            {list.suspended.map((row) => (
-              <Listing key={row.business.id} row={row}>
-                <button type="button" disabled={busy} onClick={() => void act(row.business, 'restore')} className="btn-secondary min-h-[48px] w-full disabled:opacity-50">Bring back</button>
-              </Listing>
-            ))}
-          </Section>
-        </>
-      )}
+      {list && openId && !open && <div><BackToList /><p className={TEXT}>That business isn’t on the list any more.</p></div>}
+      {open && <AdminBusiness key={openId} row={open} sameAs={sameAs(open.business)} busy={busy} act={(action, reason) => void act(open.business, action, reason)} reload={load} />}
+      {list && !openId && GROUPS.map(({ status, title, empty }) => (list[status].length > 0 || empty) && (
+        <section key={status} className="space-y-3">
+          <h2 className="font-display text-[22px] leading-none text-brown">{title} ({list[status].length})</h2>
+          {list[status].length === 0 && <p className={TEXT}>{empty}</p>}
+          {/* Whoever has kept an owner waiting comes first; the rest stay as the server sorted them. */}
+          <ul className="space-y-3">{[...list[status]].sort((a, b) => lateBy(b) - lateBy(a)).map((row) => <Listing key={row.business.id} row={row} />)}</ul>
+        </section>
+      ))}
     </main>
   );
 }
 
 export default function AdminBusinesses() {
-  return <BusinessGate signedOut={<SignInGate title="Sign in to continue" />}>{(user) => <Review key={user.uid} />}</BusinessGate>;
+  return (
+    <Suspense fallback={null}>
+      <BusinessGate signedOut={<SignInGate title="Sign in to continue" />}>{(user) => <Review key={user.uid} />}</BusinessGate>
+    </Suspense>
+  );
 }

@@ -4,7 +4,8 @@
 // grew to ~10 cards (about 6,000px on a phone); the essentials stay out in the
 // open and the rest sit behind one of these. Collapsed by default on a phone,
 // open on a wide screen where there is room. Native <details>, so it works
-// without JS tricks and keeps keyboard/screen-reader behavior for free.
+// without JS tricks and keeps keyboard/screen-reader behavior for free. The
+// founder's page folds a listing's services, team and hours into one.
 
 import { useState } from 'react';
 
@@ -32,7 +33,7 @@ export default function ProfileGroup({ title, hint, children, className = '' }: 
     >
       <summary className="card flex min-h-[56px] cursor-pointer list-none items-center justify-between gap-3 rounded-[1.8rem] px-5 py-3 marker:hidden [&::-webkit-details-marker]:hidden">
         <span className="min-w-0">
-          <span className="block text-sm font-bold text-brown">{title}</span>
+          <span className="block font-display text-[20px] leading-tight text-brown">{title}</span>
           {hint && <span className="block text-xs leading-snug text-brown-mid">{hint}</span>}
         </span>
         <span
