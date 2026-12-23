@@ -409,6 +409,12 @@ describe('booking requests', () => {
     const { bookingId } = await ask(h, x, { dogId: o }); assert.equal((await read(`bookings/${bookingId}`)).ownerUid, h);
     assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 1); assert.equal((await run('stranger', 'dogBookings', { dogId: o })).bookings.length, 0);
   });
+  test('the household sees a booking but not the booker’s phone or note', async () => {
+    const x = await live(); const o = await owner(); await ask(o, x, { phone: '555-0199', note: 'Nervous with clippers.' });
+    await seed(`dogs/${o}`, { ...(await read(`dogs/${o}`)), householdMemberIds: ['hh'] });
+    const [theirs] = (await run('hh', 'dogBookings', { dogId: o })).bookings; const [mine] = (await run(o, 'dogBookings', { dogId: o })).bookings;
+    assert.deepEqual([theirs.ownerPhone, theirs.note, mine.ownerPhone, mine.note], ['', '', '555-0199', 'Nervous with clippers.']);
+  });
   test('a double tap makes one booking', async () => {
     const x = await live(); const o = await owner(); const got = await Promise.allSettled([ask(o, x), ask(o, x)]);
     assert.equal(got.filter((r) => r.status === 'fulfilled').length, 1); assert.equal((await run(o, 'dogBookings', { dogId: o })).bookings.length, 1);

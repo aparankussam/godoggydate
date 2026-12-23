@@ -238,7 +238,8 @@ export function makeBookingFunctions(deps: BookingDeps) {
     const ids = [...new Set(shown.map((b) => b.businessId))];
     const listings = ids.length ? await db.getAll(...ids.map((id) => db.doc(`businesses/${id}`))) : [];
     const listed = new Set(listings.filter((s) => s.get('status') === 'live').map((s) => s.id));
-    return { bookings: shown.map((b) => ({ ...b, businessListed: listed.has(b.businessId) })) };
+    // The phone number and note were typed for the business: the household sees the booking, not those.
+    return { bookings: shown.map((b) => ({ ...b, ...(b.ownerUid === uid ? {} : { ownerPhone: '', note: '' }), businessListed: listed.has(b.businessId) })) };
   });
 
   const businessBookings = functions.https.onCall(async (data, context) => {
