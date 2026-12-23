@@ -37,8 +37,8 @@ export interface WaitingRequest {
 export interface AdminList { pending: AdminBusiness[]; live: AdminBusiness[]; suspended: AdminBusiness[]; waiting: WaitingRequest[] }
 export type AdminAction = 'approve' | 'reject' | 'suspend' | 'restore';
 export const adminBusinesses = () => callable<Record<string, never>, AdminList>('adminBusinesses')({});
-export const adminBusinessAction = (businessId: string, action: AdminAction, reason?: string) =>
-  callable<{ businessId: string; action: AdminAction; reason?: string }, { status: BusinessStatus; spotId: string | null; spotRemoved: boolean }>('adminBusinessAction')({ businessId, action, reason });
+export const adminBusinessAction = (businessId: string, action: AdminAction, updatedAtMs: number, reason?: string) =>
+  callable<{ businessId: string; action: AdminAction; updatedAtMs: number; reason?: string }, { status: BusinessStatus; spotId: string | null; spotRemoved: boolean }>('adminBusinessAction')({ businessId, action, updatedAtMs, reason });
 
 const withId = (id: string, data: DocumentData) => ({ ...data, id }) as Business;
 

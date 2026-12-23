@@ -2675,7 +2675,7 @@ export const {
 export const { createBusiness, updateBusiness, resubmitBusiness, sendBusinessTestPush, adminBusinesses, adminBusinessAction } =
   (require('./business') as typeof import('./business')).makeBusinessFunctions({
     db, verifyPlace: spotFns.verifyPlace, linkSpot: spotFns.linkBusinessSpot, sendPushToUser, sendOpsAlert,
-    managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, () => null),
+    managerEmail: (uid) => admin.auth().getUser(uid).then((u) => u.email ?? null, (error) => { console.error('manager email lookup failed', error); return null; }),
     appleSecrets, opsSecrets: [opsAlertWebhookUrl],
   });
 

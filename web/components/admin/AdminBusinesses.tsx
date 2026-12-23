@@ -104,7 +104,7 @@ function Review() {
   async function act(b: Business, action: AdminAction, reason?: string) {
     setBusy(true); setError(null); setDone(null);
     try {
-      const result = await adminBusinessAction(b.id, action, reason);
+      const result = await adminBusinessAction(b.id, action, b.updatedAtMs, reason);
       const text = result.status === 'rejected' ? 'Sent back.' : result.status === 'suspended' ? 'Suspended.'
         : result.spotRemoved ? 'Live, but this place was taken down from Sniff Spots, so it has no Book button there.' : 'Live.';
       setDone({ name: b.name, text });
@@ -176,5 +176,5 @@ function Review() {
 }
 
 export default function AdminBusinesses() {
-  return <BusinessGate signedOut={<SignInGate title="Sign in to continue" />}>{() => <Review />}</BusinessGate>;
+  return <BusinessGate signedOut={<SignInGate title="Sign in to continue" />}>{(user) => <Review key={user.uid} />}</BusinessGate>;
 }

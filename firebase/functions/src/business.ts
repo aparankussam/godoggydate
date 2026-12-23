@@ -353,9 +353,10 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
   }
 
   /** Live, with its Sniff Spot linked, unless another live business already has that spot. */
-  const goLive = (businessId: string, from: BusinessStatus, spotId: string | null) => db.runTransaction(async (tx) => {
+  const goLive = (businessId: string, from: BusinessStatus, spotId: string | null, seenAtMs: number | null) => db.runTransaction(async (tx) => {
     const ref = db.doc(`businesses/${businessId}`);
-    if ((await tx.get(ref)).get('status') !== from) throw moved();
+    const current = await tx.get(ref);
+    if (current.get('status') !== from || (seenAtMs !== null && current.get('updatedAtMs') !== seenAtMs)) throw moved();
     if (spotId) {
       const spot = await tx.get(db.doc(`spots/${spotId}`));
       const holder = spot.get('businessId');
@@ -379,10 +380,14 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const b = (await ref.get()).data() as Omit<Business, 'id'> | undefined;
     if (!b) throw new HttpsError('not-found', NOT_FOUND);
     if (b.status !== from) throw moved();
+    // Approve what the founder saw: until then the business can still change its name and city, which then lock.
+    if (action === 'approve' && b.updatedAtMs !== d.updatedAtMs) throw moved();
 
     const done = (status: BusinessStatus, spotId: string | null = null, spotRemoved = false) => ({ status, spotId, spotRemoved });
     if (action === 'suspend') {
-      await tellCancelled(businessId, await suspendBusiness(db, businessId, now()));
+      const cancelled = await suspendBusiness(db, businessId, now());
+      if (!cancelled) throw moved();
+      await tellCancelled(businessId, cancelled);
       await tellManagers(businessId, { title: 'Your business isn’t listed right now', body: `${b.name} is off GoDoggyDate for now. Contact GoDoggyDate.` });
       return done('suspended');
     }
@@ -397,7 +402,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     // approve and restore are the same way onto the list
     const link = await linkSpot(b.category, placeCityKey(b.city, b.state), b.placeIds);
     const spotId = 'removed' in link ? null : link.spotId;
-    await goLive(businessId, from, spotId);
+    await goLive(businessId, from, spotId, action === 'approve' ? b.updatedAtMs : null);
     await tellManagers(businessId, { title: action === 'approve' ? 'You’re listed' : 'You’re listed again', body: `${b.name} is live on GoDoggyDate.` });
     return done('live', spotId, spotId === null);
   });
