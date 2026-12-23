@@ -153,9 +153,24 @@ function penalty(m: boolean[][]): number {
   return score;
 }
 
+/** UTF-8 bytes by hand: no TextEncoder, which the iPhone app's engine may lack.
+ *  A lone surrogate becomes U+FFFD, as TextEncoder does. */
+export function utf8Bytes(text: string): number[] {
+  const out: number[] = [];
+  for (const char of text) {
+    let c = char.codePointAt(0) as number;
+    if (c >= 0xd800 && c <= 0xdfff) c = 0xfffd;
+    if (c < 0x80) out.push(c);
+    else if (c < 0x800) out.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+    else if (c < 0x10000) out.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    else out.push(0xf0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+  }
+  return out;
+}
+
 /** The QR matrix for `text` (true = dark). Throws if it needs more than version 6. */
 export function qrMatrix(text: string, forceMask?: number): boolean[][] {
-  const bytes = Array.from(new TextEncoder().encode(text));
+  const bytes = utf8Bytes(text);
   let ver = 1;
   while (ver <= MAX_VERSION && bytes.length > dataCodewords(ver) - 2) ver++;
   if (ver > MAX_VERSION) throw new Error('QR text too long');

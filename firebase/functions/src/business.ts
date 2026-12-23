@@ -15,7 +15,7 @@
 import { randomUUID } from 'node:crypto';
 import * as functions from 'firebase-functions';
 import {
-  BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, validateHours, validateServices, validateTeam,
+  BUSINESS_LIMITS, BUSINESS_TEXT, isBusinessCategory, isPhone, validateHours, validateServices, validateTeam,
 } from './businessRules';
 import type { Business } from './businessRules';
 import { checkContent, CONTENT_FILTER_MESSAGE } from './contentFilter';
@@ -109,6 +109,13 @@ function cleanState(value: unknown): string {
   return state.toUpperCase();
 }
 
+/** The number dog owners will call, so it has to be one that can be dialled. */
+function cleanPhone(value: unknown): string {
+  const phone = cleanLine(value, 'a phone number', BUSINESS_TEXT.phone, true);
+  if (!isPhone(phone)) throw new HttpsError('invalid-argument', 'Enter a phone number people can call, like 512-555-0142.');
+  return phone;
+}
+
 export function makeBusinessFunctions(deps: BusinessDeps) {
   const { db, verifyPlace, sendPushToUser, sendOpsAlert } = deps;
   const now = deps.now ?? Date.now;
@@ -162,7 +169,7 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
       name: cleanLine(d.name, 'your business name', BUSINESS_TEXT.name, true),
       city: cleanLine(d.city, 'your city', BUSINESS_TEXT.city, true),
       state: cleanState(d.state),
-      phone: cleanLine(d.phone, 'a phone number', BUSINESS_TEXT.phone, true),
+      phone: cleanPhone(d.phone),
     };
     const yourName = cleanLine(d.yourName, 'your name', BUSINESS_TEXT.personName, true);
     const role = cleanLine(d.role, 'your role at the business', BUSINESS_TEXT.role, true);
@@ -198,13 +205,14 @@ export function makeBusinessFunctions(deps: BusinessDeps) {
     const d = asRecord(data);
     const businessId = requireBusinessId(d.businessId);
     const patch: Record<string, unknown> = {};
-    const text: Array<[key: 'name' | 'about' | 'phone' | 'addressLine' | 'city', label: string, required: boolean]> = [
-      ['name', 'your business name', true], ['about', 'a description', false], ['phone', 'a phone number', true],
+    const text: Array<[key: 'name' | 'about' | 'addressLine' | 'city', label: string, required: boolean]> = [
+      ['name', 'your business name', true], ['about', 'a description', false],
       ['addressLine', 'an address', false], ['city', 'your city', true],
     ];
     for (const [key, label, required] of text) {
       if (d[key] !== undefined) patch[key] = cleanLine(d[key], label, BUSINESS_TEXT[key], required);
     }
+    if (d.phone !== undefined) patch.phone = cleanPhone(d.phone);
     if (d.state !== undefined) patch.state = cleanState(d.state);
     if (d.timeZone !== undefined) {
       if (!isTimeZone(d.timeZone)) throw new HttpsError('invalid-argument', 'Pick your time zone.');

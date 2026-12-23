@@ -67,6 +67,7 @@ import { loadRevealed, onDiscoveriesChange } from '../../../lib/dogtypeDiscovery
 import { computeDogtype } from '../../../../shared/dogtype';
 import PublicPageSwitch from '../../../components/PublicPageSwitch';
 import BlockedList from '../../../components/BlockedList';
+import AiToolsSwitch from '../../../components/AiToolsSwitch';
 import FirstNameSwitch from '../../../components/FirstNameSwitch';
 import { uniqueTemperament, sentenceCase } from '../../../../shared/temperament';
 
@@ -616,6 +617,7 @@ function Pupfile() {
         {/* Account, help and sign-out — last. */}
         <div className="flex flex-col gap-3">
           <FirstNameSwitch userId={authUser.uid} />
+          <AiToolsSwitch />
           <BlockedList userId={authUser.uid} />
           <div className="card rounded-[1.8rem] divide-y divide-border">
             {/* Account info */}

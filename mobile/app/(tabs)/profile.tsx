@@ -43,7 +43,7 @@ import ProUpsellCard from '../../components/ProUpsellCard';
 import { captureAndShare } from '../../lib/shareCard';
 import { playdateSafetyUrl, webUrl } from '../../lib/webLinks';
 import type { Reminder } from '../../../shared/types';
-import { foundingBadgeLabel } from '../../../shared/founding';
+import { FOUNDING_FREE_SPOTS, foundingBadgeLabel } from '../../../shared/founding';
 import { computeDogtype } from '../../../shared/dogtype';
 import { dogAboutText, dogSummaryLine, showsMeetAgain } from '../../../shared/dogLabels';
 import LostDogButton, { LostSirenHint } from '../../components/LostDogButton';
@@ -375,9 +375,17 @@ export default function ProfileTab() {
   function confirmDeleteAccount() {
     // Same wording as web (web/app/app/profile/page.tsx). The Terms allow
     // refunds within 30 days, so this must not say purchases aren't refunded.
+    // The app sells nothing (Guideline 3.1.1), so only a member who bought on
+    // the website is told about refunds: a subscriber, or a Founding Member
+    // past the free spots. The first 50 paid nothing.
+    const paid = pro.source === 'subscription'
+      || (pro.isFounding && typeof profile?.foundingPackNumber === 'number' && profile.foundingPackNumber > FOUNDING_FREE_SPOTS);
+    const refundNote = paid
+      ? ' Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 30-day refund window.'
+      : '';
     Alert.alert(
       'Delete your account permanently?',
-      'This removes your dog’s profile, all matches, messages, and swipe history. Past purchases aren’t refunded automatically: email godoggydate@gobotsai.com first if you’re within the 30-day refund window. This cannot be undone.',
+      `This removes your dog’s profile, all matches, messages, and swipe history.${refundNote} This cannot be undone.`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -862,6 +870,11 @@ export default function ProfileTab() {
           <Pressable accessibilityRole="link" accessibilityLabel="Terms of Service" onPress={() => openLegalLink('/terms')}>
             <Text style={styles.legalLink}>Terms of Service</Text>
           </Pressable>
+          {/* Guidelines 1.2 and 1.5: an easy way to reach us from inside the app. */}
+          <Text style={styles.legalDivider}>·</Text>
+          <Pressable accessibilityRole="link" accessibilityLabel="Support" onPress={() => openLegalLink('/support')}>
+            <Text style={styles.legalLink}>Support</Text>
+          </Pressable>
         </View>
               </View>
             )}
@@ -1227,6 +1240,7 @@ const styles = StyleSheet.create({
   },
   legalRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 4,

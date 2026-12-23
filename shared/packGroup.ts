@@ -20,7 +20,8 @@ export const PACK_GROUP_FREQUENCY_LABELS: Record<PackGroupFrequency, string> = {
 };
 
 export const PACK_GROUP_LIMITS = {
-  maxNameLength: 50,
+  // The server checks a group's name as a Pack Day title (60), so the forms allow the same.
+  maxNameLength: 60,
   maxTags: 3,
   maxTagLength: 24,
   maxMembers: 200,

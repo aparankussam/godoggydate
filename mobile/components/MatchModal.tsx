@@ -166,13 +166,12 @@ function MatchModalContent({
   );
 
   return (
-    <View style={styles.page}>
+    <View style={styles.page} accessibilityViewIsModal>
       <SkyBackground />
       <ScrollView
         style={{ flex: 1 }}
         contentContainerStyle={[styles.scroll, { paddingTop: Math.max(44, insets.top + 16) }]}
         showsVerticalScrollIndicator={false}
-        accessibilityViewIsModal
       >
         {/* The stamp */}
         <View style={styles.stampOuter} accessible accessibilityRole="header" accessibilityLabel={isBlocked ? 'You both said WOOF, read this first' : 'Mutual WOOF'}>

@@ -126,6 +126,13 @@ describe('business sign-up and set-up', () => {
     await refuses(run(fresh('o3'), 'resubmitBusiness', []), 'invalid-argument');
     await refuses(run(fresh('o4'), 'createBusiness', signup({ name: 5 })), 'invalid-argument');
   });
+  test('the phone number has to be one that can be dialled', async () => {
+    const hint = 'Enter a phone number people can call, like 512-555-0142.';
+    for (const phone of ['abcdefg', '12', '555-CALL-NOW']) await refuses(run(fresh('ph'), 'createBusiness', signup({ phone })), 'invalid-argument', hint);
+    const { m, id } = await newBusiness({ phone: '(512) 555-0142' }); assert.equal((await read(`businesses/${id}`)).phone, '(512) 555-0142');
+    await refuses(run(m, 'updateBusiness', { businessId: id, phone: '12' }), 'invalid-argument', hint);
+    await run(m, 'updateBusiness', { businessId: id, phone: '+1 512 555 0199' }); assert.equal((await read(`businesses/${id}`)).phone, '+1 512 555 0199');
+  });
   // Two overlapping sign-ups from one account make one business. Both transactions read and create the pointer
   // businessManagers/{uid}, so they conflict: the emulator retries them (3 or 4 attempts measured) and the retry sees
   // the pointer. The order of the two reads in createBusiness doesn't matter (30 of 30 runs either way).

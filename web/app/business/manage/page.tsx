@@ -17,8 +17,6 @@ import type { Business } from '../../../../shared/business';
 function Status({ business }: { business: Business }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
-  const link = `/b/${business.id}`;
   const line = 'text-[15px] font-black text-brown';
 
   async function again() {
@@ -26,10 +24,6 @@ function Status({ business }: { business: Business }) {
     try { await resubmitBusiness(business.id); }
     catch (failure) { setError(placeErrorMessage(failure, 'That didn’t go through. Check your connection and try again.')); }
     setBusy(false);
-  }
-  async function copy() {
-    try { await navigator.clipboard.writeText(`${window.location.origin}${link}`); setCopied(true); }
-    catch { setError('Couldn’t copy. Select the link and copy it.'); }
   }
 
   return (
@@ -42,16 +36,11 @@ function Status({ business }: { business: Business }) {
           <button type="button" disabled={busy} onClick={() => void again()} className="btn-primary min-h-[48px] w-full disabled:opacity-50">Send again</button>
         </>
       )}
-      {business.status === 'suspended' && <p className={line}>Not listed right now. Contact GoDoggyDate.</p>}
-      {business.status === 'live' && (
-        <>
-          <p className={line}>You’re listed.</p>
-          <div className="flex flex-wrap items-center gap-2">
-            <Link href={link} className="inline-flex min-h-[44px] items-center break-all text-[15px] font-bold text-brown underline underline-offset-2">{link}</Link>
-            <button type="button" onClick={() => void copy()} className="chip min-h-[44px] px-4">{copied ? 'Copied' : 'Copy'}</button>
-          </div>
-        </>
+      {business.status === 'suspended' && (
+        <p className={line}>Not listed right now. <Link href="/support" className="underline underline-offset-2">Contact GoDoggyDate</Link>.</p>
       )}
+      {/* No link to a public page yet: that page arrives with booking, and a link to nowhere is worse than none. */}
+      {business.status === 'live' && <p className={line}>You’re listed.</p>}
       <FormError>{error}</FormError>
     </div>
   );

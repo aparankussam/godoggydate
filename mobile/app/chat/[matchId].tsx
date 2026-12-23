@@ -883,6 +883,10 @@ export default function ChatScreen() {
   const pinkPlaydateKey =
     !showPlaydateForm && !pinkProposalId && upcomingPlaydate ? playdateKey(upcomingPlaydate) : null;
   const otherName = otherOwnerFirstName ?? dogName;
+  // When they answered a proposal of mine with one of their own, mine is no longer waiting.
+  const theirLastProposalAt = Math.max(0, ...messages
+    .filter((m) => isPlaydateMessage(m, 'playdate_proposal') && m.senderId !== user?.uid)
+    .map((m) => m.createdAt));
 
   // A confirmed playdate that is still ahead: the quick messages and the date.
   const confirmedActions = (p: PlaydateDetails, sentAt: number) => {
@@ -925,7 +929,7 @@ export default function ChatScreen() {
       const status = !isMe && !confirmed && passed
         ? 'That time has passed. Propose a new one.'
         : isMe && !confirmed && !passed
-          ? `Waiting for ${otherName} to reply.`
+          ? (theirLastProposalAt > item.createdAt ? `${otherName} suggested another time.` : `Waiting for ${otherName} to reply.`)
           : !isMe && !confirmed && !passed && response
             ? (response === 'declined' ? 'You declined this one.' : 'You suggested another time.')
             : null;
@@ -1199,7 +1203,7 @@ export default function ChatScreen() {
               data={messages}
               keyExtractor={(item) => item.id}
               renderItem={renderMessage}
-              extraData={[now, responses, confirmDeclineId, pinkProposalId, pinkPlaydateKey, otherOwnerFirstName, sending]}
+              extraData={[now, responses, confirmDeclineId, pinkProposalId, pinkPlaydateKey, otherOwnerFirstName, sending, theirLastProposalAt]}
               onScroll={handleListScroll}
               // The first scrollToEnd runs before every row and the footer have laid
               // out, stopping short with the newest message under the composer.

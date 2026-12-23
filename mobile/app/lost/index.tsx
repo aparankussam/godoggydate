@@ -20,7 +20,7 @@ import { getHeroPhoto } from '../../lib/photos';
 import { resolveHeroIndex } from '../../lib/coverPhoto';
 import { uploadDogPhoto } from '../../lib/storage';
 import { captureAndShare } from '../../lib/shareCard';
-import { openReportSheet } from '../../lib/reports';
+import { openReportSheet, submitReport } from '../../lib/reports';
 import { trackEvent } from '../../lib/analytics';
 import { onReminders } from '../../lib/reminders';
 import {
@@ -52,7 +52,10 @@ export default function LostDogScreen() {
   const [vetPhone, setVetPhone] = useState('');
   const [reminders, setReminders] = useState<Reminder[]>([]);
   const [active, setActive] = useState<LostAlert | null | undefined>(undefined);
-  const [sightings, setSightings] = useState<Sighting[]>([]);
+  const [allSightings, setSightings] = useState<Sighting[]>([]);
+  // Reported ones leave the list at once; the server deletes them a moment later.
+  const [reported, setReported] = useState<string[]>([]);
+  const sightings = useMemo(() => allSightings.filter((s) => !reported.includes(s.id)), [allSightings, reported]);
   const [busy, setBusy] = useState<'' | 'kit' | 'lost' | 'found' | 'photo' | 'share'>('');
   const [savedNote, setSavedNote] = useState('');
   const cardRef = useRef<View>(null);
@@ -134,6 +137,28 @@ export default function LostDogScreen() {
     } finally {
       setBusy('');
     }
+  }
+
+  // A sighting from someone with no account: nobody to block, so reporting it
+  // also takes it off this list (the server keeps a copy, then deletes it).
+  function removeSighting(sightingId: string) {
+    if (!uid || !active) return;
+    const alertId = active.id;
+    Alert.alert('Report this sighting?', 'It comes off your list and goes to our team to review.', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Report and remove',
+        style: 'destructive',
+        onPress: async () => {
+          const outcome = await submitReport(
+            { reporterId: uid, targetUserId: `sighting_${sightingId}`, source: 'lost', lostAlertId: alertId, messageId: sightingId },
+            'spam',
+          );
+          if (outcome === 'reported') setReported((ids) => [...ids, sightingId]);
+          else Alert.alert('That didn’t go through', 'Please check your connection and try again.');
+        },
+      },
+    ]);
   }
 
   function confirmFound() {
@@ -222,6 +247,13 @@ export default function LostDogScreen() {
                   icon="map-marker"
                   label="Open the exact spot in Maps"
                   onPress={() => Linking.openURL(`https://maps.apple.com/?ll=${s.lat},${s.lng}&q=${encodeURIComponent('Sighting')}`).catch(() => {})}
+                />
+              ) : null}
+              {!s.reporterUid && uid ? (
+                <PaperButton
+                  small icon="flag" label="Report and remove"
+                  accessibilityLabel={`Report and remove the sighting from ${s.finderName ?? 'this person'}`}
+                  onPress={() => removeSighting(s.id)}
                 />
               ) : null}
               {s.reporterUid && uid && s.reporterUid !== uid ? (

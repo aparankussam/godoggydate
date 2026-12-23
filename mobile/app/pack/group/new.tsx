@@ -192,7 +192,7 @@ export default function NewPackGroupScreen() {
                 style={styles.input}
                 value={name}
                 onChangeText={setName}
-                maxLength={60}
+                maxLength={PACK_GROUP_LIMITS.maxNameLength}
                 placeholder="Riverside Sunday Pack"
                 placeholderTextColor={colors.brownLight}
                 accessibilityLabel="Group name"

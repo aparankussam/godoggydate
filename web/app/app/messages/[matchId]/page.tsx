@@ -684,6 +684,10 @@ export default function ChatPage() {
       )?.id ?? null);
   const pinkPlaydateKey =
     !showPlaydateForm && !pinkProposalId && upcomingPlaydate ? playdateKey(upcomingPlaydate) : null;
+  // When they answered a proposal of mine with one of their own, mine is no longer waiting.
+  const theirLastProposalMs = Math.max(0, ...messages
+    .filter((m) => m.type === 'playdate_proposal' && !!m.playdate && m.fromUserId !== authUser?.uid)
+    .map((m) => m.createdAtMs));
   // A rating is only honest once the meetup has actually happened. This used to
   // fire the moment a playdate was CONFIRMED — so a date a week out prompted
   // "How did it go?". An unknown (free-text) date never counts as past.
@@ -1328,7 +1332,13 @@ export default function ChatPage() {
                 status={
                   <>
                     {!fromMe && !confirmed && passed && <p>This date has passed.</p>}
-                    {fromMe && !confirmed && !passed && <p>Waiting for {otherOwnerFirstName ?? dogName} to reply.</p>}
+                    {fromMe && !confirmed && !passed && (
+                      <p>
+                        {theirLastProposalMs > msg.createdAtMs
+                          ? <><bdi>{otherOwnerFirstName ?? dogName}</bdi> suggested another time.</>
+                          : <>Waiting for {otherOwnerFirstName ?? dogName} to reply.</>}
+                      </p>
+                    )}
                     {!fromMe && !confirmed && !passed && response && (
                       <p>{response === 'declined' ? 'You declined this one.' : 'You suggested another time.'}</p>
                     )}

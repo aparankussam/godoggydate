@@ -1,14 +1,17 @@
 // mobile/components/PrivacySwitches.tsx
-// The two privacy switches the website's Profile page has, writing the same
+// The privacy switches the website's Profile page has, writing the same
 // fields: users/{uid}/private/preferences { showFirstName } (mirrors
 // web/components/FirstNameSwitch.tsx) and dogs/{uid} { publicPage } (mirrors
-// web/components/PublicPageSwitch.tsx). Both default to on.
+// web/components/PublicPageSwitch.tsx), both on by default; and the owner's
+// yes to AI tools, users/{uid}/private/aiConsent (mirrors
+// web/components/AiToolsSwitch.tsx), off until they allow it.
 
 import { useEffect, useState } from 'react';
 import { Alert, StyleSheet, Switch, Text, View } from 'react-native';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { colors, fonts } from '../constants/theme';
 import { getFirebase } from '../lib/firebase';
+import { AI_PROVIDER, ensureAiConsent, readAiConsent, withdrawAiConsent } from '../lib/aiConsent';
 import { trackEvent } from '../lib/analytics';
 
 interface Props {
@@ -23,12 +26,16 @@ interface Props {
 export default function PrivacySwitches({ uid, dogName, publicPage, onChanged }: Props) {
   // null until the saved choice is read, so the switch never flashes the wrong way.
   const [showName, setShowName] = useState<boolean | null>(null);
+  const [ai, setAi] = useState<boolean | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     let active = true;
     getDoc(doc(getFirebase().db, 'users', uid, 'private', 'preferences'))
       .then((snap) => { if (active) setShowName(snap.data()?.showFirstName !== false); })
+      .catch(() => { /* unknown: the switch stays disabled rather than guess */ });
+    readAiConsent()
+      .then((allowed) => { if (active) setAi(allowed); })
       .catch(() => { /* unknown: the switch stays disabled rather than guess */ });
     return () => { active = false; };
   }, [uid]);
@@ -56,6 +63,16 @@ export default function PrivacySwitches({ uid, dogName, publicPage, onChanged }:
     await onChanged();
   });
 
+  // On asks the same question the AI tools ask; off deletes the yes.
+  const toggleAi = (next: boolean) => save(async () => {
+    if (next) {
+      setAi(await ensureAiConsent());
+    } else {
+      await withdrawAiConsent();
+      setAi(false);
+    }
+  });
+
   const rows = [
     {
       label: 'Show my first name to people I match with',
@@ -72,6 +89,15 @@ export default function PrivacySwitches({ uid, dogName, publicPage, onChanged }:
       value: publicPage,
       disabled: false,
       onChange: togglePage,
+    },
+    {
+      label: `AI tools with ${AI_PROVIDER}`,
+      help: ai
+        ? `On. The AI tools (Roast, Texts, Letter, Apology, Review and Fill in from photos) can send ${dogName}’s Pupfile details and photos to ${AI_PROVIDER}. Turn this off any time.`
+        : `Off. Nothing goes to ${AI_PROVIDER}. An AI tool asks before it runs.`,
+      value: ai === true,
+      disabled: ai === null,
+      onChange: toggleAi,
     },
   ];
 

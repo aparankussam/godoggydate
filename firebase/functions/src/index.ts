@@ -1818,6 +1818,12 @@ export const onReportCreated = functions
       }
     }
 
+    // A sighting its alert's owner asked to have removed ("Report and remove"):
+    // deleted below, once its copy is saved. Anyone can send a sighting from the
+    // public page with no account, so there is nobody to block: this is how an
+    // owner gets rid of spam. Only that button names the sighting itself as the
+    // target, so reporting or blocking a member who sent a real sighting keeps it.
+    let reportedSighting: FirebaseFirestore.DocumentReference | null = null;
     if (lostAlertId) {
       try {
         const alertSnap = await db.doc(`lostAlerts/${lostAlertId}`).get();
@@ -1826,6 +1832,11 @@ export const onReportCreated = functions
         if (isSafeDocId(report.messageId)) {
           const sightingSnap = await db.doc(`lostAlerts/${lostAlertId}/sightings/${report.messageId}`).get();
           evidence.lostSighting = sightingSnap.exists ? { id: sightingSnap.id, ...sightingSnap.data() } : null;
+          if (
+            sightingSnap.exists
+            && alertSnap.get('ownerId') === report.reporterId
+            && report.targetUserId === `sighting_${report.messageId}`
+          ) reportedSighting = sightingSnap.ref;
         }
       } catch (error) {
         console.error('onReportCreated: lost alert snapshot failed', { reportId, lostAlertId, error });
@@ -1857,6 +1868,14 @@ export const onReportCreated = functions
         evidenceSaved = true;
       } catch (error) {
         console.error('onReportCreated: evidence write failed', { reportId, error });
+      }
+    }
+    // Only after the copy is safe, so a failed save never loses what was reported.
+    if (evidenceSaved && reportedSighting) {
+      try {
+        await reportedSighting.delete();
+      } catch (error) {
+        console.error('onReportCreated: reported sighting not removed', { reportId, lostAlertId, error });
       }
     }
 

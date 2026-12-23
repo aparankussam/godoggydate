@@ -51,6 +51,7 @@ import { requestApproxLocation } from '../../lib/location';
 import * as Location from 'expo-location';
 import { webUrl } from '../../lib/webLinks';
 import PackDayRules from '../../components/PackDayRules';
+import QrCode from '../../components/QrCode';
 import HostSummary from '../../components/packHost/HostSummary';
 import PostedState from '../../components/packHost/PostedState';
 import {
@@ -184,13 +185,14 @@ export default function PackDayScreen() {
     );
   }
 
-  // QR link: the host's code is the proof. Otherwise the phone must be in the event's city
-  // (location is kept by city, so that is the whole check; we never store coordinates).
-  function handleCheckIn(me: string, city: string) {
+  // QR link: the host's code is the proof, and the host needs none (as on the web).
+  // Otherwise the phone must be in the event's city (location is kept by city, so
+  // that is the whole check; we never store coordinates).
+  function handleCheckIn(me: string, city: string, asHost: boolean) {
     void run(
       async () => {
         let method: 'qr' | 'location' = 'qr';
-        if (!fromQr) {
+        if (!fromQr && !asHost) {
           method = 'location';
           const { status, coords } = await requestApproxLocation();
           if (status !== 'granted' || !coords) {
@@ -392,17 +394,13 @@ export default function PackDayScreen() {
       )}
       {going && checkedIn && <Slip tone="ok" icon="check-bold">You’re checked in.</Slip>}
       {checkinOpen && !checkedIn && (
-        <PinkButton label={busy ? 'Checking in…' : 'I’m here'} icon="map-marker-check" onPress={() => handleCheckIn(uid, event.city)} disabled={busy} />
+        <PinkButton label={busy ? 'Checking in…' : 'I’m here'} icon="map-marker-check" onPress={() => handleCheckIn(uid, event.city, isHost)} disabled={busy} />
       )}
       {isHost && checkinOpen && (
         <Paper style={styles.joinBox}>
           <Text style={type.strong}>Check-in code</Text>
           <Text style={type.soft}>Neighbors scan this with their camera when they arrive.</Text>
-          <Image
-            source={{ uri: `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(webUrl(`/app/pack/${event.id}?checkin=1`))}` }}
-            style={styles.qr}
-            accessibilityLabel="QR code for checking in to this Pack Day"
-          />
+          <QrCode text={webUrl(`/app/pack/${event.id}?checkin=1`)} size={200} label="QR code for checking in to this Pack Day" />
         </Paper>
       )}
     </>
@@ -623,7 +621,6 @@ const styles = StyleSheet.create({
   attendeeName: { fontFamily: fonts.black, fontSize: 13, color: colors.ink, flexShrink: 1 },
   mixLine: { fontFamily: fonts.bold, fontSize: 14, color: colors.brownMid },
   joinBox: { gap: 12 },
-  qr: { width: 200, height: 200, alignSelf: 'center', backgroundColor: '#fff' },
   smallPrint: { fontFamily: fonts.bold, fontSize: 13, lineHeight: 18, color: colors.brownMid },
   smallPrintLink: { fontFamily: fonts.black, color: colors.ink, textDecorationLine: 'underline' },
   actionRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },

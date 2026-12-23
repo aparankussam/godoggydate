@@ -82,8 +82,8 @@ export default async function PublicLostDogPage({ params }: PageProps) {
 
         {!found && (
           <p className="mt-4 rounded-xl bg-cream-dark px-4 py-3 text-[15px] font-extrabold text-brown-mid">
-            {sightingCount > 0 && lastSighting
-              ? `${sightingCount} ${sightingCount === 1 ? 'report' : 'reports'} so far. Latest ${timeAgo(lastSighting.atMs, now)}, in the general area shown on `
+            {sightingCount > 0
+              ? `${sightingCount} ${sightingCount === 1 ? 'report' : 'reports'} so far. ${lastSighting ? `Latest ${timeAgo(lastSighting.atMs, now)}, in the general area shown on ` : ''}`
               : 'No reports yet. '}
             {sightingCount > 0 && lastSighting && (
               <a

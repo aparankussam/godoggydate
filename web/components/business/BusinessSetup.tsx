@@ -5,6 +5,7 @@
 // from the stored business again, so new rows carry the ids the server gave them.
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { FormError, INPUT, LABEL } from '../neighbarkhood/formParts';
 import { updateBusiness, type UpdateBusinessInput } from '../../lib/business';
 import { placeErrorMessage } from '../../lib/places';
@@ -200,7 +201,7 @@ export default function BusinessSetup({ business }: { business: Business }) {
             {US_STATE_CODES.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
         </div>
-        {locked && <p className="text-[14px] font-extrabold text-brown-mid">Ask GoDoggyDate to change these.</p>}
+        {locked && <p className="text-[14px] font-extrabold text-brown-mid"><Link href="/support" className="underline underline-offset-2">Ask GoDoggyDate</Link> to change these.</p>}
       </Section>
 
       <Section title="Time zone" dirty={zone !== business.timeZone} save={async () => { await send({ timeZone: zone }); setChangingZone(false); }}>
