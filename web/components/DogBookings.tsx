@@ -38,7 +38,7 @@ export default function DogBookings({ dogId }: { dogId: string }) {
       <ul className="divide-y divide-border">
         {upcoming.map((b) => (
           <li key={b.id}>
-            <Link href={`/app/business/${b.businessId}`} className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-2 text-brown">
+            <Link href={`/app/business/${b.businessId}?dog=${encodeURIComponent(dogId)}`} className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-2 text-brown">
               <span className="min-w-0">
                 <span className="block break-words text-sm font-bold">{b.serviceName} · {b.businessName}</span>
                 <span className="block text-xs text-brown-mid">{formatBookingWhen(b)}</span>

@@ -135,7 +135,7 @@ export function makeBookingFunctions(deps: BookingDeps) {
   }
 
   const tellOwner = (b: Booking, title: string, body: string) => bestEffort('booking push to the owner', () => sendPushToUser(b.ownerUid, {
-    title, body, data: { type: 'booking', businessId: b.businessId, bookingId: b.id, link: `${SITE}/app/business/${b.businessId}` },
+    title, body, data: { type: 'booking', businessId: b.businessId, bookingId: b.id, dogId: b.dogId, link: `${SITE}/app/business/${b.businessId}?dog=${b.dogId}` },
   }));
 
   async function tellManagers(bookingId: string, b: Omit<Booking, 'id'>, title: string) {

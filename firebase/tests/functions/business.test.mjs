@@ -469,8 +469,8 @@ describe('booking answers', () => {
     const r = await read(`dogs/${o}/reminders/booking_${bookingId}`);
     assert.equal(r.type, 'grooming'); assert.equal(r.label, 'Full groom at Paws Test Grooming'); assert.equal(r.time, '13:00'); assert.equal(r.timeZone, 'America/Chicago'); assert.equal(r.location, 'Paws Test Grooming');
     assert.equal(r.dueDate.toMillis(), Date.parse('2027-03-02T19:00:00Z')); assert.equal((await read(`bookings/${bookingId}`)).reminderId, `booking_${bookingId}`);
-    assert.deepEqual(pushes.map((p) => [p.uid, p.data.link]), [[o, `https://godoggydate.com/app/business/${x.id}`]]);
-    assert.deepEqual(pushes[0].data, { type: 'booking', businessId: x.id, bookingId, link: `https://godoggydate.com/app/business/${x.id}` });
+    assert.deepEqual(pushes.map((p) => [p.uid, p.data.link]), [[o, `https://godoggydate.com/app/business/${x.id}?dog=${o}`]]);
+    assert.deepEqual(pushes[0].data, { type: 'booking', businessId: x.id, bookingId, dogId: o, link: `https://godoggydate.com/app/business/${x.id}?dog=${o}` });
     assert.equal((await read(`businesses/${x.id}/private/diary`)).updatedAtMs, clock.now);
   });
   test('Anyone: the business must pick who, and the pick is saved', async () => {

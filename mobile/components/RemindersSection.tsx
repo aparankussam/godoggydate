@@ -13,6 +13,7 @@ import { APPOINTMENT_REMINDER_TYPES } from '../../shared/types';
 // can't describe itself two different ways across tabs or platforms.
 import { REMINDER_MAX_YEARS_AHEAD, formatDoseTime, isSameLocalDay, reminderDueLabel } from '../../shared/dates';
 import {
+  businessClockNote,
   createFields,
   draftFromReminder,
   draftProblem,
@@ -406,7 +407,7 @@ export default function RemindersSection({ dogId, reminders, dogName, memorial }
                   <Text style={[styles.rowDue, due.urgent && styles.rowDueUrgent]}>
                     {givenToday
                       ? `Given today ✓ · next at ${formatDoseTime(r.dueDate)}`
-                      : [due.text, clock === null ? '' : formatPlaydateClock(clock), repeatLabel(r)].filter(Boolean).join(' · ')}
+                      : [due.text, clock === null ? '' : formatPlaydateClock(clock), businessClockNote(r), repeatLabel(r)].filter(Boolean).join(' · ')}
                     {hasStreak && <Text style={styles.streakText}>  · {r.currentStreak}{med ? ' days' : ''} in a row</Text>}
                   </Text>
                   {r.location && <Text style={styles.rowLocation}>{r.location}</Text>}

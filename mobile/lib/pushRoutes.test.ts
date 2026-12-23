@@ -14,6 +14,7 @@ test('existing routes are unchanged', () => {
 
 test('a booking opens the business', () => {
   assert.equal(routeForNotification({ type: 'booking', businessId: 'b1' }), '/business/b1');
+  assert.equal(routeForNotification({ type: 'booking', businessId: 'b1', dogId: 'd 1' }), '/business/b1?dog=d%201');
   assert.equal(routeForNotification({ type: 'booking' }), null);
 });
 

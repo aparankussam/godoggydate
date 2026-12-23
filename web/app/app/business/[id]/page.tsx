@@ -61,7 +61,8 @@ function Booking({ user, businessId }: { user: User; businessId: string }) {
   useEffect(() => watchBusiness(businessId, setBusiness, () => setFailed(true)), [businessId]);
   useEffect(() => {
     let stale = false;
-    bookingDogFor(user.uid)
+    // ?dog= names which dog, for a household member with more than one (from a bookings list or an alert).
+    bookingDogFor(user.uid, new URLSearchParams(window.location.search).get('dog'))
       .then((found) => {
         if (stale) return;
         setDog(found);

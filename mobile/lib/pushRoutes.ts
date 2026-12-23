@@ -19,7 +19,7 @@ function stringField(data: Record<string, unknown> | null | undefined, key: stri
  *   cityfeed                -> Pack Days tab (the daily digest, cityFeed.ts)
  *   place_ask { category }  -> Sniff Spots (askPlaceRec pushes, for old builds' requests)
  *   waitlist_neighbor       -> Discover (waitlist.ts)
- *   booking { businessId }  -> the booking screen (firebase/functions/src/bookings.ts)
+ *   booking { businessId, dogId } -> the booking screen for that dog (firebase/functions/src/bookings.ts)
  *   businessBooking, admin { link } -> that page on godoggydate.com: the business's and founder's pages are website only
  * Payloads from before `type` existed carried only matchId.
  */
@@ -54,7 +54,8 @@ export function routeForNotification(data: Record<string, unknown> | null | unde
       return '/(tabs)/discover';
     case 'booking': {
       const businessId = stringField(data, 'businessId');
-      return businessId ? `/business/${encodeURIComponent(businessId)}` : null;
+      const dogId = stringField(data, 'dogId');
+      return businessId ? `/business/${encodeURIComponent(businessId)}${dogId ? `?dog=${encodeURIComponent(dogId)}` : ''}` : null;
     }
     case 'businessBooking':
     case 'admin': {
