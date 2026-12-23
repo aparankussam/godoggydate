@@ -32,7 +32,7 @@ function Status({ business, unsaved }: { business: Business; unsaved: boolean })
       {business.status === 'pending' && <p className={line}>Waiting for GoDoggyDate to review. You can finish setting up while you wait.</p>}
       {business.status === 'rejected' && (
         <>
-          <p className={`${line} break-words`}>GoDoggyDate sent this back: {business.rejectReason}</p>
+          <p className={`${line} break-words`}>GoDoggyDate sent this back{business.rejectReason ? `: ${business.rejectReason}` : '. Check your details, then send it again.'}</p>
           <button type="button" disabled={busy || unsaved} onClick={() => void again()} className="btn-primary min-h-[48px] w-full disabled:opacity-50">Send again</button>
           {unsaved && <p role="status" className="text-[14px] font-extrabold text-brown-mid">Save your changes first, then send it again.</p>}
         </>

@@ -9,7 +9,7 @@ import type { DocumentData, Unsubscribe } from 'firebase/firestore';
 import { getFunctions, httpsCallable } from 'firebase/functions';
 import { getFirebase } from '../shared/utils/firebase';
 import type { SpotPick } from './spots';
-import type { Business } from '../../shared/business';
+import type { Business, BusinessStatus } from '../../shared/business';
 import type { PlaceCategory } from '../../shared/places';
 
 function callable<Req, Res>(name: string) {
@@ -27,6 +27,18 @@ export const createBusiness = (input: CreateBusinessInput) => callable<CreateBus
 export const updateBusiness = (input: UpdateBusinessInput) => callable<UpdateBusinessInput, { ok: true }>('updateBusiness')(input);
 export const resubmitBusiness = (businessId: string) => callable<{ businessId: string }, { ok: true }>('resubmitBusiness')({ businessId });
 export const sendBusinessTestPush = () => callable<Record<string, never>, { ok: true }>('sendBusinessTestPush')({});
+
+// The founder's page; the server checks admins/{uid} on both calls (firebase/functions/src/business.ts).
+export interface AdminBusiness { business: Business; managerName: string; managerRole: string; managerEmail: string | null; notificationsOn: boolean }
+export interface WaitingRequest {
+  bookingId: string; businessId: string; businessName: string; businessPhone: string;
+  dogName: string; serviceName: string; localDate: string; localTime: string; createdAtMs: number;
+}
+export interface AdminList { pending: AdminBusiness[]; live: AdminBusiness[]; suspended: AdminBusiness[]; waiting: WaitingRequest[] }
+export type AdminAction = 'approve' | 'reject' | 'suspend' | 'restore';
+export const adminBusinesses = () => callable<Record<string, never>, AdminList>('adminBusinesses')({});
+export const adminBusinessAction = (businessId: string, action: AdminAction, reason?: string) =>
+  callable<{ businessId: string; action: AdminAction; reason?: string }, { status: BusinessStatus; spotId: string | null; spotRemoved: boolean }>('adminBusinessAction')({ businessId, action, reason });
 
 const withId = (id: string, data: DocumentData) => ({ ...data, id }) as Business;
 
